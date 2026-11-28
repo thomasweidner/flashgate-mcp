@@ -103,6 +103,12 @@ catalogs and instructions, and proxy/service overhead. It also adds opaque
 `flashgate://` result handles, deterministic catalog fingerprints,
 profile-specific instructions, and bounded resource-link/inline fallbacks.
 
+Retained resource deliveries and cache hits require current authorization.
+Use private cache identity and recompute on consumer incompatibility. Public
+fingerprints compare representations. Measure the applicable page, result,
+notification and full traversal budgets with zero useful bytes on a protected
+denial. The retained-state foundation adds no extra wire representation.
+
 The profile target changes the default from a broad implicit profile to: fail when no root is configured; use safe read-only when roots exist but no explicit profile is selected; require explicit activation for write, process, command, or other high-risk capabilities.
 
 Normal runtime implementation prefers Go standard library and native OS adapters. External native programs require typed no-shell definitions plus benchmark and security evidence. Interpreter-based runtime adapters are excluded from Version 1.0. Conditional read/not-modified contracts are accepted post-Version 1.0.

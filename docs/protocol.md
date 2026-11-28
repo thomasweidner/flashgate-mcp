@@ -258,6 +258,16 @@ broker/worker peers. It is never silently inferred from public MCP traffic.
 Every proxy connection has a connection/session ownership identity. Disconnect
 cancels and cleans connection-owned work and partial results, but does not stop
 the persistent SCM/systemd service.
+
+Principal-owned state can survive a reconnect to that same live host. A fresh
+authenticated request and a compatible revision-specific action must pass
+the [retained-state admission contract](planning/implementation-contract.md#bl-239-execution-context-state-binding).
+Reauthorize each release from a stream, page or buffered notification at the
+actual delivery boundary. Resolved tools share the opaque handle errors.
+Independent methods use the error contract of their exact revision. Direct
+STDIO lifetime follows its session-scoped host. A replacement host has no
+automatic access to state kept in the previous host's memory.
+
 ## Limits and backpressure
 
 Every transport enforces bounded:

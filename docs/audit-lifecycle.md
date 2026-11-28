@@ -27,6 +27,11 @@ names a specific event across namespaces. A later independently authorized
 action may carry the original request reference. IDs and retained references
 give no permission.
 
+BL-239 supplies the originating reference for authorized retained use while
+each later action keeps its current request correlation. Audit distinguishes
+its authorization decision, any admitted effect intent, completed release
+handoff and outcome. Denied lookups omit the protected origin and operands.
+
 One versioned UTF-8 JSON object occupies each line. Events have bounded
 operation, version, UTC time, phase, reason and correlation fields, with optional
 typed declaration, ordered operands, identity references and counters. An

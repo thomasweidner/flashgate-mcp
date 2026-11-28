@@ -520,6 +520,12 @@ Windows Event Log and journald require native integration. BL-166 owns
 structured audit and its lifecycle. The other planned configuration domains
 are defined in the [runtime modes ADR](adr/runtime-modes.md#configuration-contract).
 
+An activating host treats authority replacement as a new policy revision
+within its actual host lifetime. It resolves current action rights before
+retained use and preserves compatible original scope. The
+[retained-state contract](planning/implementation-contract.md#bl-239-execution-context-state-binding)
+adds no configuration keys or live-reload activation.
+
 See [migration](migration.md#root-configuration) for conversion and rollback
 from environment-based releases, and [client setup](client-setup.md) for
 launch and acceptance.

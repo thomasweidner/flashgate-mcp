@@ -298,13 +298,18 @@ The following objects must be bound to the full execution context:
 - cancellation requests;
 - audit correlation.
 
-At minimum, ownership includes:
+The [retained-state contract](planning/implementation-contract.md#bl-239-execution-context-state-binding)
+separates stable principal or connection ownership, immutable originating
+scope, current authority, and domain validity. Each later action uses its
+own declaration and preserves the original subject and ordered operands.
+The native identity is the actual backend or worker instance. A reconnecting
+edge or a compatible policy revision can leave this identity intact. A
+replacement host or worker requires separate proof-bound recovery.
 
-```text
-principal + profile + root + execution backend + service generation
-```
-
-A service restart changes the generation. Stale handles fail safely. A cache entry created for one principal or backend must not be reused for another unless the data is explicitly classified as identity-independent and the policy decision is revalidated.
+An authorization-sensitive cache keeps private scope and current disclosure
+checks. A public fingerprint is an integrity or view comparison value.
+Recompute or invalidate cached evidence when the consumer's source, query,
+projection or effective catalog is incompatible.
 
 ## Quotas and fairness
 

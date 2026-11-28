@@ -87,7 +87,14 @@ and limits independently of protocol and extension negotiation.
 
 Version 1.0 must publish a concrete protocol matrix. Support for the accepted `2026-07-28` target is conditional on completed implementation and tests; the date alone does not change the advertised revision.
 
-The Version 1.0 adapter design must be able to operate without connection-bound authorization or ownership assumptions. FlashGate state remains server-side but is addressed through principal-bound operation, process, cursor, and result handles. `tools/list` ordering and fingerprints must be deterministic, and cache/TTL use must invalidate on protocol, profile, capability, schema, or relevant configuration changes.
+The adapter supports server-side principal-owned operations, processes,
+cursors and results across compatible same-host reconnects. A
+connection-owned stream or subscription follows its negotiated lease.
+Every later operation uses current admission and its exact revision
+contract. Deterministic `tools/list` ordering and public fingerprints describe
+the resulting view. Private cache reuse depends on view compatibility and
+current disclosure authority. A material change to the effective view or
+revision triggers the cache owner's recomputation contract.
 
 ## Accepted protocol revision target
 

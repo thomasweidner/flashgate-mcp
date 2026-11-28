@@ -12,6 +12,9 @@ the intended release date. Publication evidence is separate.
 
 ### Added
 
+- Add an internal execution-state binding for future retained operations.
+  It preserves originating scope and uses current authorization before later
+  effects or disclosure. No retained tool or transport is enabled.
 - Resume local validation from independently retained platform evidence. The
   runner checks the original proof and runs the missing or invalidated gates.
 - Add default-on structured audit for direct STDIO operations. The protected

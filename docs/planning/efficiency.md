@@ -197,16 +197,11 @@ flashgate://process/<opaque-id>/stdout
 
 Host paths are never exposed in the URI.
 
-Each handle is bound to:
-
-- caller principal;
-- profile;
-- root;
-- execution backend;
-- service generation;
-- MIME/content class;
-- size and TTL;
-- operation/job ownership.
+Each handle uses the [shared retained-state admission](implementation-contract.md#bl-239-execution-context-state-binding).
+It keeps the originating scope and domain ownership, authorized content
+class and source operands, effective backend, host and limits. The domain
+defines result retention independently from live operation ownership.
+Each later release uses current authorization for the requested content.
 
 The abstraction supports:
 
@@ -390,7 +385,12 @@ Conditional read/not-modified behavior remains accepted post-Version 1.0 under `
 
 When the supplied identity still matches, FlashGate may return compact `not_modified` metadata and omit the payload. When it does not match, the current bounded payload/result is returned under the normal contract.
 
-Any server-side identity/content cache is optional and semantically transparent when disabled. Cache entries are bounded and partitioned by the applicable principal/profile/root/execution-backend/service-generation/protocol context and expiry; current authorization is always re-evaluated before a cached result can influence an externally visible response. Knowing a content hash never grants access. A fresh/strong request bypasses reusable proof as required by its contract.
+Any server-side identity/content cache is optional and semantically transparent
+when disabled. Use a private index with a canonical subject that includes the
+applicable selection, resource scope and projection. Keep each entry within
+its domain lifetime and original binding. Reauthorize before any visible
+result, including conditional metadata, and recompute or miss when the
+cached evidence is incompatible. A fresh/strong request uses current proof.
 
 Efficiency validation should record physical-read/hash work, cache/identity reuse, payload bytes returned, and payload bytes avoided so the optimization is measurable without exposing private cache keys or implementation details.
 

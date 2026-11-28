@@ -202,10 +202,11 @@ func (b *Binding) Verify(ctx context.Context, backend BackendID, identity Identi
 }
 
 type Invocation[C any] struct {
-	binding   *Binding
-	command   C
-	admission func() error
-	audit     *auditSpan
+	binding    *Binding
+	command    C
+	admission  func() error
+	audit      *auditSpan
+	stateCheck func() error
 }
 
 func (i Invocation[C]) Binding() *Binding { return i.binding }
@@ -228,7 +229,13 @@ func (i Invocation[C]) AdmitEffect(ctx context.Context) error {
 	if err := i.audit.start(ctx, i.binding); err != nil {
 		return err
 	}
-	return i.binding.Verify(ctx, i.binding.backend, i.binding.effective, i.binding.Generation())
+	if err := i.binding.Verify(ctx, i.binding.backend, i.binding.effective, i.binding.Generation()); err != nil {
+		return err
+	}
+	if i.stateCheck != nil {
+		return i.stateCheck()
+	}
+	return nil
 }
 
 type Completion[R any] struct {
@@ -240,30 +247,54 @@ func Complete[R any](binding *Binding, value R) Completion[R] {
 	return Completion[R]{binding: binding, value: value}
 }
 
-func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, command C, admission func() error) (returned R, failure error) {
+func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, command C, admission func() error) (R, error) {
 	var zero R
-	if d == nil || d.binding == nil || !d.acceptsInvocation(ctx, request) {
+	if !d.begin(ctx, request) {
 		return zero, ErrMismatch
+	}
+	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding.operations)
+	if err == nil && declaration.Creates != nil {
+		err = ErrDenied
+	}
+	span := d.auditing.decision(d.binding, request, declaration, resources, err, nil)
+	if err != nil {
+		return zero, err
+	}
+	return d.execute(ctx, request, command, admission, declaration, resources, span, nil, nil, nil)
+}
+
+func (d *Dispatcher[C, R]) begin(ctx context.Context, request Request) bool {
+	if d == nil || d.binding == nil || !d.acceptsInvocation(ctx, request) {
+		return false
 	}
 	if request.invocation != nil && d.auditing != nil {
 		request.invocation.attempted.Store(true)
 	}
-	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding.operations)
-	span := d.auditing.decision(d.binding, request, declaration, resources, err)
-	if err != nil {
-		return zero, err
-	}
+	return true
+}
+
+func (d *Dispatcher[C, R]) execute(ctx context.Context, request Request, command C, admission func() error,
+	declaration Declaration, resources []BoundResource, span *auditSpan, stateCheck func() error,
+	progress *retainedProgress, release func(*Binding, R) error) (returned R, failure error) {
+	var zero R
 	var observedResult R
 	var completed bool
 	if span != nil {
 		defer func() {
 			var counters audit.Counters
-			if d.counters != nil {
+			if d.counters != nil && (stateCheck == nil || failure == nil) {
 				counters = d.counters(command, observedResult)
 			}
 			reason := auditReason(failure, false)
 			if failure == nil && !completed {
 				reason = audit.Uncertain
+			} else if failure != nil && progress != nil {
+				if progress.completed {
+					span.release(reason)
+					reason = audit.Completed
+				} else if progress.effectAdmitted.Load() {
+					reason = audit.Uncertain
+				}
 			}
 			span.finish(reason, counters)
 		}()
@@ -294,7 +325,24 @@ func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, comman
 			return zero, err
 		}
 	}
-	completion, err := backend.Backend.Execute(ctx, Invocation[C]{binding: binding, command: command, admission: admission, audit: span})
+	if stateCheck != nil {
+		if err := stateCheck(); err != nil {
+			return zero, err
+		}
+	}
+	effectCheck := stateCheck
+	if progress != nil {
+		effectCheck = func() error {
+			if err := stateCheck(); err != nil {
+				return err
+			}
+			progress.effectAdmitted.Store(true)
+			return nil
+		}
+	}
+	completion, err := backend.Backend.Execute(ctx, Invocation[C]{
+		binding: binding, command: command, admission: admission, audit: span, stateCheck: effectCheck,
+	})
 	if completion.binding == binding {
 		observedResult = completion.value
 	}
@@ -307,8 +355,24 @@ func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, comman
 	if completion.binding != binding {
 		return zero, ErrMismatch
 	}
+	if progress != nil {
+		progress.completed = true
+	}
 	if err := binding.Verify(ctx, backend.ID, backend.Identity, d.binding.policy.runtime.generation); err != nil {
 		return zero, err
+	}
+	if stateCheck != nil {
+		if err := stateCheck(); err != nil {
+			return zero, err
+		}
+	}
+	if release != nil {
+		if err := release(binding, completion.value); err != nil {
+			return zero, err
+		}
+		if stateCheck != nil {
+			span.release(audit.Completed)
+		}
 	}
 	completed = true
 	return completion.value, nil

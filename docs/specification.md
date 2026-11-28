@@ -61,6 +61,13 @@ The architecture is hybrid per root:
 
 Every request carries an authenticated caller principal separately from its effective execution backend. Authorization, quotas, state ownership, and audit use the caller principal; OS access uses the selected backend. Backend selection is administrative configuration, never a normal tool argument.
 
+Retained functions use the [execution state contract](planning/implementation-contract.md#bl-239-execution-context-state-binding).
+They preserve original operation scope and apply current, action-specific
+rights on every later effect or release. An activating owner declares
+principal or connection ownership, native proof, retention and supported
+reconnect behavior. The shared admission foundation does not activate a
+retained MCP method or create a persistent state service.
+
 ## Functional domains
 
 ### Filesystem

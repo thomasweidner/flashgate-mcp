@@ -436,10 +436,18 @@ evaluates all eight production operations at that transition. Each future
 owner uses the same decision for its operation variants, including effects and
 result delivery without a public tool name.
 
-BL-239 will bind retained handles, cursors, caches, resources, temporary data
-and cancellation rights to the full principal, policy, resource, backend,
-generation and protocol context and recheck current authorization before
-later effects and release.
+BL-239 provides a shared [retained-state admission boundary](planning/implementation-contract.md#bl-239-execution-context-state-binding)
+inside `internal/execution`. An authorized completion can attest immutable
+originating scope, including ordered operands, effective policy, backend and
+request correlation. Each later action enters the same authorizer with its
+own current request, declarations and operand grants. The domain owns the
+object and its proof, lifetime, storage and cleanup.
+
+Principal-owned state can survive reconnect to the same host. Connection-owned
+state requires the original live lease. A policy revision changes current
+authority while the host identity stays stable. In-memory state is bound
+to that host. Current filesystem operations remain synchronous and use the
+existing dispatcher, registration and native guards.
 
 See [Execution Identity Backends](execution-identity-backends.md) and ADR-015.
 

@@ -238,10 +238,15 @@ In resolved FlashGate tool calls, a malformed opaque handle argument yields
 `invalid_arguments`. A valid argument with a missing general action right
 yields `access_denied` before lookup. With that right, a syntactically valid
 unknown, foreign, expired, stale or currently invisible handle yields the same
-safe `not_found`. Independent MCP protocol methods use the error contract of
-their negotiated revision.
+safe `not_found`. Once an action has passed protected admission, its failure
+uses the existing bounded tool error representation. Before effect admission,
+use an ordinary normalized failure, cancellation or timeout. If the backend
+had effect admission and completion is unproved, report `effect_uncertain`.
+If the action completed and its output cannot be committed, report
+`result_unavailable`. Never attach raw errors or result data to those
+failures. Independent MCP methods use the error contract of their revision.
 
-Under BL-239, match the originating binding and authorize the current action
+Under BL-239, match the originating scope and authorize the current action
 before a job runs, a later status or control action takes effect, or a result,
 page, resumed stream or buffered notification is released. A scheduled run
 checks the rights of its bound identity at execution time. Server-owned cleanup
@@ -249,6 +254,51 @@ is restricted to resources with proven ownership. A provider callback that
 adds rights, resources or effects requires a fresh BL-159 decision before the
 effect. Even within the original scope, enforce the native effect and bound
 result checks of the selected backend.
+
+## BL-239 execution context state binding
+
+Retained state reuses the authenticated BL-236 dispatch, BL-159 authorization,
+BL-110 catalog admission, and BL-166 audit correlation. The execution layer
+attests the originating operation and immutable authority. The domain owns the
+state, its subject, object proofs, budgets, synchronization and cleanup.
+
+Bind principal ownership to a trusted identity domain and host lifetime.
+Connection ownership further requires the original live connection. Capture
+the originating effective profile, caller attributes, ordered resource scope,
+limits, protocol, backend identity and originating request reference. The
+originating record is evidence of scope. Each later action uses a current
+admitted request and its own declared grants, risk and operand requirements.
+Retained authority carries the principal's issued authentication revision on
+each request. A trusted refresh publishes from an authenticated session with
+its assigned policy and invalidates all older retained authority for that
+principal within the same generation. Old requests cannot regain authority
+when a grant is restored. Connection refresh can preserve the existing
+connection lease, and callers with a restored grant use a fresh request.
+Compatible policy revisions, grants, catalog additions and reconnects preserve
+eligible state. Revocation withholds the affected action and leaves domain
+retention in force. Additional grants cannot extend the original subject or
+operand scope.
+
+Validate the reference and check general rights before protected lookup. Use
+the same opaque absence for inaccessible, missing and invalid existing state.
+Use the same authority order for creation and redemption, followed by the
+owning domain guard. Bounded callbacks must not acquire or publish authority.
+The authority lease orders publication against the final effect and release.
+State contracts declare which originating operands an action
+requires. Domain proofs establish the necessary native identity, freshness and
+lifetime for that action. Execution deadlines, live ownership and terminal
+retention remain separate. Later recovery requires an explicit domain and
+host lifecycle contract with new trustworthy object and authority evidence.
+
+Retrofit the execution context, declaration, dispatch and audit integration.
+Preserve the current filesystem tool schemas, registration and native guards.
+Use test-only job, process, cursor, cache, result and event consumers for
+positive, denied, expired, incompatible, concurrent and performance cases.
+Run the Windows and native Linux candidate gates, race coverage and independent
+review. Reconcile affected consumers under their respective backlog owners.
+Record the internal foundation under Unreleased and confirm integration on
+main. The public tool catalog, VERSION, distribution and configuration
+require no changes for this foundation.
 
 ## BL-102 filesystem resource contract
 

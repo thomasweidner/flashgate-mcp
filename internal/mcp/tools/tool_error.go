@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/security"
 )
@@ -80,4 +82,31 @@ func mapFilesystemError(err error) error {
 		return err
 	}
 	return &toolExecutionError{category: category, message: "filesystem error: " + strings.ReplaceAll(string(category), "_", " ")}
+}
+
+func mapRetainedStateError(err error) error {
+	switch {
+	case errors.Is(err, execution.ErrInvalidStateReference):
+		return invalidArgumentsError()
+	case errors.Is(err, execution.ErrStateAccessDenied):
+		return &toolExecutionError{category: categoryAccessDenied, message: "access denied"}
+	case errors.Is(err, execution.ErrStateNotFound):
+		return &toolExecutionError{category: categoryNotFound, message: "not found"}
+	}
+	var action *execution.RetainedActionError
+	if !errors.As(err, &action) || action == nil {
+		return err
+	}
+	category := filesystemErrorCategory("operation_failed")
+	switch {
+	case action.Outcome() == execution.RetainedActionCompleted:
+		category = "result_unavailable"
+	case action.Outcome() == execution.RetainedEffectUncertain:
+		category = "effect_uncertain"
+	case errors.Is(action, context.Canceled):
+		category = "cancelled"
+	case errors.Is(action, context.DeadlineExceeded):
+		category = "timed_out"
+	}
+	return &toolExecutionError{category: category, message: action.Error()}
 }

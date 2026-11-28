@@ -44,8 +44,8 @@ It binds the instance ID to mode/role, process start identity, and the verified
 owner or control relationship established for that instance. Registry updates,
 service or proxy metadata, client/MCP claims, and later observations may enrich
 diagnostics, but they cannot mutate that identity or reclassify the running
-instance under another owner. A materially different identity or service
-generation is a new instance, never a rewrite of the existing one.
+instance under another owner. A service restart creates a new host identity.
+A policy revision changes request authority within the same host lifetime.
 
 ### Definitive shutdown signals and precedence
 
@@ -178,9 +178,13 @@ operating-system ownership evidence.
 
 The shared-service layer allows one persistent heavy service to serve multiple
 clients, leaves only a lightweight STDIO edge proxy per client transport,
-binds service resources to connection/principal and releases them on
-disconnect, uses SCM/systemd for authoritative service supervision and
-recovery, and invalidates stale handles through service generation.
+uses SCM/systemd for authoritative service supervision and recovery, and
+distinguishes connection-owned state from principal-owned state. Disconnect
+ends the connection's lease. Principal-owned state can survive reconnect to
+the same live host after trusted authentication and current authorization.
+Direct STDIO remains bound to the life of its session-scoped host. A host
+restart offers no in-memory state retention. Recovery of surviving objects
+requires an explicit lifecycle contract and fresh native ownership evidence.
 
 It does not prove the lifetime of a logical agent, prevent a lightweight edge
 proxy from leaking, force EOF when another process retains a pipe handle, or

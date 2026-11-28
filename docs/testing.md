@@ -980,13 +980,37 @@ prove that authorized, reliably established absence can satisfy that expectation
 
 ### Operations and multi-principal tests
 
-- opaque handles bound to principal, profile, root, execution backend, and service generation;
+- publish and restore a principal's authority within the same generation
+  across multiple connections. Reject queued or buffered requests from the
+  retired revision and preserve an unrelated principal's admission;
+- coordinate creation and redemption against a shared domain guard and a
+  waiting policy writer. Check bounded progress, cancellation and host or
+  connection closure without a lock cycle;
+- distinguish opaque lookup denials from admitted failures before effect
+  admission, unproved effects and completed actions with failed release.
+  Check redaction and correlated audit outcomes;
+- trusted origin, immutable ordered scope, independent current actions, and
+  uniform absence for inaccessible, missing and invalid retained state;
+- compatible policy and group changes, revoked and restored grants, actual
+  host/backend mismatch and same-host principal reconnect;
+- connection lease closure, current native proofs, and separate active
+  operation and terminal-retention rules;
 - cross-principal status/result/cancel/cache/resource denial;
 - global, per-domain, and per-principal concurrency limits;
 - global/per-principal queue caps and fair scheduling;
 - deterministic overload behavior;
 - TTL cleanup, restart invalidation, shutdown, and leak detection;
 - slow-reader and audit/log backpressure behavior.
+
+BL-239 uses synthetic job, managed-process, cursor, cache, result and event
+consumers through the real execution boundary. The backend and object hooks
+are simulated. Each activating owner independently validates native object
+identity, actual lifecycle and revision-specific delivery. Report race runs
+on Windows and native Linux for policy publication, reconnect, cancellation,
+expiry and delete/replace against effect and release. Run
+`BenchmarkRetainedState` for creation, reauthorization, foreign denial and
+parallel admission with allocation reporting. Keep the existing stateless
+filesystem and applicable BL-205/214/215 checks.
 
 ### Typed command tests
 

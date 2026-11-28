@@ -157,7 +157,11 @@ Every result definition states:
 - fallback for clients lacking the preferred representation;
 - authorization binding for later reads.
 
-Opaque handles must not expose absolute host paths. Handles, cursors, jobs, processes, and cached results are bound to caller principal, root, profile, capability set, execution backend, service instance, and expiry.
+Opaque references expose no absolute host paths. A retained tool uses the
+[shared admission contract](planning/implementation-contract.md#bl-239-execution-context-state-binding)
+for original scope, current action-specific authorization and the domain's
+native proof and lifetime. Compatible policy changes can preserve reuse.
+Active control and terminal retention have separate timing rules.
 
 ### Partial, batch, and field-bounded operations
 

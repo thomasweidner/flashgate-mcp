@@ -630,21 +630,12 @@ BL-107 and BL-374 retain their existing rechecks and documented residuals.
 
 ### Operations, handles, resources, quotas, and fairness
 
-Operations/jobs use opaque non-guessable handles. All stateful objects are bound to:
-
-```text
-principal + profile + root + execution backend + service generation + expiry
-```
-
-This applies to:
-
-- operation/job handles;
-- managed process handles;
-- process/search cursors;
-- large-result/resource handles;
-- temporary data;
-- cancellation rights;
-- authorization-sensitive caches.
+Use the [shared retained-state admission contract](planning/implementation-contract.md#bl-239-execution-context-state-binding)
+for operation and process handles, cursors, result resources, subscriptions and
+private caches. Only an admitted originating completion can issue this binding.
+It retains trusted principal and ingress attributes, original effective
+profile and operation, ordered resource scope and limits, subject, effective
+backend and host, protocol context, retention contract and audit reference.
 
 A content fingerprint, snapshot ID, cache key, or not-modified token is never authorization evidence. Cache lookup or identity equality can optimize work only after the current request has passed its normal principal/profile/root/capability/path checks. Fresh/strong verification must re-evaluate the proof required by its contract instead of substituting cached state.
 
@@ -659,14 +650,34 @@ Resource control combines:
 - TTL cleanup and leak detection;
 - slow-reader/backpressure handling.
 
-A service restart changes the generation and invalidates stale state.
+Check action rights before protected lookup and reauthorize exact operands and
+disclosure before effect or release. Trusted ingress publishes a new
+authentication and effective-policy revision for the principal in the running
+generation. Earlier requests for that principal lose retained admission on
+every connection. Unrelated principals and compatible retained objects keep
+their own lifetimes. A policy update can permit compatible
+reuse, deny an affected action, or restore the action's eligibility while
+state remains valid. Additional grants cannot enlarge the original scope.
+Connection-owned state ends with its lease. Principal-owned state can be
+redeemed after trusted same-host reconnect. Host loss ends in-memory
+ownership. Recovery of surviving native objects requires fresh evidence and
+a separate domain lifecycle contract.
 
-BL-239 binds later actions to the originating operation and rechecks current
-authorization before any control effect or disclosure, including buffered
-delivery. Use the [BL-159 handle error contract](planning/implementation-contract.md#protected-fields-and-later-actions)
-for resolved FlashGate tool calls. A scheduled run checks its bound identity's
-current grants at execution. Server-owned cleanup may touch only proven owned
-resources.
+Creation and later actions acquire authority in host, policy generation,
+principal and connection order before entering a domain guard. Publication
+and closure never enter a domain guard. New admission fails closed while an
+authority writer is waiting. Admitted callbacks honor cancellation, complete
+bounded work and avoid reentering authority gates. A request canceled before
+the release check releases nothing. A completed action keeps its earlier
+authorization point and a failed release is reported independently. Domains
+reacquire admission after a queue or wait. Native proofs
+remain action-specific and follow the relevant platform effect guarantees.
+Active handles and terminal results have separate lifetime rules.
+
+Apply the [handle error contract](planning/implementation-contract.md#protected-fields-and-later-actions)
+to resolved tools. A denied lookup exposes no data or derived values. A
+scheduled run checks its bound identity's current grants at execution.
+Server-owned cleanup may touch only proven owned resources.
 
 ### Payload and resource boundary
 

@@ -37,6 +37,8 @@ type Declaration struct {
 	Operation     capability.Operation
 	Operands      []OperandRequirement
 	DurableIntent bool
+	Creates       *StateContract
+	Uses          *StateAction
 }
 
 // Routes derives a declaration key and resource bindings from a typed command.
@@ -47,6 +49,7 @@ type Routes[C any] struct {
 	Shared       *Declarations
 	Key          func(C) OperationKey
 	Resolve      func(context.Context, C) ([]Resource, error)
+	ResolveState func(context.Context, C, StateScope) ([]Resource, error)
 }
 
 // OperationKeys returns the declarations known to this composition. Backend
@@ -67,6 +70,7 @@ type authorizer[C any] struct {
 	declarations *Declarations
 	key          func(C) OperationKey
 	resolve      func(context.Context, C) ([]Resource, error)
+	resolveState func(context.Context, C, StateScope) ([]Resource, error)
 }
 
 // Declarations holds validated operations independently of any command type.
@@ -99,6 +103,9 @@ func BindDeclarations(catalog capability.Catalog, definitions ...Declaration) (*
 			}
 			operands[i] = operand.Requirement
 		}
+		if !declaration.validStateRoute() {
+			return nil, ErrMismatch
+		}
 		operation, err := catalog.CombineOperation(declaration.Operation, operands...)
 		if err != nil {
 			return nil, ErrMismatch
@@ -126,9 +133,14 @@ func newAuthorizer[C any](policy *PolicyBinding, routes Routes[C]) (authorizer[C
 	} else if len(routes.Declarations) != 0 || len(declarations.keys) == 0 || declarations.catalog != policy.profile.Catalog() {
 		return authorizer[C]{}, ErrMismatch
 	}
+	for _, declaration := range declarations.byKey {
+		if declaration.Uses != nil && routes.ResolveState == nil {
+			return authorizer[C]{}, ErrMismatch
+		}
+	}
 	return authorizer[C]{
 		policy: policy, declarations: declarations,
-		key: routes.Key, resolve: routes.Resolve,
+		key: routes.Key, resolve: routes.Resolve, resolveState: routes.ResolveState,
 	}, nil
 }
 
@@ -142,41 +154,57 @@ func (p *PolicyBinding) accepts(request Request) bool {
 }
 
 func (a authorizer[C]) authorize(ctx context.Context, request Request, command C, support map[OperationKey]struct{}) (Declaration, []BoundResource, error) {
-	if ctx == nil || !a.accepts(request) {
-		return Declaration{}, nil, ErrMismatch
+	declaration, err := a.authorizeAction(ctx, request, command, support)
+	if err != nil {
+		return declaration, nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return Declaration{}, nil, err
-	}
-	declaration, known := a.declarations.byKey[a.key(command)]
-	if !known {
-		return Declaration{}, nil, ErrDenied
-	}
-	if request.invocation != nil && !(CatalogInvocation{request}).Allows(declaration.Key) {
-		return Declaration{}, nil, ErrDenied
-	}
-	policy := a.policy.profile.Policy()
-	if !policy.Allows(declaration.Operation) {
-		return declaration, nil, policyDenial{risk: declaration.Operation.Risk() > policy.Ceiling()}
-	}
-	if _, supported := support[declaration.Key]; !supported {
-		return declaration, nil, ErrUnsupported
+	if declaration.Uses != nil {
+		return declaration, nil, ErrDenied
 	}
 	resources, err := a.resolve(ctx, command)
 	if err != nil {
 		return declaration, nil, err
 	}
+	bound, err := authorizeOperands(declaration, resources)
+	return declaration, bound, err
+}
+
+func (a authorizer[C]) authorizeAction(ctx context.Context, request Request, command C, support map[OperationKey]struct{}) (Declaration, error) {
+	if ctx == nil || !a.accepts(request) {
+		return Declaration{}, ErrMismatch
+	}
+	if err := ctx.Err(); err != nil {
+		return Declaration{}, err
+	}
+	declaration, known := a.declarations.byKey[a.key(command)]
+	if !known {
+		return Declaration{}, ErrDenied
+	}
+	if request.invocation != nil && !(CatalogInvocation{request}).Allows(declaration.Key) {
+		return Declaration{}, ErrDenied
+	}
+	policy := a.policy.profile.Policy()
+	if !policy.Allows(declaration.Operation) {
+		return declaration, policyDenial{risk: declaration.Operation.Risk() > policy.Ceiling()}
+	}
+	if _, supported := support[declaration.Key]; !supported {
+		return declaration, ErrUnsupported
+	}
+	return declaration, nil
+}
+
+func authorizeOperands(declaration Declaration, resources []Resource) ([]BoundResource, error) {
 	if len(resources) != len(declaration.Operands) {
-		return declaration, nil, ErrDenied
+		return nil, ErrDenied
 	}
 	bound := make([]BoundResource, len(resources))
 	for i, resource := range resources {
 		operand := declaration.Operands[i]
 		if resource.Kind != operand.Kind || resource.Role != operand.Role || resource.ID == "" ||
 			!operand.Requirement.SatisfiedBy(resource.Access) {
-			return declaration, nil, ErrDenied
+			return nil, ErrDenied
 		}
 		bound[i] = BoundResource{Resource: resource, Requirement: operand.Requirement}
 	}
-	return declaration, bound, nil
+	return bound, nil
 }

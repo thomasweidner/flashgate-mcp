@@ -226,7 +226,13 @@ within the proved policy and semantic envelope.
 
 ### 4.5 Stateful handles
 
-Watch handles, process handles, jobs, cursors, result resources, caches, and other state are bound to the applicable caller principal, profile, root, execution backend, service generation, protocol context, and expiry. A service restart invalidates stale generation-bound state.
+Watch handles, process handles, jobs, cursors, result resources and caches
+use the [retained-state contract](implementation-contract.md#bl-239-execution-context-state-binding).
+Each owner declares immutable origin scope, applicable operands and bounds,
+ownership, lifetime, current action rights and native proof. Recheck a
+buffered result at release and an effect at its native admission boundary.
+Prove compatible same-host principal reuse and distinguish lease closure,
+revocation, actual host loss and backend or object incompatibility.
 
 ### 4.6 Content identity, cache, and consumer independence
 

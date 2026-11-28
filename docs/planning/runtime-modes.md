@@ -385,7 +385,8 @@ A future `user-worker` value is reserved but rejected as unsupported when enable
 
 ### Identity-bound state
 
-The following are bound to principal, profile, root, backend, service generation, and expiry:
+The [retained-state contract](implementation-contract.md#bl-239-execution-context-state-binding)
+applies to these domains:
 
 - operation/job handles;
 - managed process handles;
@@ -396,7 +397,12 @@ The following are bound to principal, profile, root, backend, service generation
 - authorization-sensitive caches;
 - audit correlation.
 
-A service restart invalidates stale generation-bound handles.
+Each object has immutable origin scope, principal or connection ownership,
+and a domain lifetime. Each action uses the current policy and native proof.
+A same-host reconnect can preserve principal-owned state. A connection close
+ends its lease. Direct STDIO exits with its transport-owned host. A true host
+restart loses any in-memory state, and later recovery requires a verified
+domain contract.
 
 ## Authorization and resource governance
 
