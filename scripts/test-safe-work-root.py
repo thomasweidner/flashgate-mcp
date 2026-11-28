@@ -69,6 +69,42 @@ class SafeWorkRootTests(unittest.TestCase):
 
         self.assertFalse(expected.exists())
 
+    def test_unknown_or_nonnative_mount_cannot_create_or_remove(self) -> None:
+        keep = self.base / "keep"
+        keep.mkdir()
+        preserved = keep / "sentinel"
+        preserved.write_text("preserve", encoding="utf-8")
+        for mountinfo, fdinfo in (
+            (b"99 1 0:8 / / rw - nfs4 share rw\n", "mnt_id:\t99\n"),
+            (b"99 1 0:8 / / rw - 9p drvfs rw\n", "mnt_id:\t99\n"),
+            (b"99 1 0:8 / / rw - unknown disk rw\n", "mnt_id:\t99\n"),
+            (b"88 1 0:8 / / rw - ext4 disk rw\n", "mnt_id:\t99\n"),
+            (b"99 1 0:8 / / rw - ext4 disk rw\n", "unrelated:\t99\n"),
+            (b"99 1 0:8 / / rw - ext4 disk rw\n", "mnt_id:\t99\nmnt_id:\t99\n"),
+            (b"99 1 0:8 / / rw - ext4 disk rw\n99 1 0:8 / / rw - ext4 disk rw\n", "mnt_id:\t99\n"),
+            (b"99 - ext4 disk rw\n", "mnt_id:\t99\n"),
+        ):
+            with self.subTest(mountinfo=mountinfo, fdinfo=fdinfo):
+                with mock.patch.object(Path, "read_text", return_value=fdinfo), \
+                        mock.patch.object(Path, "read_bytes", return_value=mountinfo):
+                    with self.assertRaises(HELPER.SafetyError):
+                        HELPER.create_run_directory(self.base, "unexpected", native_only=True)
+                    with self.assertRaises(HELPER.SafetyError):
+                        HELPER.remove_run_directory(self.base, "keep", native_only=True)
+                self.assertFalse((self.base / "unexpected").exists())
+                self.assertEqual(preserved.read_text(encoding="utf-8"), "preserve")
+
+    def test_native_cleanup_refuses_child_on_another_mount(self) -> None:
+        keep = self.base / "keep"
+        keep.mkdir()
+        preserved = keep / "sentinel"
+        preserved.write_text("preserve", encoding="utf-8")
+        with mock.patch.object(HELPER, "require_native_filesystem", return_value="99"), \
+                mock.patch.object(HELPER, "directory_mount_id", return_value="100"):
+            with self.assertRaisesRegex(HELPER.SafetyError, "mount boundary"):
+                HELPER.remove_run_directory(self.base, "keep", native_only=True)
+        self.assertEqual(preserved.read_text(encoding="utf-8"), "preserve")
+
     def test_base_component_exchange_stays_on_bound_descriptor(self) -> None:
         run_id = "exchange-run"
         original_run = self.base / run_id

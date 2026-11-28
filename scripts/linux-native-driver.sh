@@ -9,6 +9,8 @@ set -Eeuo pipefail
 : "${FG_SNAPSHOT_VALIDATOR:?FG_SNAPSHOT_VALIDATOR is required}"
 : "${FG_NATIVE_SAFETY:?FG_NATIVE_SAFETY is required}"
 : "${FG_NATIVE_SAFETY_HELPER:?FG_NATIVE_SAFETY_HELPER is required}"
+: "${FG_NATIVE_TASK_ROOT:?FG_NATIVE_TASK_ROOT is required}"
+: "${FG_WINDOWS_LEAK_CONTEXT:?FG_WINDOWS_LEAK_CONTEXT is required}"
 : "${FG_OUTPUT_DIR:?FG_OUTPUT_DIR is required}"
 : "${FG_RUN_ID:?FG_RUN_ID is required}"
 : "${FG_DISTRO_NAME:?FG_DISTRO_NAME is required}"
@@ -23,12 +25,18 @@ export FLASHGATE_WORK_ROOT="$NATIVE_WORK_ROOT"
 export TEMP="$NATIVE_WORK_ROOT"
 export TMP="$NATIVE_WORK_ROOT"
 export TMPDIR="$NATIVE_WORK_ROOT"
+export GOCACHE="$NATIVE_WORK_ROOT/go-cache"
+export GOTOOLCHAIN=local
+export GOENV=off
+export GOTELEMETRY=off
 
 native_root="$NATIVE_WORK_ROOT"
 repo_dir="$native_root/repository"
 snapshot_dir="$native_root/verified-snapshot"
 output_dir="$native_root/output"
 logs_dir="$native_root/logs"
+audit="$native_root/releaseaudit"
+leak_context="$native_root/host-leak-context.json"
 summary_path="$FG_OUTPUT_DIR/native-summary.env"
 failure_log="$FG_OUTPUT_DIR/native-failure.log"
 
@@ -49,7 +57,7 @@ write_failure() {
 trap 'write_failure "$?" "$LINENO"' ERR
 trap safe_remove_work_root EXIT
 
-for command_name in git tar file readelf objcopy strings sha256sum date find sort xargs awk grep hostname; do
+for command_name in git tar file readelf objcopy strings sha256sum date find sort xargs awk; do
     command -v "$command_name" >/dev/null 2>&1 || {
         printf 'required command not found: %s\n' "$command_name" >&2
         exit 1
@@ -72,6 +80,7 @@ export PATH="$(dirname "$go_binary"):$PATH"
 export GOPROXY=off
 export GOWORK=off
 export NO_COLOR=1
+mkdir -p "$GOCACHE"
 
 go_version="$(go version)"
 kernel="$(uname -srmo)"
@@ -100,6 +109,16 @@ case "$PWD" in
         exit 1
         ;;
 esac
+
+go build -mod=vendor -trimpath -o "$audit" ./cmd/releaseaudit
+"$audit" leak-context \
+    --windows-context "$FG_WINDOWS_LEAK_CONTEXT" \
+    --report "$leak_context" \
+    --repo "$repo_dir" \
+    --git-dir "$repo_dir/.git" \
+    --task-root "$NATIVE_VALIDATION_BASE" \
+    --work-root "$native_root" \
+    --output-root "$output_dir"
 
 chmod +x \
     scripts/build.sh \
@@ -149,47 +168,28 @@ bash scripts/test-native-validation-safety.sh \
 python3 scripts/test-snapshot-security.py \
     >"$logs_dir/snapshot-security.log" 2>&1
 
-go test -mod=vendor ./... >"$logs_dir/go-test.log" 2>&1
-go test -race -mod=vendor ./... >"$logs_dir/go-test-race.log" 2>&1
-go vet -mod=vendor ./... >"$logs_dir/go-vet.log" 2>&1
-go list -mod=vendor ./... >"$logs_dir/go-list.log" 2>&1
 git diff --check >"$logs_dir/git-diff-check.log" 2>&1
-
-find . \
-    -path './vendor' -prune -o \
-    -type f -name '*.go' -print0 |
-    xargs -0 gofmt -l >"$logs_dir/gofmt.log"
-[[ ! -s "$logs_dir/gofmt.log" ]] || {
-    printf 'gofmt reported nonconforming project files\n' >&2
-    exit 1
-}
-
-coverage_dir="$output_dir/coverage-linux"
-mkdir -p "$coverage_dir"
-go test \
-    -mod=vendor \
-    -covermode=atomic \
-    -coverpkg=./... \
-    -coverprofile="$coverage_dir/coverage.out" \
-    ./... >"$coverage_dir/test.log" 2>&1
-go tool cover \
-    -func="$coverage_dir/coverage.out" >"$coverage_dir/coverage.txt"
-go tool cover \
-    -html="$coverage_dir/coverage.out" \
-    -o "$coverage_dir/coverage.html"
-coverage_total="$(
-    awk '/^total:/ { gsub(/%/, "", $3); print $3 }' \
-        "$coverage_dir/coverage.txt"
-)"
-[[ -n "$coverage_total" ]] || {
-    printf 'Linux total coverage could not be resolved\n' >&2
-    exit 1
-}
-awk -v value="$coverage_total" \
-    'BEGIN { exit !(value >= 70.6) }' || {
-    printf 'Linux coverage %s is below 70.6\n' "$coverage_total" >&2
-    exit 1
-}
+coverage_total=NOT_RUN
+if [[ "${FG_LEAK_VALIDATION_ONLY:-0}" != 1 ]]; then
+    go test -mod=vendor ./... >"$logs_dir/go-test.log" 2>&1
+    go test -race -mod=vendor ./... >"$logs_dir/go-test-race.log" 2>&1
+    go vet -mod=vendor ./... >"$logs_dir/go-vet.log" 2>&1
+    go list -mod=vendor ./... >"$logs_dir/go-list.log" 2>&1
+    find . \
+        -path './vendor' -prune -o \
+        -type f -name '*.go' -print0 |
+        xargs -0 gofmt -l >"$logs_dir/gofmt.log"
+    [[ ! -s "$logs_dir/gofmt.log" ]] || {
+        printf 'gofmt reported nonconforming project files\n' >&2
+        exit 1
+    }
+    coverage_dir="$output_dir/coverage-linux"
+    pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 \
+        -PlatformName linux -MinimumCoverage 90 -OutputRoot "$coverage_dir" \
+        >"$logs_dir/product-coverage.log" 2>&1
+    coverage_total="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["total_coverage_percent"])' \
+        "$coverage_dir/linux/summary.json")"
+fi
 
 x64_a="$output_dir/flashgate-mcp_${version}_linux_x64_a"
 x64_b="$output_dir/flashgate-mcp_${version}_linux_x64_b"
@@ -343,19 +343,10 @@ if bash scripts/Test-LinuxMetadata.sh \
     exit 1
 fi
 
-strings "$x64_a" >"$logs_dir/linux-x64-strings.log"
-if grep -E -i \
-    'C:\\Users\\ThomasW|/mnt/c/Users/ThomasW|OneDrive - ' \
-    "$logs_dir/linux-x64-strings.log" >"$logs_dir/path-leak-findings.log"; then
-    printf 'local Windows path or user data found in Linux binary strings\n' >&2
-    exit 1
-fi
-
-if grep -F "$native_root" \
-    "$logs_dir/linux-x64-strings.log" >>"$logs_dir/path-leak-findings.log"; then
-    printf 'native validation path found in Linux binary strings\n' >&2
-    exit 1
-fi
+"$audit" scan-file --file "$x64_a" --host-context "$leak_context" \
+    --report "$logs_dir/leak-binary-linux-x64.json"
+"$audit" scan-file --file "$arm64" --host-context "$leak_context" \
+    --report "$logs_dir/leak-binary-linux-arm64.json"
 
 release_a="$native_root/release-a"
 release_b="$native_root/release-b"
@@ -413,14 +404,14 @@ linux_arm64_archive_b_sha="$(sha256sum "$linux_arm64_archive_b" | awk '{print $1
 [[ "$linux_x64_archive_sha" == "$linux_x64_archive_b_sha" ]]
 [[ "$linux_arm64_archive_sha" == "$linux_arm64_archive_b_sha" ]]
 
-go -C "$repo_dir" run -mod=vendor ./cmd/releaseaudit compare \
+"$audit" compare \
     --artifact-a "$linux_x64_archive" \
     --checksum-a "$linux_x64_checksum" \
     --artifact-b "$linux_x64_archive_b" \
     --checksum-b "$linux_x64_checksum_b" \
     --binary-suffix /flashgate-mcp \
     --report "$logs_dir/repro-linux-x64.json"
-go -C "$repo_dir" run -mod=vendor ./cmd/releaseaudit compare \
+"$audit" compare \
     --artifact-a "$linux_arm64_archive" \
     --checksum-a "$linux_arm64_checksum" \
     --artifact-b "$linux_arm64_archive_b" \
@@ -428,25 +419,16 @@ go -C "$repo_dir" run -mod=vendor ./cmd/releaseaudit compare \
     --binary-suffix /flashgate-mcp \
     --report "$logs_dir/repro-linux-arm64.json"
 
-host_name="$(hostname)"
-leak_arguments=(
-    --forbidden "$native_root"
-    --forbidden "$HOME"
-    --forbidden "$host_name"
-    --forbidden 'C:\Users\ThomasW'
-    --forbidden '/mnt/c/Users/ThomasW'
-    --forbidden 'OneDrive - '
-)
-go -C "$repo_dir" run -mod=vendor ./cmd/releaseaudit scan \
+"$audit" scan \
     --artifact "$linux_x64_archive" \
     --checksum "$linux_x64_checksum" \
     --report "$logs_dir/leak-linux-x64.json" \
-    "${leak_arguments[@]}"
-go -C "$repo_dir" run -mod=vendor ./cmd/releaseaudit scan \
+    --host-context "$leak_context"
+"$audit" scan \
     --artifact "$linux_arm64_archive" \
     --checksum "$linux_arm64_checksum" \
     --report "$logs_dir/leak-linux-arm64.json" \
-    "${leak_arguments[@]}"
+    --host-context "$leak_context"
 
 printf '%s\n' "$compact_output" >"$logs_dir/cli-compact-linux-x64.log"
 printf '%s\n' "$verbose_output" >"$logs_dir/cli-verbose-linux-x64.log"
@@ -461,7 +443,9 @@ cp "$x64_a" "$FG_OUTPUT_DIR/flashgate-mcp_${version}_linux_x64"
 cp "$arm64" "$FG_OUTPUT_DIR/flashgate-mcp_${version}_linux_arm64"
 cp "$linux_x64_archive" "$linux_x64_checksum" "$FG_OUTPUT_DIR/"
 cp "$linux_arm64_archive" "$linux_arm64_checksum" "$FG_OUTPUT_DIR/"
-cp -R "$coverage_dir" "$FG_OUTPUT_DIR/coverage-linux"
+if [[ "$coverage_total" != NOT_RUN ]]; then
+    cp -R "$coverage_dir" "$FG_OUTPUT_DIR/coverage-linux"
+fi
 cp -R "$logs_dir" "$FG_OUTPUT_DIR/logs"
 
 {

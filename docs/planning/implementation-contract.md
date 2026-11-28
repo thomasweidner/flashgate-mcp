@@ -1272,6 +1272,29 @@ reuse, with Windows and native Linux validation and independent review.
 VERSION remains 0.3.0. Publication, tag creation and provider writes require
 separate authorization. The published v0.3.0 identity is retained.
 
+## BL-332 portable native leak validation
+
+BL-332 owns the local release-validation retrofit. Reuse BL-248's
+`releaseaudit scan-file` and `scan` commands and the controlled Windows-to-WSL
+metadata runner. Derive platform identities and paths from each actual host,
+pass the bounded Windows context through private task scratch, and validate
+the exact standalone binaries, release archives, members and checksum files
+with the shared scanner. Reject missing or invalid context and unscannable
+inputs. Preserve the existing report schema, hosted callers, generic leak
+rules, and metadata, reproducibility and supply-chain checks.
+
+Accept the retrofit after deterministic fixture scans and real Windows-to-WSL
+validation, including redacted failures and the unchanged Windows and native
+Linux project gates. There is no runtime activation, catalog or dispatch
+change (BL-110), or new runtime audit operation (BL-166).
+
+BL-179, BL-230, BL-231, BL-232, BL-242, BL-263, BL-367 and BL-369 own
+the bindings in their backlog entries. When a later owner adds or materially
+changes a relevant build, validation, evidence or distribution path, that
+owner records its concrete coverage obligation and supplies the integration,
+tests and documentation. The BL-332 foundation stays closed. The binding
+creates no universal tool requirement or new hard prerequisites.
+
 ## Inherited contract families
 
 | Family and BL binding | Required reuse, target boundary, and retrofit |
@@ -1287,7 +1310,7 @@ separate authorization. The published v0.3.0 identity is retained.
 | System information — BL-062, BL-153–BL-158 | Expose only scoped, explicitly released facts through domain and OS adapters; filter environment and identity data, bound results, and retain Post-1.0 network/administrative decisions outside Version 1.0. |
 | Runtime and service modes — BL-221–BL-232, BL-234–BL-238, BL-240–BL-244, BL-341, BL-370 | Keep one core behind direct STDIO and local proxy/service transports. Consume BL-233's validated configuration per runtime role. BL-236 owns backend-neutral dispatch. Variant A service account is the Version 1.0 backend; unsupported user-worker selection fails closed. Preserve host ownership and stdout purity. |
 | Release, artifacts, and validation — BL-203–BL-204, BL-215–BL-216, BL-241–BL-263, BL-305–BL-315, BL-363, BL-364, BL-366, BL-367, BL-369 | Reuse root `VERSION`, BL-245 changelog/tag semantics, BL-248 verification and current CI gates. BL-255 builds/verifies candidates, then promotes the exact bytes locally with immutable identity and no additional remote publication. BL-262 supplies evidence/rollback controls. BL-363 consumes verified candidates and evidence for explicit persistent public pre-1.0 GitHub prereleases with `prerelease=true`, exact version/source/artifact identity, no publication-time rebuild or silent asset replacement, minimal separate release-write permissions, and remote readback. Finalize release-relevant source and dated changelog notes before public candidate freeze. BL-263 separately requires stable Version 1.0 traceability/gate closure and reuses the publication foundation; prerelease success never passes that gate. Retrofit the tag-gated build/validation path, transient Actions-artifact handoff and public download guidance. BL-364 owns the accepted five-asset distribution target for all releases including v0.3.0: four original archives and shared SHA256SUMS, preserving complete verification and required temporary evidence within regular Actions retention. Release-unassigned BL-366 owns SBOM security management; release-unassigned BL-367 owns GitHub-native signed attestations. Neither blocks a release or is implicitly implemented here; see the task bindings below. |
-| Response and benchmark quality — BL-172–BL-173, BL-177–BL-179, BL-205, BL-317–BL-323, BL-325–BL-329, BL-331–BL-332 | Reuse current benchmark schemas, deterministic workflow/corpus controls, host/platform evidence, and documentation gates. Strengthen checks at their existing owners without weakening result, supply-chain, platform, or public documentation truth; no benchmark result itself authorizes product behavior. |
+| Response and benchmark quality — BL-172–BL-173, BL-177–BL-179, BL-205, BL-317–BL-323, BL-325–BL-329, BL-331 | Reuse current benchmark schemas, deterministic workflow/corpus controls, host/platform evidence, and documentation gates. Strengthen checks at their existing owners without weakening result, supply-chain, platform, or public documentation truth; no benchmark result itself authorizes product behavior. |
 | Accepted Post-1.0 capabilities — Post-1.0 workstream BLs in BACKLOG.md | Inherit the same context, root, authorization, domain, state, result, adapter, and validation contracts. A later milestone does not relax them or imply current implementation. Detailed names and adapter boundaries live in [tool adapters](tool-adapters.md). |
 | Documentation navigation tooling — BL-368 | Independent release-unassigned development tooling, outside the product runtime and release-security owners. Reuse completed documentation validation and extend its local/read-only CI consumers under the [BL-368 binding](#bl-368-documentation-navigation); no hard dependency on BL-365 or release obligation. |
 

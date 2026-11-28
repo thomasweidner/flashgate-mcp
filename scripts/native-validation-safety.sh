@@ -25,6 +25,7 @@ flashgate_validate_run_id() {
 safe_remove_work_root() {
     local resolved_home
     local expected
+    local -a mount_arguments=()
 
     flashgate_validate_run_id "${FG_RUN_ID:-}" || {
         printf 'refusing cleanup because FG_RUN_ID is invalid\n' >&2
@@ -48,9 +49,12 @@ safe_remove_work_root() {
             ;;
     esac
 
+    if [[ -n "${FG_NATIVE_TASK_ROOT:-}" ]]; then
+        mount_arguments+=(--require-native-filesystem)
+    fi
     if ! python3 "$NATIVE_SAFETY_HELPER" remove \
         --base "$NATIVE_VALIDATION_BASE" \
-        --run-id "$FG_RUN_ID"; then
+        --run-id "$FG_RUN_ID" "${mount_arguments[@]}"; then
         printf 'safe work-root cleanup failed closed\n' >&2
         trap - EXIT
         exit 125
@@ -62,6 +66,7 @@ flashgate_prepare_work_root() {
     local resolved_base
     local resolved_home
     local created_root
+    local -a mount_arguments=()
 
     flashgate_validate_run_id "${FG_RUN_ID:-}" || {
         printf 'FG_RUN_ID does not match the required restricted format\n' >&2
@@ -90,18 +95,28 @@ flashgate_prepare_work_root() {
         return 1
     }
 
-    cache_root="$HOME/.cache"
-    if [[ ! -e "$cache_root" ]]; then
-        mkdir -- "$cache_root"
-    fi
-    flashgate_require_real_directory "$cache_root" || return 1
+    if [[ -n "${FG_NATIVE_TASK_ROOT:-}" ]]; then
+        if [[ "$FG_NATIVE_TASK_ROOT" != /home/*/* || "$FG_NATIVE_TASK_ROOT" == "$resolved_home" ]]; then
+            printf 'explicit native validation base must be task scratch under /home\n' >&2
+            return 1
+        fi
+        NATIVE_VALIDATION_BASE="$FG_NATIVE_TASK_ROOT"
+        mount_arguments+=(--require-native-filesystem)
+    else
+        cache_root="$HOME/.cache"
+        if [[ ! -e "$cache_root" ]]; then
+            mkdir -- "$cache_root"
+        fi
+        flashgate_require_real_directory "$cache_root" || return 1
 
-    NATIVE_VALIDATION_BASE="$cache_root/flashgate-mcp-validation"
-    if [[ ! -e "$NATIVE_VALIDATION_BASE" ]]; then
-        mkdir -- "$NATIVE_VALIDATION_BASE"
+        NATIVE_VALIDATION_BASE="$cache_root/flashgate-mcp-validation"
+        if [[ ! -e "$NATIVE_VALIDATION_BASE" ]]; then
+            mkdir -- "$NATIVE_VALIDATION_BASE"
+        fi
+        flashgate_require_real_directory "$NATIVE_VALIDATION_BASE" || return 1
+        chmod 700 -- "$NATIVE_VALIDATION_BASE"
     fi
     flashgate_require_real_directory "$NATIVE_VALIDATION_BASE" || return 1
-    chmod 700 -- "$NATIVE_VALIDATION_BASE"
     resolved_base="$(realpath -e -- "$NATIVE_VALIDATION_BASE")" || return 1
     [[ "$resolved_base" == "$NATIVE_VALIDATION_BASE" ]] || {
         printf 'validation base must be canonical and link-free\n' >&2
@@ -110,11 +125,13 @@ flashgate_prepare_work_root() {
     NATIVE_VALIDATION_BASE="$resolved_base"
     NATIVE_WORK_ROOT="$NATIVE_VALIDATION_BASE/$FG_RUN_ID"
 
-    safe_remove_work_root
+    if [[ -z "${FG_NATIVE_TASK_ROOT:-}" ]]; then
+        safe_remove_work_root || return 1
+    fi
     created_root="$(
         python3 "$NATIVE_SAFETY_HELPER" create \
             --base "$NATIVE_VALIDATION_BASE" \
-            --run-id "$FG_RUN_ID"
+            --run-id "$FG_RUN_ID" "${mount_arguments[@]}"
     )" || return 1
     [[ "$created_root" == "$NATIVE_WORK_ROOT" ]] || {
         printf 'created work root does not match the expected direct child\n' >&2

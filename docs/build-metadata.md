@@ -304,6 +304,10 @@ artifacts; it is not a persistent public publisher. BL-363 must retrofit the
 verified-candidate handoff to a separate explicit publication path without
 expanding build/verification rights or rebuilding at publication time.
 
+The [controlled Windows-to-WSL metadata gate](testing.md#windows-to-wsl-metadata-and-leak-validation)
+uses the same scanner on native-built binaries, archive members and checksum
+files. Its private host context stays in local task scratch.
+
 Stable, prerelease, and development expectations are stored in `internal/version/testdata/build-metadata-fixtures.json` and exercised by `internal/version/fixtures_test.go`.
 
 The shared valid/invalid SemVer and epoch matrix is stored in

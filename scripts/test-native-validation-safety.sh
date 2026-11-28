@@ -5,12 +5,13 @@ root_path="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 safety_library="$root_path/scripts/native-validation-safety.sh"
 safety_helper="$root_path/scripts/safe-work-root.py"
 python_safety_test="$root_path/scripts/test-safe-work-root.py"
-test_root="$(mktemp -d /tmp/flashgate-native-safety.XXXXXXXX)"
+test_base="$(realpath -e -- "${FLASHGATE_WORK_ROOT:-${TMPDIR:-/tmp}}")"
+test_root="$(mktemp -d "$test_base/flashgate-native-safety.XXXXXXXX")"
 sentinel="$test_root/outside-sentinel"
 errors=()
 
 cleanup() {
-    if [[ "$test_root" == /tmp/flashgate-native-safety.* && -d "$test_root" ]]; then
+    if [[ "$test_root" == "$test_base"/flashgate-native-safety.* && -d "$test_root" && ! -L "$test_root" ]]; then
         rm -rf -- "$test_root"
     fi
 }
@@ -24,6 +25,7 @@ run_prepare() {
 
     HOME="$home_path" \
     FG_RUN_ID="$run_id" \
+    FG_NATIVE_TASK_ROOT="${3-}" \
     NATIVE_SAFETY_HELPER="$safety_helper" \
     SAFETY_LIBRARY="$safety_library" \
         bash -Eeuo pipefail -c '
@@ -97,6 +99,21 @@ valid_home="$test_root/valid-home"
 mkdir -p "$valid_home"
 if ! run_prepare "$valid_home" valid-run >/dev/null 2>&1; then
     errors+=("valid direct-child work root failed")
+fi
+
+if [[ "$test_root" == /home/*/* ]]; then
+    explicit_base="$test_root/explicit-base"
+    mkdir -m 750 -- "$explicit_base"
+    if ! run_prepare "$valid_home" explicit-run "$explicit_base" >/dev/null 2>&1 ||
+        [[ -e "$explicit_base/explicit-run" || "$(stat -c %a -- "$explicit_base")" != 750 ]]; then
+        errors+=("explicit task-root run changed the base or failed to clean its own child")
+    fi
+    mkdir -m 700 -- "$explicit_base/occupied"
+    printf 'preserve' >"$explicit_base/occupied/sentinel"
+    if run_prepare "$valid_home" occupied "$explicit_base" >/dev/null 2>&1 ||
+        [[ ! -f "$explicit_base/occupied/sentinel" ]]; then
+        errors+=("explicit task-root run did not preserve an occupied child")
+    fi
 fi
 
 [[ "$(cat "$sentinel")" == "preserve" ]] ||

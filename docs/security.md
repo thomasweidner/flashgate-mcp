@@ -1156,6 +1156,17 @@ Remote access or a product/binary split requires a separate ADR and threat model
 - [ADR-015](adr/execution-identity.md)
 - [ADR-017](adr/host-lifecycle.md)
 
+## Private inputs to artifact leak validation
+
+The [native metadata runner](testing.md#windows-to-wsl-metadata-and-leak-validation)
+collects only the host identities and directories needed by the artifact
+scanner. It carries the values in task-local JSON, keeps the combined context
+out of exported evidence, and deletes per-run scratch through the existing
+bound work-root helpers. Keep an optional input file and raw context out of
+source, releases, public logs and workflow summaries. Findings identify a
+rule and a redacted artifact source. Missing or invalid context fails closed.
+The scanner leaves runtime authorization, audit and result redaction unchanged.
+
 ## Unsigned release evidence boundary
 
 The [supply-chain verifier](artifact-verification.md#native-supply-chain-evidence)

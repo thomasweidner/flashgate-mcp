@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 )
 
@@ -84,7 +85,7 @@ func (values *stringList) Set(value string) error {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: releaseaudit inventory|compare|scan|scan-file|source|security-assess|candidate-record|candidate-manifest|candidate-promote|supply-chain-generate|supply-chain-verify|publication-inventory|publication-preflight|publication-download|publication-publish|publication-verify|publication-normalization-preflight|publication-normalization-execute|publication-normalization-reconcile")
+		fmt.Fprintln(os.Stderr, "usage: releaseaudit inventory|compare|scan|scan-file|leak-context|source|security-assess|candidate-record|candidate-manifest|candidate-promote|supply-chain-generate|supply-chain-verify|publication-inventory|publication-preflight|publication-download|publication-publish|publication-verify|publication-normalization-preflight|publication-normalization-execute|publication-normalization-reconcile")
 		os.Exit(2)
 	}
 
@@ -98,6 +99,8 @@ func main() {
 		err = runScan(os.Args[2:])
 	case "scan-file":
 		err = runScanFile(os.Args[2:])
+	case "leak-context":
+		err = runLeakContext(os.Args[2:])
 	case "source":
 		err = runSource(os.Args[2:])
 	case "security-assess":
@@ -139,38 +142,44 @@ func main() {
 
 func runScanFile(arguments []string) error {
 	flags := flag.NewFlagSet("scan-file", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
 	filePath := flags.String("file", "", "binary or other file")
 	reportPath := flags.String("report", "", "JSON report path")
+	contextPath := flags.String("host-context", "", "private structured host context")
 	var forbidden stringList
 	flags.Var(&forbidden, "forbidden", "host-specific value to reject")
-	if err := flags.Parse(arguments); err != nil {
-		return err
+	if flags.Parse(arguments) != nil || flags.NArg() != 0 {
+		return errors.New("invalid scan-file arguments")
 	}
 	if *filePath == "" || *reportPath == "" {
 		return errors.New("scan-file requires --file and --report")
+	}
+	markers, err := scanContextFlag(flags, *contextPath)
+	if err != nil {
+		return err
 	}
 
 	report := leakReport{
 		Schema:         "flashgate-release-leak-scan/v1",
 		Status:         "PASS",
-		Artifact:       filepath.Base(*filePath),
-		ScannedEntries: 1,
+		Artifact:       markers.sourceName(filepath.Base(*filePath)),
 		Findings:       []leakFinding{},
 		AllowedMarkers: []allowedMarker{},
 		Errors:         []string{},
 	}
-	data, err := os.ReadFile(*filePath)
+	data, err := readScanInput(*filePath, maximumEntrySize)
 	if err != nil {
 		report.Status = "FAIL"
 		report.Errors = append(report.Errors, err.Error())
 	} else {
-		scanBytes(filepath.Base(*filePath), data, forbidden, &report)
+		report.ScannedEntries = 1
+		scanBytesWithContext(filepath.Base(*filePath), data, forbidden, markers, &report)
 	}
 	if len(report.Findings) > 0 || len(report.Errors) > 0 {
 		report.Status = "FAIL"
 	}
 	if err := writeJSON(*reportPath, report); err != nil {
-		return err
+		return errors.New("cannot write file leak scan report")
 	}
 	if report.Status != "PASS" {
 		return errors.New("file leak scan failed")
@@ -317,44 +326,56 @@ func runCompare(arguments []string) error {
 
 func runScan(arguments []string) error {
 	flags := flag.NewFlagSet("scan", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
 	artifact := flags.String("artifact", "", "release archive")
 	checksum := flags.String("checksum", "", "checksum file")
 	reportPath := flags.String("report", "", "JSON report path")
+	contextPath := flags.String("host-context", "", "private structured host context")
 	var forbidden stringList
 	flags.Var(&forbidden, "forbidden", "host-specific value to reject")
-	if err := flags.Parse(arguments); err != nil {
-		return err
+	if flags.Parse(arguments) != nil || flags.NArg() != 0 {
+		return errors.New("invalid scan arguments")
 	}
 	if *artifact == "" || *checksum == "" || *reportPath == "" {
 		return errors.New("scan requires --artifact, --checksum, and --report")
+	}
+	markers, err := scanContextFlag(flags, *contextPath)
+	if err != nil {
+		return err
 	}
 
 	report := leakReport{
 		Schema:         "flashgate-release-leak-scan/v1",
 		Status:         "PASS",
-		Artifact:       filepath.Base(*artifact),
+		Artifact:       markers.sourceName(filepath.Base(*artifact)),
 		Findings:       []leakFinding{},
 		AllowedMarkers: []allowedMarker{},
 		Errors:         []string{},
 	}
-	entries, err := readArchive(*artifact)
+	artifactInfo, err := os.Lstat(*artifact)
+	var entries []archiveEntry
+	if err == nil && artifactInfo.Mode().IsRegular() {
+		entries, err = readArchive(*artifact)
+	} else {
+		err = errors.New("release archive is not a regular file")
+	}
 	if err != nil {
 		report.Status = "FAIL"
-		report.Errors = append(report.Errors, err.Error())
+		report.Errors = append(report.Errors, "cannot read release archive")
 	} else {
 		report.ScannedEntries = len(entries)
 		for _, entry := range entries {
-			if entry.Type != "file" {
+			if entry.Type != "file" && len(markers) == 0 {
 				continue
 			}
-			scanBytes(entry.Path, entry.data, forbidden, &report)
+			scanBytesWithContext(entry.Path, entry.data, forbidden, markers, &report)
 		}
-		checksumBytes, readErr := os.ReadFile(*checksum)
+		checksumBytes, readErr := readScanInput(*checksum, maximumEntrySize)
 		if readErr != nil {
 			report.Status = "FAIL"
 			report.Errors = append(report.Errors, readErr.Error())
 		} else {
-			scanBytes(filepath.Base(*checksum), checksumBytes, forbidden, &report)
+			scanBytesWithContext(filepath.Base(*checksum), checksumBytes, forbidden, markers, &report)
 		}
 	}
 
@@ -362,12 +383,23 @@ func runScan(arguments []string) error {
 		report.Status = "FAIL"
 	}
 	if err := writeJSON(*reportPath, report); err != nil {
-		return err
+		return errors.New("cannot write release leak scan report")
 	}
 	if report.Status != "PASS" {
 		return errors.New("release leak scan failed")
 	}
 	return nil
+}
+
+func scanContextFlag(flags *flag.FlagSet, name string) (hostMarkers, error) {
+	if name == "" {
+		var supplied bool
+		flags.Visit(func(value *flag.Flag) { supplied = supplied || value.Name == "host-context" })
+		if supplied {
+			return nil, errLeakContext
+		}
+	}
+	return scanHostMarkers(name)
 }
 
 func normalizeArchivePath(value string) (string, error) {
@@ -558,75 +590,85 @@ func hashFile(filePath string) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func scanBytes(
+var genericScanRules = []scanRule{
+	{
+		"windows-user-or-temporary-path",
+		regexp.MustCompile(`(?i)[A-Z]:[/\\]+(?:Users[/\\]+[^/\\\s]+|Windows[/\\]+Temp|Temp)[/\\]+[^\x00\r\n]{1,240}`),
+	},
+	{
+		"linux-home-or-temporary-path",
+		regexp.MustCompile(`(?:/home/[^/\s\x00]+|/tmp/[^\s\x00]{1,240})`),
+	},
+	{
+		"github-token",
+		regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})`),
+	},
+	{
+		"aws-access-key",
+		regexp.MustCompile(`(?:AKIA|ASIA)[0-9A-Z]{16}`),
+	},
+	{
+		"credential-url",
+		regexp.MustCompile(`(?i)https?://[^/@\s:]+:[^/@\s]+@`),
+	},
+	{
+		"private-key-block",
+		regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=\r\n]{32,}-----END`),
+	},
+}
+
+func scanBytes(source string, data []byte, forbidden []string, report *leakReport) {
+	scanBytesWithContext(source, data, forbidden, nil, report)
+}
+
+func scanBytesWithContext(
 	source string,
 	data []byte,
 	forbidden []string,
+	markers hostMarkers,
 	report *leakReport,
 ) {
-	texts := []string{
-		string(data),
-		printableASCII(data),
-		printableUTF16LE(data),
-	}
-	rules := []struct {
-		name    string
-		pattern *regexp.Regexp
-	}{
-		{
-			"windows-user-or-temporary-path",
-			regexp.MustCompile(`(?i)[A-Z]:\\(?:Users\\[^\\\s]+|Windows\\Temp|Temp)\\[^\x00\r\n]{1,240}`),
-		},
-		{
-			"linux-home-or-temporary-path",
-			regexp.MustCompile(`(?:/home/[^/\s\x00]+|/tmp/[^\s\x00]{1,240})`),
-		},
-		{
-			"github-token",
-			regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})`),
-		},
-		{
-			"aws-access-key",
-			regexp.MustCompile(`(?:AKIA|ASIA)[0-9A-Z]{16}`),
-		},
-		{
-			"credential-url",
-			regexp.MustCompile(`(?i)https?://[^/@\s:]+:[^/@\s]+@`),
-		},
-		{
-			"private-key-block",
-			regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=\r\n]{32,}-----END`),
-		},
-	}
-
+	safeSource := markers.sourceName(source)
 	seen := make(map[string]struct{})
 	addFinding := func(rule string) {
-		key := rule + "\x00" + source
-		if _, exists := seen[key]; exists {
+		if _, exists := seen[rule]; exists {
 			return
 		}
-		seen[key] = struct{}{}
-		report.Findings = append(report.Findings, leakFinding{Rule: rule, Source: source})
+		seen[rule] = struct{}{}
+		report.Findings = append(report.Findings, leakFinding{Rule: rule, Source: safeSource})
 	}
 
-	for _, text := range texts {
-		for _, rule := range rules {
-			if rule.pattern.MatchString(text) {
-				addFinding(rule.name)
+	if safeSource != source {
+		addFinding("private-artifact-name")
+	}
+	scanText := func(value string) {
+		for _, rules := range [][]scanRule{genericScanRules, markers} {
+			for _, rule := range rules {
+				if _, matched := seen[rule.name]; !matched && rule.pattern.MatchString(value) {
+					addFinding(rule.name)
+				}
 			}
 		}
-		for _, value := range forbidden {
-			if len(value) >= 3 && strings.Contains(text, value) {
+		for _, marker := range forbidden {
+			if len(marker) >= 3 && strings.Contains(value, marker) {
 				addFinding("forbidden-host-value")
+				break
 			}
 		}
+	}
+	raw := string(data)
+	scanText(raw)
+	scanText(printableASCII(data))
+	scanText(printableUTF16LE(data))
+	if len(data) > 1 {
+		scanText(printableUTF16LE(data[1:]))
 	}
 
 	for _, marker := range []string{
 		"-----BEGIN PRIVATE KEY-----",
 		"-----BEGIN RSA PRIVATE KEY-----",
 	} {
-		count := strings.Count(string(data), marker)
+		count := strings.Count(raw, marker)
 		if count > 0 {
 			report.AllowedMarkers = append(
 				report.AllowedMarkers,
@@ -659,23 +701,24 @@ func printableASCII(data []byte) string {
 
 func printableUTF16LE(data []byte) string {
 	var builder strings.Builder
-	var run []uint16
-	flush := func() {
-		if len(run) >= 6 {
-			builder.WriteString(string(utf16.Decode(run)))
-			builder.WriteByte('\n')
-		}
-		run = run[:0]
-	}
+	markerBoundary := true
 	for index := 0; index+1 < len(data); index += 2 {
-		value := uint16(data[index]) | uint16(data[index+1])<<8
-		if value >= 0x20 && value <= 0x7e {
-			run = append(run, value)
-		} else {
-			flush()
+		value := rune(data[index]) | rune(data[index+1])<<8
+		if value >= 0xd800 && value <= 0xdbff && index+3 < len(data) {
+			next := rune(data[index+2]) | rune(data[index+3])<<8
+			if next >= 0xdc00 && next <= 0xdfff {
+				value = utf16.DecodeRune(value, next)
+				index += 2
+			}
+		}
+		if unicode.IsPrint(value) || value == '\t' || value == '\r' || value == '\n' {
+			builder.WriteRune(value)
+			markerBoundary = false
+		} else if !markerBoundary {
+			builder.WriteByte('\n')
+			markerBoundary = true
 		}
 	}
-	flush()
 	return builder.String()
 }
 

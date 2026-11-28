@@ -1488,12 +1488,14 @@ def native_stage(path):
     task = safe_directory(request['task_root'])
     if task.stat().st_uid != os.getuid() or not str(task).startswith('/home/'):
         raise Hold('Native task ownership or root mismatch')
-    # Bind the actual longest mount; /mnt and network-backed sources are not
-    # authoritative Linux validation filesystems.
-    mounts = [line.split() for line in Path('/proc/mounts').read_text().splitlines()]
-    mount = max((row for row in mounts if task == Path(row[1]) or Path(row[1]) in task.parents), key=lambda row: len(row[1]))
-    if mount[2] not in ('ext4', 'xfs', 'btrfs'):
-        raise Hold('Native filesystem not proven')
+    spec = importlib.util.spec_from_file_location('native_work_root', Path(__file__).with_name('safe-work-root.py'))
+    native_work_root = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(native_work_root)
+    try:
+        with checkout_descriptor(task) as descriptor:
+            native_work_root.require_native_filesystem(descriptor)
+    except (OSError, native_work_root.SafetyError) as error:
+        raise Hold('Native filesystem not proven') from error
     try:
         assert_no_competing_go()
     except ResourceHold:

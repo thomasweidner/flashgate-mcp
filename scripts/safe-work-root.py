@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+NATIVE_FILESYSTEMS = {b"ext4", b"xfs", b"btrfs"}
 
 
 class SafetyError(RuntimeError):
@@ -47,6 +48,34 @@ def same_identity(left: os.stat_result, right: os.stat_result) -> bool:
         right.st_ino,
         right.st_mode,
     )
+
+
+def directory_mount_id(descriptor: int) -> str:
+    entries = Path(f"/proc/self/fdinfo/{descriptor}").read_text(encoding="ascii").splitlines()
+    ids = [line.partition(":")[2].strip() for line in entries if line.startswith("mnt_id:")]
+    if len(ids) != 1 or not ids[0].isdecimal():
+        fail("native directory mount identity not proven")
+    return ids[0]
+
+
+def require_native_filesystem(descriptor: int) -> str:
+    """Admit only the native filesystems used by the project validation runner."""
+    mount_id = directory_mount_id(descriptor)
+    mounts = Path("/proc/self/mountinfo").read_bytes().splitlines()
+    encoded_id = mount_id.encode("ascii")
+    bound = [line for line in mounts if line.split(maxsplit=1)[:1] == [encoded_id]]
+    if len(bound) != 1:
+        fail("native directory mount record not proven")
+    fields, _, filesystem = bound[0].partition(b" - ")
+    filesystem_fields = filesystem.split()
+    if len(fields.split()) < 6 or len(filesystem_fields) < 3 or filesystem_fields[0] not in NATIVE_FILESYSTEMS:
+        fail("native filesystem not proven")
+    return mount_id
+
+
+def require_same_mount(descriptor: int, mount_id: str | None) -> None:
+    if mount_id is not None and directory_mount_id(descriptor) != mount_id:
+        fail("explicit native work root crosses a mount boundary")
 
 
 def open_directory_component(parent_fd: int, name: str) -> int:
@@ -111,7 +140,7 @@ def open_bound_base_directory(base: Path) -> int:
         raise
 
 
-def remove_directory_contents(directory_fd: int) -> None:
+def remove_directory_contents(directory_fd: int, mount_id: str | None) -> None:
     entries = list(os.scandir(directory_fd))
     for entry in entries:
         before = entry.stat(follow_symlinks=False)
@@ -132,7 +161,8 @@ def remove_directory_contents(directory_fd: int) -> None:
                 )
                 if not same_identity(before, opened) or not same_identity(opened, current):
                     fail(f"directory component changed during removal: {entry.name}")
-                remove_directory_contents(child_fd)
+                require_same_mount(child_fd, mount_id)
+                remove_directory_contents(child_fd, mount_id)
             finally:
                 os.close(child_fd)
             current = os.stat(
@@ -156,10 +186,11 @@ def remove_directory_contents(directory_fd: int) -> None:
             fail(f"special file rejected during removal: {entry.name}")
 
 
-def remove_run_directory(base: Path, run_id: str) -> None:
+def remove_run_directory(base: Path, run_id: str, *, native_only: bool = False) -> None:
     validate_run_id(run_id)
     base_fd = open_bound_base_directory(base)
     try:
+        mount_id = require_native_filesystem(base_fd) if native_only else None
         try:
             lexical = os.stat(run_id, dir_fd=base_fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -179,7 +210,8 @@ def remove_run_directory(base: Path, run_id: str) -> None:
                 fail("work-root component changed before removal")
             if opened.st_uid != os.geteuid():
                 fail("work root must be owned by the current user")
-            remove_directory_contents(work_fd)
+            require_same_mount(work_fd, mount_id)
+            remove_directory_contents(work_fd, mount_id)
         finally:
             os.close(work_fd)
 
@@ -191,10 +223,11 @@ def remove_run_directory(base: Path, run_id: str) -> None:
         os.close(base_fd)
 
 
-def create_run_directory(base: Path, run_id: str) -> Path:
+def create_run_directory(base: Path, run_id: str, *, native_only: bool = False) -> Path:
     validate_run_id(run_id)
     base_fd = open_bound_base_directory(base)
     try:
+        mount_id = require_native_filesystem(base_fd) if native_only else None
         try:
             os.mkdir(run_id, 0o700, dir_fd=base_fd)
         except FileExistsError as error:
@@ -211,6 +244,7 @@ def create_run_directory(base: Path, run_id: str) -> Path:
                 fail("work-root component changed during creation")
             if metadata.st_uid != os.geteuid():
                 fail("created work root has an unexpected owner")
+            require_same_mount(work_fd, mount_id)
         finally:
             os.close(work_fd)
     finally:
@@ -224,15 +258,18 @@ def main() -> int:
     parser.add_argument("operation", choices=("create", "remove"))
     parser.add_argument("--base", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--require-native-filesystem", action="store_true")
     arguments = parser.parse_args()
 
     try:
         validate_run_id(arguments.run_id)
         base = Path(arguments.base)
+        if arguments.require_native_filesystem and not str(base).startswith("/home/"):
+            fail("explicit native validation base must be task scratch under /home")
         if arguments.operation == "remove":
-            remove_run_directory(base, arguments.run_id)
+            remove_run_directory(base, arguments.run_id, native_only=arguments.require_native_filesystem)
         else:
-            print(create_run_directory(base, arguments.run_id))
+            print(create_run_directory(base, arguments.run_id, native_only=arguments.require_native_filesystem))
     except (OSError, SafetyError) as error:
         print(f"safe-work-root: {error}", file=sys.stderr)
         return 1
