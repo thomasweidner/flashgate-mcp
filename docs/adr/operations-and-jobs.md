@@ -12,7 +12,14 @@ Large filesystem operations, search, hashing, managed processes, and commands ne
 
 Introduce a shared, optional Operations/Job Manager as planned runtime infrastructure. It is not a mandatory layer between every domain and platform adapter. Short synchronous work may execute directly in a domain service; long-running or managed work may use opaque internal handles shaped like `op_<opaque-id>`. Accepted internal states are `queued`, `running`, `completed`, `failed`, `cancelled`, and `timed_out`.
 
-The manager is planned to track handle, operation type, domain, timestamps, deadline, state, bounded progress and byte counters, bounded error/result data, temporary resources, TTL, and cleanup status.
+The manager is planned to track handle, operation type, domain, timestamps,
+execution deadline, state, bounded progress and byte counters, bounded
+error/result data, temporary resources, result retention and cleanup status.
+Use the [retained-state contract](../planning/implementation-contract.md#bl-239-execution-context-state-binding)
+for principal-owned jobs and independently declared status, wait, cancel,
+retry and result actions. Live operations remain addressable under current
+authorization through their active lifetime. The result store controls
+terminal retention separately.
 
 Domain services retain operation logic, validation, result semantics, and ownership. The generic manager owns lifecycle mechanics and knows neither MCP tool types nor domain-specific response contracts. The MCP adapter may later map eligible jobs to the negotiated official Tasks Extension `io.modelcontextprotocol/tasks`. Internal states may be more detailed than external Task states and require an explicit mapping.
 

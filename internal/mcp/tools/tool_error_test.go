@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
@@ -19,6 +20,26 @@ func errorCategory(err error) filesystemErrorCategory {
 		return expected.category
 	}
 	return ""
+}
+
+func TestRetainedStateErrorsUseNormalizedToolResults(t *testing.T) {
+	for cause, category := range map[error]string{
+		execution.ErrInvalidStateReference: "invalid_arguments",
+		execution.ErrStateAccessDenied:     "access_denied",
+		execution.ErrStateNotFound:         "not_found",
+		&execution.RetainedActionError{}:   "operation_failed",
+	} {
+		registry := NewRegistry()
+		requireRegistration(t, registry, &testTool{name: "test_tool", err: fmt.Errorf("private path and hash: %w", cause)})
+		result, rpcErr := NewCallHandler(registry).Handle(handlers.Context{}, json.RawMessage(`{"name":"test_tool"}`))
+		if rpcErr != nil {
+			t.Fatalf("tool error escaped into RPC: %v", rpcErr)
+		}
+		data, err := json.Marshal(result)
+		if err != nil || !strings.Contains(string(data), category) || strings.Contains(string(data), "private path") {
+			t.Fatalf("unsafe %s result: %s, %v", category, data, err)
+		}
+	}
 }
 func TestExpectedFilesystemErrorsAndRawFailures(t *testing.T) {
 	cases := []struct {

@@ -102,13 +102,13 @@ func auditIngress(binding *dispatchBinding, request Request, reason audit.Reason
 	})
 }
 
-func (a *Auditing) decision(binding *dispatchBinding, request Request, declaration Declaration, resources []BoundResource, failure error) *auditSpan {
+func (a *Auditing) decision(binding *dispatchBinding, request Request, declaration Declaration, resources []BoundResource, failure error, original *audit.Reference) *auditSpan {
 	if a == nil {
 		return nil
 	}
 	observation := audit.Observation{
 		Request: audit.Reference{Runtime: request.session.runtime.generation, Request: request.Correlation()},
-		Phase:   audit.Decision, Reason: auditReason(failure, true), Caller: string(request.Caller().ID()),
+		Phase:   audit.Decision, Reason: auditReason(failure, true), Caller: string(request.Caller().ID()), Original: original,
 		Origin: string(request.Caller().Origin()), Policy: string(binding.id), Profile: string(binding.policy.profile.ID()),
 		Operation: string(declaration.Key.Name), Variant: string(declaration.Key.Variant),
 		Risk: uint8(declaration.Operation.Risk()),
@@ -166,6 +166,15 @@ func (s *auditSpan) finish(reason audit.Reason, counters audit.Counters) {
 	s.recorder.Record(s.base)
 }
 
+func (s *auditSpan) release(reason audit.Reason) {
+	if s == nil {
+		return
+	}
+	event := s.base
+	event.Phase, event.Reason, event.Operands = audit.Release, reason, nil
+	s.recorder.Record(event)
+}
+
 func auditReason(err error, decision bool) audit.Reason {
 	var policy policyDenial
 	switch {
@@ -179,6 +188,12 @@ func auditReason(err error, decision bool) audit.Reason {
 		return audit.TimedOut
 	case errors.Is(err, audit.ErrUnavailable):
 		return audit.Unavailable
+	case errors.Is(err, ErrInvalidStateReference):
+		return audit.Invalid
+	case errors.Is(err, errStateUnauthorized):
+		return audit.Denied
+	case errors.Is(err, errStateInvalid):
+		return audit.Mismatch
 	case errors.As(err, &policy):
 		if policy.risk {
 			return audit.RiskDenied

@@ -392,6 +392,10 @@ client/account. Grant only the data access you intend. Read the
 [security model](docs/security.md) for limits, policy details, residual races,
 and current-versus-target controls.
 
+Future handles, cursors and result delivery use a shared
+[retained-state security contract](docs/security.md#operations-handles-resources-quotas-and-fairness).
+The currently exposed filesystem tools complete inline.
+
 ## Current capabilities
 
 The available filesystem tools are:

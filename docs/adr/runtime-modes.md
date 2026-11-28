@@ -188,7 +188,7 @@ The service boundary is security-sensitive. The implementation must:
 - enforce server-side capabilities, roots, limits, concurrency, and operation ownership;
 - use Variant A dedicated service-account roots for Version 1.0 and avoid LocalSystem/root as an unreviewed convenience default;
 - keep secrets and host paths out of errors and logs;
-- bind handles, caches, cancellation, results, resource handles, and temporary resources to caller, profile, root, execution backend, and service generation;
+- bind retained state to the original admitted scope, actual host and backend, and its principal or connection owner. Apply current action rights under the [retained-state contract](../planning/implementation-contract.md#bl-239-execution-context-state-binding);
 - treat access denial, policy rejection, and version mismatch as fail-closed outcomes;
 - keep all endpoints local and add no remote transport;
 - require a separate ADR for remote access or a split product architecture.

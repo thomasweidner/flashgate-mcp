@@ -89,7 +89,8 @@ The implementation must:
 - reject payload-supplied identity claims;
 - authorize caller/root/profile/capability before dispatch;
 - select the backend from trusted root configuration;
-- bind operations, handles, caches, resources, temporary data, cancellation, and audit to principal, profile, root, backend, and service generation;
+- bind each dispatch to its exact admitted caller, policy revision, ordered operands and effective backend;
+- preserve originating scope for retained state and authorize each later action under the current policy, subject to the [state binding contract](../planning/implementation-contract.md#bl-239-execution-context-state-binding);
 - enforce global and per-principal resource limits and fair scheduling;
 - use a dedicated restricted service account with minimal ACLs;
 - reject unsupported `user-worker` roots in Version 1.0;

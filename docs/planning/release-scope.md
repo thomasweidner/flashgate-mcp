@@ -32,6 +32,9 @@ regressions. BL-220 can proceed independently.
 
 SPR-053 establishes the configuration, root and profile, context,
 authorization, effective catalog, audit, and state-binding contracts.
+The retained-state foundation adds internal admission. Activating owners
+prove their own native lifetime, authorization, protocol and efficiency
+contracts before exposing later actions.
 It includes BL-374's loader and current filesystem protection before
 consumers activate affected mutation paths.
 Its validation, catalog, and protocol gates follow the applicable predecessors.

@@ -12,6 +12,13 @@ Process observation and program execution are useful host operations but expose 
 
 Use a Managed Process Registry. Every server-started process receives an opaque process handle used for status, output, waiting, and stopping. PIDs may be diagnostic fields but are not the sole security identity; PID reuse must not cause false association.
 
+Apply [retained-state admission](../planning/implementation-contract.md#bl-239-execution-context-state-binding)
+with independently declared status, wait, output and control. Bind process
+identity and any retained CWD proof at the operation that needs them.
+Separate execution deadlines, live management and terminal result expiry.
+Compatible principal reconnect can preserve a handle to the same live
+managed process. A replaced process or worker requires fresh native proof.
+
 Stopping defaults to server-managed processes. External PID control requires the distinct `processes.control` capability plus a high-risk policy classification and is excluded from standard profiles. Process data, command lines, and environments are filtered and redacted.
 
 Command execution uses configured executable IDs resolved server-side to allowed absolute program paths. Arguments are separate arrays. Working directories use an exact configured root ID and explicit relative directory under the [process working-directory and delegated-effects contract](../security.md#process-working-directory-and-delegated-effects). Environment propagation is allowlisted or explicitly defined. stdout and stderr are separate and bounded. Runtime, output, and concurrency are limited.

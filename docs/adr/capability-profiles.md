@@ -111,6 +111,11 @@ remain independent decision inputs. Protocol capabilities, extension
 negotiation, tool and format support, quotas, audit, state and lifecycle
 cannot supply a grant. A functional success is one input to BL-159.
 
+For retained actions, BL-239 keeps the originating effective profile as
+scope evidence. Evaluate the current resolved grants and risk, including
+changes in applicable group policy, against the later action and its
+operands. An unchanged or changed profile name alone decides no action.
+
 Future owners declare reviewed definitions and operation requirements under
 their own backlog acceptance. The same evaluator handles every valid ID.
 Definition, explicit grant and activation are separate steps. The reviewed

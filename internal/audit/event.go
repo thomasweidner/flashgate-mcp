@@ -34,6 +34,7 @@ const (
 	Intent   Phase = "intent"
 	Outcome  Phase = "outcome"
 	Progress Phase = "progress"
+	Release  Phase = "release"
 	Loss     Phase = "loss"
 )
 
@@ -218,7 +219,7 @@ func checkedReason(r Reason) bool {
 
 func project(observation Observation, id EventID, at time.Time, key []byte) (event, error) {
 	switch observation.Phase {
-	case Decision, Intent, Outcome, Progress:
+	case Decision, Intent, Outcome, Progress, Release:
 	default:
 		return event{}, ErrInvalidEvent
 	}

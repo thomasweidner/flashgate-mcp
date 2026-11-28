@@ -64,6 +64,9 @@ func (h *CallHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 		return nil, invalidParamsError()
 	}
 	result, err := entry.invoke(ctx, binding, params.Arguments)
+	if err != nil {
+		err = mapRetainedStateError(err)
+	}
 	if err == nil {
 		wrapped, wrapErr := entry.contract.wrap(execCtx, result)
 		if wrapErr == nil {
