@@ -48,6 +48,7 @@ func TestHostContextFileScans(t *testing.T) {
 	root := t.TempDir()
 	contextFile := filepath.Join(root, "context.json")
 	context := testLeakContext()
+	context.Windows.Host = "box"
 	if err := writeJSON(contextFile, context); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ func TestHostContextFileScans(t *testing.T) {
 		name, input, rule string
 		wide, odd         bool
 	}{
-		{name: "clean", input: "root zo liquid external-orbit-box-suffix /opt/checkouts/répo Q:/Profiles/Another"},
+		{name: "clean", input: "root zo liquid box /opt/checkouts/répo Q:/Profiles/Another"},
 		{name: "profile", input: `Q:\Profiles\Zoë 使用者\sub`, rule: "windows-host-path"},
 		{name: "slash and case", input: "q:/pRoFiLeS/ZOË 使用者", rule: "windows-host-path"},
 		{name: "mixed and escaped", input: `r:/CHECKOUT AREA\\Repo\payload`, rule: "windows-host-path"},
@@ -76,8 +77,14 @@ func TestHostContextFileScans(t *testing.T) {
 		{name: "short user", input: "user=ZO", rule: "windows-host-user"},
 		{name: "short linux user", input: "user:li", rule: "linux-host-user"},
 		{name: "linux user case", input: "user:LI"},
-		{name: "identity token boundary", input: "builduser=zo owner=zoom host=orbit-boxes"},
-		{name: "windows host", input: `\\ORBIT-BOX\share`, rule: "windows-host-name"},
+		{name: "identity token boundary", input: "builduser=zo owner=zoom host=boxes"},
+		{name: "quoted user key", input: `{"User":"ZO"}`, rule: "windows-host-user"},
+		{name: "quoted linux user key", input: `{"owner": "li"}`, rule: "linux-host-user"},
+		{name: "quoted linux user case", input: `{"username":"LI"}`},
+		{name: "short host key", input: `{"hostname":"BOX"}`, rule: "windows-host-name"},
+		{name: "short host key wide", input: `{"computername": "box"}`, wide: true, odd: true, rule: "windows-host-name"},
+		{name: "similar keys are clean", input: `{"builduser":"zo","remote.host":"box","display":"box","user":"zoom","hostname":"boxes"}`},
+		{name: "windows host", input: `\\BOX\share`, rule: "windows-host-name"},
 		{name: "linux host", input: "li@NATIVE-UNIQUE-EXAMPLE", rule: "linux-host-name"},
 		{name: "standalone hostname", input: "native-unique-example", rule: "linux-host-name"},
 		{name: "standalone hostname wide", input: "NATIVE-UNIQUE-EXAMPLE", wide: true, odd: true, rule: "linux-host-name"},

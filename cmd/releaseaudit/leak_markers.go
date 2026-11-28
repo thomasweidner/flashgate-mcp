@@ -103,9 +103,12 @@ func contextualIdentities(platform string, host *leakHost, userCase string) host
 		start = `(?:^|[^\pL\pM\pN_.-])`
 		end   = `(?:$|[^\pL\pM\pN_.$-])`
 	)
+	field := func(names string) string {
+		return "(?i:" + names + `|"(?:` + names + `)")\s*[:=]\s*["']?`
+	}
 	account := userCase + regexp.QuoteMeta(host.User) + ")"
 	machine := "(?i:" + regexp.QuoteMeta(host.Host) + ")"
-	hostPrefix := start + `(?i:host(?:name)?|computername)\s*[:=]\s*["']?|[/\\]{2}|@`
+	hostPrefix := start + field(`host(?:name)?|computername`) + `|[/\\]{2}|@`
 	if utf8.RuneCountInString(host.Host) >= 8 && !strings.EqualFold(host.Host, "localhost.localdomain") &&
 		strings.ContainsAny(host.Host, "0123456789.-") {
 		hostPrefix += "|" + start
@@ -113,7 +116,7 @@ func contextualIdentities(platform string, host *leakHost, userCase string) host
 	return hostMarkers{
 		{
 			name: platform + "-host-user",
-			pattern: regexp.MustCompile(start + `(?:(?i:user(?:name)?|logname|owner)\s*[:=]\s*["']?` +
+			pattern: regexp.MustCompile(start + "(?:" + field(`user(?:name)?|logname|owner`) +
 				account + end + "|" + account + "@" + machine + end + ")"),
 		},
 		{
