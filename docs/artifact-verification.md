@@ -78,6 +78,50 @@ termination failure, or cleanup failure is `FAIL`. Static failure prevents
 launch and records `StaticValidationFailed`; a nonnative target records
 `NonNativeTarget`.
 
+## Portable host leak scans
+
+`releaseaudit scan-file` checks a standalone file. `releaseaudit scan` checks
+supported ZIP and TAR.GZ members and the accompanying checksum file. Both
+commands accept `--host-context <private-json>` and retain the existing
+repeatable `--forbidden` option for callers such as hosted workflows. Legacy
+forbidden strings use literal substring matching with the existing
+three-byte minimum. The structured context applies separate path and
+identity rules alongside the generic host-path, token, credential URL, and
+private-key rules.
+
+The structured rules also recognize the conventional synchronized folder
+label for OneDrive business folders, including folders whose original drive
+or account is absent from the current host.
+
+The structured scanner matches drive-letter paths with mixed slash or
+backslash separators and case-insensitive Windows semantics. On WSL it
+also checks Windows path variants beneath the resolved drive mounts. Native
+Linux paths and account names are case-sensitive. Known private paths match
+as substrings so adjacent binary strings cannot hide them. Hostnames and
+Windows account names use case-insensitive matching. Windows account names
+may contain spaces and Unicode. Identity checks use explicit user or host
+fields, the corresponding `user@host` form, and host components in network
+paths or URLs. A hostname of at least eight characters containing a digit,
+dot or hyphen also matches as a full token, with `localhost.localdomain`
+checked in context.
+
+Matching supports UTF-8 and printable UTF-16LE strings at either byte
+alignment, including Unicode and spaces in paths. The scanner inspects the
+supported artifact layouts and these byte representations. Encoded,
+encrypted and recursively nested content are outside this scan contract.
+Structured context accepts up to 64 KiB of strict JSON and paths up to 1,024
+bytes. It rejects missing required values, bare drive roots, noncanonical
+or unsupported paths, and invalid or unresolvable drive mappings.
+On Windows a structured scan requires Windows context. Native Linux
+requires Linux context, and WSL requires both. The Windows-only transport
+file is an acquisition input on WSL. The combined file is the scan input.
+
+The v1 report retains the rule and artifact or archive-member identity while
+redacting private source labels. Context failure, unreadable input, findings
+or report creation failure prevent a successful scan. See the
+[local Windows-to-WSL invocation](testing.md#windows-to-wsl-metadata-and-leak-validation)
+for private context creation and optional roots.
+
 ## Structured evidence
 
 Platform validators emit one compact structured result block with status,

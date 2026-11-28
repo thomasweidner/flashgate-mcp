@@ -515,7 +515,8 @@ Further contributor references:
   have different workspace/preflight requirements.
 - [Artifact verification](docs/artifact-verification.md) and
   [manual metadata checks](docs/metadata-validation.md): deterministic archives,
-  repeated builds, native metadata, hashes, and leak checks.
+  repeated builds, native metadata, hashes, and
+  [portable Windows-to-WSL leak checks](docs/testing.md#windows-to-wsl-metadata-and-leak-validation).
 - [Prerelease publication](docs/prerelease-publication.md): frozen version/source/
   artifact identity, five public assets, complete internal unsigned evidence,
   and separately authorized publication/recovery.

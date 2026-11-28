@@ -1,3 +1,5 @@
+#requires -Version 7.6
+
 [CmdletBinding()]
 param(
     [string] $RootPath = (Split-Path -Parent $PSScriptRoot),
@@ -9,12 +11,26 @@ param(
 
     [string] $Version = '1.2.3-rc.1',
 
-    [string] $WorkingPath
+    [string] $WorkingPath,
+
+    [Parameter(Mandatory)]
+    [ValidatePattern('^/home/[^/\r\n]+/.+')]
+    [string] $NativeTaskRoot,
+
+    [string] $NativeUser,
+
+    [string] $AdditionalPathFile,
+
+    [switch] $LeakValidationOnly
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'TaskBoundWorkRoot.psm1') -Force
 $WorkRoot = Resolve-FlashGateWorkRoot -WorkingPath $WorkingPath
+$RootPath = [IO.Path]::GetFullPath($RootPath)
+if (Test-FlashGatePathWithinRoot -Path $WorkRoot -Root $RootPath -AllowRoot) {
+    throw 'Native validation work must be outside the source checkout.'
+}
 
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $WorkingDirectory = New-FlashGateScratchDirectory -WorkingPath $WorkRoot -Prefix 'native-linux'
@@ -29,6 +45,8 @@ $SafetyLibraryTemplatePath = Join-Path $PSScriptRoot 'native-validation-safety.s
 $SafetyLibraryPath = Join-Path $WorkingDirectory 'native-validation-safety.sh'
 $SafetyHelperTemplatePath = Join-Path $PSScriptRoot 'safe-work-root.py'
 $SafetyHelperPath = Join-Path $WorkingDirectory 'safe-work-root.py'
+$WindowsContextPath = Join-Path $WorkingDirectory 'windows-leak-context.json'
+$ReleaseAuditPath = Join-Path $WorkingDirectory 'releaseaudit.exe'
 $SummaryPath = Join-Path $OutputRoot 'native-summary.env'
 
 $Warnings = [System.Collections.Generic.List[string]]::new()
@@ -65,25 +83,62 @@ function Invoke-ExternalRequired {
         [Parameter(Mandatory)]
         [string[]] $Arguments,
 
-        [string] $WorkingDirectory = $RootPath
+        [string] $WorkingDirectory = $RootPath,
+
+        [string] $GoWorkRoot
     )
 
-    $PreviousLocation = Get-Location
+    $Start = [System.Diagnostics.ProcessStartInfo]::new()
+    $Start.FileName = (Get-Command $FilePath -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+    $Program = [IO.Path]::GetFileName($Start.FileName)
+    $Start.UseShellExecute = $false
+    $Start.WorkingDirectory = [IO.Path]::GetFullPath($WorkingDirectory)
+    $Start.RedirectStandardOutput = $true
+    $Start.RedirectStandardError = $true
+    $Start.StandardOutputEncoding = [Text.Encoding]::UTF8
+    foreach ($Argument in $Arguments) {
+        $Start.ArgumentList.Add($Argument)
+    }
+    if ($GoWorkRoot) {
+        $Cache = [IO.Directory]::CreateDirectory((Join-Path $GoWorkRoot 'go-cache'))
+        $Start.Environment['GOCACHE'] = $Cache.FullName
+        $Start.Environment['GOTMPDIR'] = $GoWorkRoot
+        $Start.Environment['CGO_ENABLED'] = '0'
+        $Start.Environment['GOFLAGS'] = ''
+        $Start.Environment['GOENV'] = 'off'
+        $Start.Environment['GOTOOLCHAIN'] = 'local'
+        $Start.Environment['GOWORK'] = 'off'
+        $Start.Environment['GOPROXY'] = 'off'
+        $Start.Environment['GOTELEMETRY'] = 'off'
+        $null = $Start.Environment.Remove('GOOS')
+        $null = $Start.Environment.Remove('GOARCH')
+    }
+    $Process = $null
     try {
-        Set-Location -LiteralPath $WorkingDirectory
-        $Output = @(& $FilePath @Arguments 2>&1)
-        $ExitCode = $LASTEXITCODE
+        try {
+            $Process = [System.Diagnostics.Process]::Start($Start)
+        }
+        catch {
+            throw "Could not start $Program."
+        }
+        $OutputTask = $Process.StandardOutput.ReadToEndAsync()
+        $ErrorTask = $Process.StandardError.ReadToEndAsync()
+        if (-not $Process.WaitForExit(3600000)) {
+            $Process.Kill($true)
+            throw "$Program exceeded the native validation timeout."
+        }
+        $Output = $OutputTask.GetAwaiter().GetResult()
+        $null = $ErrorTask.GetAwaiter().GetResult()
+        if ($Process.ExitCode -ne 0) {
+            throw "$Program failed with exit code $($Process.ExitCode)."
+        }
+        return $Output
     }
     finally {
-        Set-Location -LiteralPath $PreviousLocation
+        if ($null -ne $Process) {
+            $Process.Dispose()
+        }
     }
-
-    if ($ExitCode -ne 0) {
-        throw ('{0} {1} failed with exit code {2}: {3}' -f
-            $FilePath, ($Arguments -join ' '), $ExitCode, ($Output -join ' '))
-    }
-
-    return $Output
 }
 
 function ConvertTo-WslPath {
@@ -92,38 +147,41 @@ function ConvertTo-WslPath {
         [string] $WindowsPath
     )
 
-    $FullWindowsPath = [System.IO.Path]::GetFullPath($WindowsPath)
-    $PathRoot = [System.IO.Path]::GetPathRoot($FullWindowsPath)
-    $DirectorySeparator = [System.IO.Path]::DirectorySeparatorChar
-
-    $IsLocalDriveRoot = (
-        $PathRoot.Length -eq 3 -and
-        [char]::IsLetter($PathRoot[0]) -and
-        $PathRoot[1] -eq ':' -and
-        $PathRoot[2] -eq $DirectorySeparator
-    )
-
-    if (-not $IsLocalDriveRoot) {
-        throw "Only local drive-letter paths can be mapped to WSL: $FullWindowsPath"
+    $FullWindowsPath = [IO.Path]::GetFullPath($WindowsPath)
+    if ($FullWindowsPath -notmatch '^[A-Za-z]:\\') {
+        throw 'Only local drive-letter paths can be mapped to WSL.'
     }
-
-    $DriveLetter = [char]::ToLowerInvariant($PathRoot[0])
-    $RelativePath = $FullWindowsPath.Substring($PathRoot.Length)
-    $RelativeWslPath = $RelativePath.Replace(
-        $DirectorySeparator,
-        [char]'/'
-    )
-
-    if ([string]::IsNullOrEmpty($RelativeWslPath)) {
-        return "/mnt/$DriveLetter"
+    $Mapped = (Invoke-ExternalRequired -FilePath 'wsl.exe' -Arguments (
+        $WslPrefix + @('--cd', '/', '--exec', 'wslpath', '-u', $FullWindowsPath)
+    )).TrimEnd([char]10, [char]13)
+    if ($Mapped -notmatch '^/[^/\r\n][^\r\n]*$') {
+        throw 'WSL returned an invalid path mapping.'
     }
-
-    return "/mnt/$DriveLetter/$RelativeWslPath"
+    return $Mapped
 }
 
-
-
 try {
+    $WslPrefix = @('-d', $DistroName)
+    if ($NativeUser) {
+        $WslPrefix += @('-u', $NativeUser)
+    }
+    $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
+    $TaskRoot = [Environment]::GetEnvironmentVariable('FLASHGATE_TASK_ROOT', 'Process')
+    if (-not $TaskRoot) {
+        $TaskRoot = $WorkRoot
+    }
+    if (-not (Test-FlashGatePathWithinRoot -Path $OutputRoot -Root $TaskRoot) -or
+        (Test-FlashGatePathWithinRoot -Path $OutputRoot -Root $WorkingDirectory -AllowRoot) -or
+        (Test-FlashGatePathWithinRoot -Path $OutputRoot -Root $RootPath -AllowRoot)) {
+        throw 'Native validation output must be within external task scratch.'
+    }
+    Assert-FlashGatePathChainSafe -Path ([IO.Path]::GetDirectoryName($OutputRoot))
+    if (Test-Path -LiteralPath $OutputRoot) {
+        throw 'Use a fresh native validation output directory.'
+    }
+    $null = [IO.Directory]::CreateDirectory($OutputRoot)
+    Assert-FlashGatePathChainSafe -Path $OutputRoot
+
     foreach ($RequiredPath in @(
         $RootPath
         (Join-Path $RootPath '.git')
@@ -138,7 +196,7 @@ try {
         }
     }
 
-    foreach ($Command in @('wsl.exe', 'git.exe')) {
+    foreach ($Command in @('wsl.exe', 'git.exe', 'go.exe')) {
         if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
             throw "Required command not found: $Command"
         }
@@ -171,28 +229,6 @@ try {
         throw ('Unexpected Git HEAD format: {0}' -f $HeadCommit)
     }
 
-    $RootWslPreflight = ConvertTo-WslPath -WindowsPath $RootPath
-    $DriverTemplateWslPreflight = ConvertTo-WslPath `
-        -WindowsPath $DriverTemplatePath
-    $ExpectedDriverTemplateWslPreflight = (
-        $RootWslPreflight.TrimEnd('/') +
-        '/scripts/linux-native-driver.sh'
-    )
-
-    if (
-        $DriverTemplateWslPreflight -ne
-        $ExpectedDriverTemplateWslPreflight
-    ) {
-        throw (
-            "WSL path mapping preflight failed. Expected: " +
-            "$ExpectedDriverTemplateWslPreflight; found: " +
-            "$DriverTemplateWslPreflight"
-        )
-    }
-
-    New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
-    New-Item -ItemType Directory -Path $WorkingDirectory -Force | Out-Null
-
     Copy-Item -LiteralPath $DriverTemplatePath -Destination $DriverPath -Force
     Copy-Item `
         -LiteralPath $SnapshotValidatorTemplatePath `
@@ -207,15 +243,18 @@ try {
         -Destination $SafetyHelperPath `
         -Force
 
-    $null = Invoke-ExternalRequired `
-        -FilePath 'wsl.exe' `
-        -Arguments @(
-            '-d'
-            $DistroName
-            '--'
-            'true'
-        ) `
-        -WorkingDirectory $RootPath
+    $null = Invoke-ExternalRequired -FilePath 'go.exe' -GoWorkRoot $WorkingDirectory -Arguments @(
+        'build', '-mod=vendor', '-trimpath', '-o', $ReleaseAuditPath, './cmd/releaseaudit'
+    )
+    $ContextArguments = @(
+        'leak-context', '--report', $WindowsContextPath, '--repo', $RootPath,
+        '--git-dir', $GitCommonDirectory, '--task-root', $TaskRoot,
+        '--work-root', $WorkingDirectory, '--output-root', $OutputRoot
+    )
+    if ($AdditionalPathFile) {
+        $ContextArguments += @('--additional-paths', $AdditionalPathFile)
+    }
+    $null = Invoke-ExternalRequired -FilePath $ReleaseAuditPath -Arguments $ContextArguments
 
     . $SnapshotScriptPath
     $null = New-FlashGateGitSnapshot `
@@ -242,6 +281,7 @@ try {
     $SafetyLibraryWslPath = ConvertTo-WslPath `
         -WindowsPath $SafetyLibraryPath
     $SafetyHelperWslPath = ConvertTo-WslPath -WindowsPath $SafetyHelperPath
+    $WindowsContextWslPath = ConvertTo-WslPath -WindowsPath $WindowsContextPath
 
     foreach ($PathCheck in @(
         @{
@@ -289,41 +329,31 @@ try {
             Path = $GitCommonDirectoryWslPath
             Name = 'Git common directory'
         }
+        @{
+            Type = '-f'
+            Path = $WindowsContextWslPath
+            Name = 'private Windows leak context'
+        }
     )) {
         try {
             $null = Invoke-ExternalRequired `
                 -FilePath 'wsl.exe' `
-                -Arguments @(
-                    '-d'
-                    $DistroName
-                    '--'
-                    'test'
-                    $PathCheck.Type
-                    $PathCheck.Path
-                ) `
+                -Arguments ($WslPrefix + @('--cd', '/', '--exec', 'test', $PathCheck.Type, $PathCheck.Path)) `
                 -WorkingDirectory $RootPath
         }
         catch {
-            throw "Converted WSL path is invalid for $($PathCheck.Name): $($PathCheck.Path)"
+            throw "Converted WSL path is invalid for $($PathCheck.Name)."
         }
     }
 
-    if (-not $DriverWslPath.EndsWith(
-        '/native-driver.sh',
-        [System.StringComparison]::Ordinal
-    )) {
-        throw "Unexpected converted native-driver path: $DriverWslPath"
-    }
+    $RunId = "flashgate-file-properties-$Timestamp-$([guid]::NewGuid().ToString('N'))"
+    $LeakOnly = if ($LeakValidationOnly) { '1' } else { '0' }
 
-    $RunId = "flashgate-file-properties-$Timestamp"
-
-    $WslOutput = @(
-        Invoke-ExternalRequired `
-            -FilePath 'wsl.exe' `
-            -Arguments @(
-                '-d'
-                $DistroName
-                '--'
+    $null = Invoke-ExternalRequired -FilePath 'wsl.exe' -Arguments (
+            $WslPrefix + @(
+                '--cd'
+                $NativeTaskRoot
+                '--exec'
                 'env'
                 "FG_WINDOWS_REPO=$RootWslPath"
                 ('FG_GIT_COMMON_DIR={0}' -f $GitCommonDirectoryWslPath)
@@ -333,14 +363,16 @@ try {
                 "FG_SNAPSHOT_VALIDATOR=$SnapshotValidatorWslPath"
                 "FG_NATIVE_SAFETY=$SafetyLibraryWslPath"
                 "FG_NATIVE_SAFETY_HELPER=$SafetyHelperWslPath"
+                "FG_NATIVE_TASK_ROOT=$NativeTaskRoot"
+                "FG_WINDOWS_LEAK_CONTEXT=$WindowsContextWslPath"
+                "FG_LEAK_VALIDATION_ONLY=$LeakOnly"
                 ('FG_OUTPUT_DIR={0}' -f $OutputWslPath)
                 "FG_RUN_ID=$RunId"
                 "FG_DISTRO_NAME=$DistroName"
                 "FG_VERSION=$Version"
                 'bash'
                 $DriverWslPath
-            ) `
-            -WorkingDirectory $RootPath
+            )
     )
 
     if (-not (Test-Path -LiteralPath $SummaryPath -PathType Leaf)) {
@@ -359,6 +391,9 @@ try {
 
     if ($Summary['STATUS'] -ne 'PASS') {
         throw "Native validation did not report PASS: $($Summary['ERROR'])"
+    }
+    if ($Summary['PATH_LEAK_SCAN'] -ne 'PASS' -or $Summary['SECRET_LEAK_SCAN'] -ne 'PASS') {
+        throw 'Native validation did not report both leak gates as PASS.'
     }
 
     foreach ($RequiredKey in @(
@@ -412,6 +447,9 @@ finally {
     }
     $Result.WarningCount = $Warnings.Count
     $Result.ErrorCount = $Errors.Count
+    if ($Errors.Count -gt 0) {
+        $Result.Status = 'FAIL'
+    }
     $Result.Warnings = if ($Warnings.Count -gt 0) {
         $Warnings -join [Environment]::NewLine
     }
@@ -421,7 +459,7 @@ finally {
     $Result.Errors = if ($Errors.Count -gt 0) {
         $Errors -join [Environment]::NewLine
     }
-    [pscustomobject]$Result | Format-List
+    [pscustomobject]$Result
 }
 
 if ($Errors.Count -gt 0) {

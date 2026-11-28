@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 
 root_path="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-test_root="$(mktemp -d /tmp/flashgate-build-repository.XXXXXXXX)"
+test_base="$(realpath -e -- "${FLASHGATE_WORK_ROOT:-${TMPDIR:-/tmp}}")"
+test_root="$(mktemp -d "$test_base/flashgate-build-repository.XXXXXXXX")"
 linked_root="$test_root/linked"
 errors=()
 
@@ -10,7 +11,7 @@ cleanup() {
     if [[ -d "$linked_root" ]]; then
         git -C "$root_path" worktree remove --force "$linked_root" >/dev/null 2>&1 || true
     fi
-    if [[ "$test_root" == /tmp/flashgate-build-repository.* && -d "$test_root" ]]; then
+    if [[ "$test_root" == "$test_base"/flashgate-build-repository.* && -d "$test_root" && ! -L "$test_root" ]]; then
         rm -rf -- "$test_root"
     fi
 }

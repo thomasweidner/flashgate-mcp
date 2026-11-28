@@ -500,6 +500,47 @@ Record the actual tool versions and results. A failed technical check is
 blocking; do not substitute Windows-mounted or synthetic evidence for a native
 Linux result.
 
+### Windows-to-WSL metadata and leak validation
+
+Run the specialized metadata driver from Windows with an existing external
+Windows work root and an existing, private native task directory below
+`/home`. Both this driver and the native CANDIDATE stage require an ext4,
+XFS or Btrfs mount proven from the open directory. Use a fresh output
+directory inside Windows task scratch. Supply the distribution and, when
+needed, the native account explicitly.
+
+```powershell
+./scripts/Invoke-NativeLinuxMetadataValidation.ps1 -WorkingPath $workRoot `
+    -OutputRoot $metadataOutput -NativeTaskRoot $nativeTaskRoot `
+    -DistroName $distribution -NativeUser $nativeUser -LeakValidationOnly
+```
+
+`-LeakValidationOnly` runs the specialized binary, metadata, artifact,
+reproducibility and leak checks without repeating the full Go test, race and
+coverage runs from CANDIDATE. A full specialized run requires native
+PowerShell 7.6 on PATH and uses the same 90.0% product coverage threshold.
+
+Windows collects its current account, computer name, profile, checkout, Git,
+task, work, temporary and output directories. It includes configured
+`OneDrive`, `OneDriveConsumer` and `OneDriveCommercial` roots when present.
+For other synchronization roots or working directories, pass
+`-AdditionalPathFile` with a private UTF-8 JSON array of up to 32 absolute local
+drive-letter directory paths. For example, an array can contain
+`"D:/Working Copies/Shared Project"`. Omit the option when no additional
+directories are relevant. No directory inventory is required.
+
+The orchestrator passes a bounded context file in private Windows scratch.
+The native scanner adds its own account, hostname, home, checkout, Git,
+task, work, temporary and output directories. WSL resolves the actual
+drive mounts. A missing, invalid or unresolvable required context fails the
+run. The context supplies scan values only. The caller independently binds
+the checkout, work and output directories.
+
+The driver produces redacted v1 leak reports for standalone x64 and ARM64
+binaries and both release archives, including their members and checksums.
+The archive comparisons separately establish parity with the second build.
+See [scan rules and supported encodings](artifact-verification.md#portable-host-leak-scans).
+
 ## Test Strategy
 
 ### Unit Tests

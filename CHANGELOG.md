@@ -34,6 +34,9 @@ the intended release date. Publication evidence is separate.
 
 ### Changed
 
+- Derive private Windows and native Linux leak markers during local metadata
+  validation. Use the shared artifact scanner for binaries, archives and
+  checksums, with redacted reports and fail-closed context handling.
 - Build the direct STDIO catalog from an immutable set of tools and the
   validated execution variants used by authorization. Discovery, direct calls
   and startup admission use the effective context. Existing read and write
