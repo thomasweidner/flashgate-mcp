@@ -255,6 +255,27 @@ adds rights, resources or effects requires a fresh BL-159 decision before the
 effect. Even within the original scope, enforce the native effect and bound
 result checks of the selected backend.
 
+## BL-160 authorization regression acceptance
+
+The matrix verifies the BL-159 transition using BL-236's bound context,
+BL-110's effective catalog, BL-166 decision and lifecycle audit, and BL-239's
+retained authority. Domains supply test fixtures for their concrete operation
+keys, rights, risk, operands, ingress, backend, effects and safe results.
+Production declarations supply required route identities. Independent test
+expectations supply the required rights, boundaries and visible outcomes.
+
+Each enabling or materially changing owner adds applicable evidence under
+its own backlog entry and extends the matrix where needed. Existing Go and
+CI validation rejects missing executable coverage for applicable bound
+routes. The owner exercises authorized controls, targeted denials and any
+native or delivery boundary that can act or disclose after admission. A
+descriptor, catalog snapshot or isolated mocked outcome cannot establish
+execution. Retained domains use BL-239 with the domain's actual native and
+release integration. BL-346 owns productive compare and verify acceptance.
+
+The matrix and its fixtures are test infrastructure. Dependency closure for
+`./cmd/server` remains subject to the existing production boundary.
+
 ## BL-239 execution context state binding
 
 Retained state reuses the authenticated BL-236 dispatch, BL-159 authorization,

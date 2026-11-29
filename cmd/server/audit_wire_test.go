@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
+	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
 
@@ -139,18 +142,130 @@ func TestProductionMetadataAuditAdmission(t *testing.T) {
 	}
 }
 
-func assertWrittenAudit(t *testing.T, store string) {
-	t.Helper()
-	type recordedEvent struct {
-		ID        string          `json:"id"`
-		Parent    string          `json:"parent"`
-		Caller    string          `json:"caller"`
-		Effective string          `json:"effective"`
-		Phase     string          `json:"phase"`
-		Operation string          `json:"operation"`
-		Request   json.RawMessage `json:"correlation"`
+func TestProductionAuthorizationAudit(t *testing.T) {
+	const target = "protected-fixture.txt"
+	const payload = "authorization-audit-sentinel"
+	for _, tc := range []struct {
+		name, settings, extra string
+		reason                audit.Reason
+	}{
+		{"allowed", "work.access=['files.read','files.write']\n" + profileSettings(false), "", audit.Allowed},
+		{"root denied", "work.access=['files.read']\n" + profileSettings(false), "", audit.RootDenied},
+		{"catalog denied", "work.access=['files.read','files.write']\n", "", audit.Denied},
+		{"untrusted argument", "work.access=['files.read','files.write']\n" + profileSettings(false), `,"caller":"untrusted-fixture"`, audit.Invalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := filepath.Join(root, "flashgate_config.toml")
+			store := filepath.Join(root, "audit")
+			testconfig.Write(t, source, []byte(configDocument(t, root, tc.settings)))
+			deps := defaultBootstrapDependencies(source)
+			cfg, err := deps.loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			roots, err := deps.newRoots(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, lifecycle, err := createRuntimeToolRegistry(roots, cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lifecycle.stop()
+			if err := admitProfile(registry); err != nil {
+				t.Fatal(err)
+			}
+			lifecycle.start()
+			call := fmt.Sprintf(`{"name":"write_file","arguments":{"root_id":"work","path":%q,"content":%q%s}}`, target, payload, tc.extra)
+			response, raw := runCallToolWireRequest(t, registry, call)
+			lifecycle.stop()
+			if tc.reason == audit.Denied {
+				if response.Error == nil || response.Error.Code != protocol.ErrInvalidParams || response.Result != nil {
+					t.Fatalf("catalog denial disclosed a result: %s", raw)
+				}
+			} else {
+				result, err := mcptest.DecodeCallToolResult(response.Result)
+				if err != nil || result.IsError != (tc.reason != audit.Allowed) {
+					t.Fatalf("unexpected authorization response: %s (%v)", raw, err)
+				}
+				if result.IsError {
+					want := "access_denied"
+					if tc.reason == audit.Invalid {
+						want = "invalid_arguments"
+					}
+					if result.TextContent.(map[string]any)["category"] != want {
+						t.Fatalf("request reached the wrong denial boundary: %s", raw)
+					}
+				}
+			}
+			data, err := os.ReadFile(filepath.Join(root, target))
+			if tc.reason == audit.Allowed {
+				if err != nil || string(data) != payload {
+					t.Fatalf("allowed write did not publish fixture data: %v", err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("denied write changed or obscured the target state: %v", err)
+			}
+
+			protected := []string{payload, "untrusted-fixture"}
+			if tc.reason != audit.Allowed {
+				protected = append(protected, target)
+			}
+			events := readWireAudit(t, store, protected...)
+			want := []string{"segment", "decision"}
+			if tc.reason == audit.Allowed {
+				want = append(want, "intent", "outcome")
+			}
+			phases := make([]string, len(events))
+			for i, event := range events {
+				phases[i] = event.Phase
+			}
+			if !slices.Equal(phases, want) {
+				t.Fatalf("audit phases %v, want %v", phases, want)
+			}
+			decision := events[1]
+			var request audit.Reference
+			if err := json.Unmarshal(decision.Request, &request); err != nil || request.Request == 0 || request.Runtime == "" {
+				t.Fatalf("missing trusted request correlation: %v", err)
+			}
+			if decision.Reason != tc.reason || decision.ID == "" || decision.Caller == "" ||
+				decision.Effective != "" || decision.Backend != "" || decision.Parent != "" {
+				t.Fatalf("unsafe decision record: %+v", decision)
+			}
+			if tc.reason == audit.Denied || tc.reason == audit.Invalid {
+				if decision.Operation != "" || len(decision.Operands) != 0 {
+					t.Fatalf("ingress decision exposed undeclared scope: %+v", decision)
+				}
+			} else if decision.Operation != "filesystem.write" {
+				t.Fatalf("wrong operation in decision: %+v", decision)
+			}
+			if tc.reason == audit.RootDenied && len(decision.Operands) != 0 {
+				t.Fatalf("denied decision exposed operand scope: %+v", decision)
+			}
+			if tc.reason == audit.Allowed {
+				assertAuditWriteCorrelation(t, events[1:])
+			}
+		})
 	}
-	var events []recordedEvent
+}
+
+type wireAuditEvent struct {
+	ID        string          `json:"id"`
+	Parent    string          `json:"parent"`
+	Caller    string          `json:"caller"`
+	Effective string          `json:"effective"`
+	Backend   string          `json:"backend"`
+	Phase     string          `json:"phase"`
+	Reason    audit.Reason    `json:"reason"`
+	Operation string          `json:"operation"`
+	Operands  []audit.Operand `json:"operands"`
+	Request   json.RawMessage `json:"correlation"`
+}
+
+func readWireAudit(t *testing.T, store string, protected ...string) []wireAuditEvent {
+	t.Helper()
+	var events []wireAuditEvent
 	err := filepath.WalkDir(store, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".jsonl" {
 			return err
@@ -163,10 +278,12 @@ func assertWrittenAudit(t *testing.T, store string) {
 		scanner := bufio.NewScanner(file)
 		for scanner.Scan() {
 			line := scanner.Bytes()
-			if bytes.Contains(line, []byte("product-payload-sentinel")) {
-				t.Fatal("payload leaked into audit")
+			for _, value := range protected {
+				if bytes.Contains(line, []byte(value)) {
+					t.Fatal("protected fixture data leaked into audit")
+				}
 			}
-			var event recordedEvent
+			var event wireAuditEvent
 			if err := json.Unmarshal(line, &event); err != nil {
 				return err
 			}
@@ -177,11 +294,22 @@ func assertWrittenAudit(t *testing.T, store string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return events
+}
+
+func assertWrittenAudit(t *testing.T, store string) {
+	t.Helper()
+	events := readWireAudit(t, store, "product-payload-sentinel")
 	if len(events) != 4 || events[0].Phase != "segment" ||
 		events[1].Phase != "decision" || events[2].Phase != "intent" || events[3].Phase != "outcome" {
 		t.Fatalf("unexpected event lifecycle: %+v", events)
 	}
-	decision, intent, outcome := events[1], events[2], events[3]
+	assertAuditWriteCorrelation(t, events[1:])
+}
+
+func assertAuditWriteCorrelation(t *testing.T, events []wireAuditEvent) {
+	t.Helper()
+	decision, intent, outcome := events[0], events[1], events[2]
 	if decision.Effective != "" || decision.Caller == "" || intent.Effective == "" || intent.Operation != "filesystem.write" ||
 		intent.Parent != decision.ID || outcome.Parent != intent.ID ||
 		!bytes.Equal(intent.Request, decision.Request) || !bytes.Equal(outcome.Request, decision.Request) {

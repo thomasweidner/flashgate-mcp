@@ -976,6 +976,45 @@ Native adapter support requires its own evidence.
 
 ### BL-160 central authorization matrix
 
+Run the authorization fixtures in the existing Go test gate. Discover current
+tool variants from the production effective catalog and compare them with
+executable fixtures bound to operation, ingress, backend, protocol and
+delivery. Compare catalog evidence with the dispatcher declarations, the
+direct application paths and the existing native and result gates. Fixtures
+for unnamed paths bind to their domain's execution route.
+
+Define expected rights, risk and ordered operands independently of the
+productive declarations. Each bound fixture exercises an allowed control
+and an admission denial. Add cases for applicable native and release
+boundaries, including a late denial after backend entry. Assert the observed
+operation, result or error, absence of prohibited calls and disclosures,
+and the actual effect or unchanged disposable native state. A denied request
+must reach the intended boundary.
+
+Define mandatory cases before attaching the executable fixtures. A copy
+overwrite fixture must exercise both source-read and target-write denials.
+The matrix rejects an omitted target denial even when the allow and source
+denial still run. The resource-free reference executes the same matrix
+through the dispatcher without a public tool or filesystem operand.
+
+Use exact allowed and denied filesystem poststates alongside the
+authorization and release observations. Poststate comparisons establish
+the visible filesystem result. Native acquisition and effect evidence
+comes from the measured read and copy counts, native-boundary observations,
+and the per-step mkdir decisions in `internal/fs`. Covered cases include
+exclusion before a content open, an admission denial after an authorized
+open and before reading bytes, and denial at a dependent mkdir step after
+the first directory was created. The synthetic field fixture proves the
+public result survives a separately denied protected field and checks that
+the protected acquisition, value and derived length are all absent.
+
+Extend the matrix as part of the backlog owner that introduces or materially
+changes an operation, variant, ingress, backend, effect or delivery route.
+Run the ordinary test gate before activation. Missing, duplicate, stale and
+substituted bindings and missing required cases fail the gate. Review any
+new path introduced outside the existing declarations under the owner's
+source and adapter acceptance.
+
 The [BL-159 authorization contract](planning/implementation-contract.md#bl-159-central-authorization)
 requires a positive and denied case for each of the eight current
 registrations and every newly activated or materially changed productive
@@ -1018,6 +1057,9 @@ visible at its original position. Repeat with the denied name
 present and absent, expecting the same semantic client response and
 `access_denied` in the denied slot, including an expected absence. Separately
 prove that authorized, reliably established absence can satisfy that expectation.
+An authorized empty object and an authorized nonempty object each refute an
+absence expectation. Empty, nonempty and missing denied objects return the
+same denied result and leave no operand acquisition.
 
 ### Operations and multi-principal tests
 
