@@ -404,11 +404,9 @@ func rootPolicyResultBudgetCases(route mcptest.AuthorizationRoute, wire mcpOpera
 
 func rootPolicyReceiptSize(t *testing.T, route mcptest.AuthorizationRoute, wire mcpOperationCase) int {
 	t.Helper()
-	registry, _ := authorizationWireRegistry(t, wire.setup, "work")
-	params := canonicalMCP(t, map[string]any{"name": route.Tool, "arguments": json.RawMessage(wire.success.arguments)})
-	router := mcpRouter(registry, false)
+	registry, _ := authorizationWireRegistryWithOverrides(t, wire.setup, "work", "", authorizationWirePolicy(route.Protocol))
 	measure := func() int {
-		response := mcpWireContext(t, t.Context(), router, mcpRequest("tools/call", string(params), string(route.Protocol)), 1)[0]
+		response := wireAuthorizationCall(t, t.Context(), registry, route, json.RawMessage(wire.success.arguments), wire.metadata)
 		raw := response["result"]
 		var envelope struct {
 			IsError bool `json:"isError"`

@@ -12,6 +12,10 @@ the intended release date. Publication evidence is separate.
 
 ### Security
 
+- Verify that MCP annotations and other descriptive metadata leave
+  authorization, native effects, audit and protected result release governed
+  by the existing server-side controls. Extend the shared regression matrices
+  for shipped routes and establish executable acceptance for later routes.
 - Apply audit-store protection before reporting a missing filesystem operand.
   Omit protected aliases from ordinary listings regardless of target presence.
   Extend the native root-policy regression matrix with protected presence and

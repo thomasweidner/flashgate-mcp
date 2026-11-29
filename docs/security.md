@@ -558,7 +558,26 @@ higher-risk profile              -> explicit validated activation
 
 Tool registration reflects effective capability but execution checks remain authoritative. Direct calls cannot bypass hidden/unregistered tools.
 
-MCP annotations are accurate hints only and never grant permission.
+### Descriptive metadata and authorization
+
+MCP tool annotations describe behavior for discovery. Tool titles, content
+and resource annotations, and unknown descriptive metadata carry the same
+limited authority regardless of origin, shape or value. FlashGate derives
+operation eligibility, required capabilities and risk from the bound typed
+declaration and verified backend support. The authenticated caller, current
+policy and ordered operands govern dispatch and the native effect.
+
+Client-supplied descriptions and metadata can be ignored or rejected at the
+applicable ingress. Tool arguments remain subject to their strict schemas.
+A previously discovered tool, cached annotation or forwarded resource
+description supplies no grant for a later call, lookup or protected release.
+A later action checks its own declaration, current authorization and retained
+scope at the applicable boundary.
+
+The server assigns audit authority, priority and intent requirements from the
+actual phase, declaration and policy. A client hint cannot recast a denial,
+waive required audit intent or expose protected fields. See the
+[annotation-independence tests](testing.md#bl-171-annotation-independent-authorization).
 
 ### Per-root policies and execution backend
 

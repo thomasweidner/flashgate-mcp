@@ -369,6 +369,15 @@ func TestRetainedConsumerContracts(t *testing.T) {
 }
 
 func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
+	testRetainedCurrentAuthorizationAndOpaqueFailure(t, "")
+}
+
+func TestRetainedAnnotationIndependentAuthorization(t *testing.T) {
+	testRetainedCurrentAuthorizationAndOpaqueFailure(t, syntheticDiscoveryMetadata)
+}
+
+func testRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T, previousDiscovery string) {
+	t.Helper()
 	f := newStateFixture(t, "result", PrincipalOwned, 0, 1)
 	origin := f.profile(t, "original", capability.RiskHigh, capability.FilesRead, capability.FilesWrite)
 	d, assigned := f.compose(t, stateSession(t, f.runtime, "alice", "unused", "first"), origin, simulatedStateIdentity, ServiceAccount, nil, nil)
@@ -376,6 +385,10 @@ func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
 	state, _ := createState(t, d, assigned, operands)
 	reference := f.contract.NewReference()
 	object := &stateObject{state: state, active: true, subject: "fixture-subject", native: "object-start"}
+	// This cache belongs to the synthetic consumer. Only the server-issued
+	// attestation participates in retained authorization.
+	cachedDiscovery := map[string]string{reference: previousDiscovery}
+	ctx := contextWithDiscoveryMetadata(t.Context(), cachedDiscovery[reference])
 	runtime := f.runtime
 	for _, tc := range []struct {
 		name   string
@@ -408,7 +421,10 @@ func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
 			}
 			lookups := object.lookups.Load()
 			released := false
-			err = d.DispatchRetained(t.Context(), stateRequest(t, d, s, command.key), command, reference, object.lookup(reference, command), func(string) error {
+			err = d.DispatchRetained(ctx, stateRequest(t, d, s, command.key), command, reference, object.lookup(reference, command), func(value string) error {
+				if value != "protected fixture result" {
+					t.Fatalf("retained action released unexpected data: %q", value)
+				}
 				released = true
 				return nil
 			})
@@ -422,7 +438,7 @@ func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
 	}
 	read := stateCommand{key: stateKey("read"), resources: operands}
 	request := stateRequest(t, d, assigned, read.key)
-	if err := d.DispatchRetained(t.Context(), request, read, reference, object.lookup(reference, read), rejectRelease(t)); !errors.Is(err, ErrStateAccessDenied) {
+	if err := d.DispatchRetained(ctx, request, read, reference, object.lookup(reference, read), rejectRelease(t)); !errors.Is(err, ErrStateAccessDenied) {
 		t.Fatalf("old policy request = %v", err)
 	}
 	current := f.profile(t, "current", capability.RiskHigh, capability.FilesRead, capability.FilesWrite)
@@ -447,7 +463,7 @@ func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
 		{"operand grant denied", reference, stateCommand{key: read.key, resources: replacedOperand(operands, func(r *Resource) { r.Access = capability.Set{} })}, ErrStateNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := d.DispatchRetained(t.Context(), request, read, tc.ref, object.lookup(reference, tc.command), rejectRelease(t)); err != tc.want {
+			if err := d.DispatchRetained(ctx, request, read, tc.ref, object.lookup(reference, tc.command), rejectRelease(t)); err != tc.want {
 				t.Fatalf("inconsistent denial: %v", err)
 			}
 		})
@@ -473,17 +489,17 @@ func TestRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T) {
 				s = stateSession(t, host, "alice")
 			}
 			d, s := f.compose(t, s, current, tc.native, tc.backend, nil, nil)
-			if err := d.DispatchRetained(t.Context(), stateRequest(t, d, s, read.key), read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
+			if err := d.DispatchRetained(ctx, stateRequest(t, d, s, read.key), read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
 				t.Fatalf("incompatible state = %v", err)
 			}
 		})
 	}
 	object.native = "reused-pid-or-replaced-cwd"
-	if err := d.DispatchRetained(t.Context(), request, read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
+	if err := d.DispatchRetained(ctx, request, read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
 		t.Fatalf("replaced object = %v", err)
 	}
 	object.state = &RetainedState{}
-	if err := d.DispatchRetained(t.Context(), request, read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
+	if err := d.DispatchRetained(ctx, request, read, reference, object.lookup(reference, read), rejectRelease(t)); err != ErrStateNotFound {
 		t.Fatalf("forged binding = %v", err)
 	}
 	if _, got, err := d.DispatchRetaining(t.Context(), Request{}, stateCommand{key: stateKey("create")}, nil,

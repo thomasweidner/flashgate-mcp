@@ -318,6 +318,31 @@ They keep the existing dependencies, protocol schemas, product
 configuration, version, migration and distribution contracts. Independent
 terminal review and verified main readback govern closure.
 
+## BL-171 annotation-independent authorization
+
+BL-171 exercises the existing BL-160 authorization and BL-161 native matrices
+with descriptive metadata varied independently of the functional declaration.
+Reuse BL-202 discovery metadata, BL-110 catalog eligibility, BL-159 and BL-236
+typed authorization and dispatch, BL-166 audit, and BL-239 retained admission.
+The current STDIO tool declarations and conformance fixtures identify the
+applicable operations, variants, representations and revisions. The same
+trusted context, policy, backend support and operands govern each treatment.
+
+Every newly activated or materially changed MCP operation, variant,
+representation, ingress, backend or delivery path must preserve
+annotation-independent authorization. Its canonical owner extends the existing
+fixtures and validation contracts with executable positive and negative evidence
+before activation. This applies to new revisions and transports, provider and
+backend declarations, retained state and caches, and resource or result
+delivery. Exercise the metadata types accepted or ignored at the affected
+boundaries and check the actual dispatch, effect, audit and release as
+applicable. The binding belongs to the owner that activates or materially
+changes the path. BL-171 remains closed when these successors extend coverage.
+
+The [BL-171 regression contract](../testing.md#bl-171-annotation-independent-authorization)
+uses the current declarations and independent assertions. BL-171 adds no
+runtime authorization layer, public metadata schema or revision activation.
+
 ## BL-239 execution context state binding
 
 Retained state reuses the authenticated BL-236 dispatch, BL-159 authorization,
@@ -1364,7 +1389,7 @@ creates no universal tool requirement or new hard prerequisites.
 |---|---|
 | MCP, protocol, and results — BL-090, BL-201, BL-204, BL-207–BL-219, BL-257–BL-258, BL-371 | Keep domain results protocol-neutral. BL-090 owns one bounded result lifecycle; BL-218 adapts it to negotiated MCP resource handoff. Preserve exact revision negotiation and conformance, JSON Schema 2020-12, fingerprint/cache isolation, and payload single-transmission rules. Retrofit existing `read_file` and other heavy responses; do not advertise a revision before its gates pass. |
 | Policy, execution context, named roots, configuration, and audit — BL-101–BL-111, BL-159–BL-166, BL-233, BL-236, BL-239, BL-352, BL-373 | Build one immutable request/execution context, one server-side authorization decision before dispatch, one configuration model, and one correlation lifecycle. Reuse named roots, effective profiles and current path controls in the typed TOML model. Migrate direct MCP-to-filesystem dispatch. BL-101–BL-110 and future domains extend and consume the central model for their own fields and acceptance. Bind handles, cursors, caches, and resources to the effective context. Enforce authorization at dispatch. |
-| Capability and authorization verification — BL-100, BL-171 | Use the [BL-100 functional model](#bl-100-functional-capability-model) for explicit functional requirements. BL-171 verifies that MCP annotations confer no grants through the central BL-159 decision. |
+| Capability and authorization verification — BL-100, BL-171 | Use the [BL-100 functional model](#bl-100-functional-capability-model) for explicit functional requirements. Apply the [BL-171 successor contract](#bl-171-annotation-independent-authorization) to each changed or newly activated route. |
 | Filesystem — BL-036–BL-067, BL-346 | Extend `internal/fs` and the existing `internal/security` path guard. Use named root IDs and relative paths, bounded reads/writes/trees, existing hash and tree primitives, and the shared result lifecycle. Migrate the current eight-tool contracts where their owners require it. |
 | Search — BL-068–BL-082 | Extend the accepted `search_paths` and `search_text` public families over confined roots, bounded scanning, pages, and context-bound cursors. Pure Go is the portable baseline. Do not add a public tool per backlog row. |
 | Operations and jobs — BL-084–BL-099, BL-164 | Own one generic bounded lifecycle, quotas, cancellation, TTL, cleanup, and fair scheduling. Consume policy and execution context before creating state. Keep domain meaning in domains; reuse BL-090 storage. |

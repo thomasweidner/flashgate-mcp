@@ -1034,6 +1034,13 @@ of new authorization for all affected backend choices. The
 [implementation binding](implementation-contract.md#bl-220-adapter-acceptance-binding)
 specifies when to update these contracts and the source gate.
 
+Apply the [BL-171 successor contract](implementation-contract.md#bl-171-annotation-independent-authorization)
+when a new or materially changed adapter affects a declaration, representation,
+backend, ingress or result delivery. Vary applicable descriptive metadata in
+the adapter's permitted and denied fixtures and verify the selected backend,
+native effects and protected outputs. The canonical adapter owner supplies the
+evidence and extends the shared matrix before activation.
+
 Every new or materially changed local filesystem consumer uses the
 [BL-102 filesystem resource contract](implementation-contract.md#bl-102-filesystem-resource-contract)
 through the registry, `internal/fs` and PathGuard. Apply it to local input,

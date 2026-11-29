@@ -14,12 +14,94 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
+	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
 
 func TestProductionAuditFailurePolicy(t *testing.T) {
+	testProductionAuditFailurePolicy(t, nil)
+}
+
+func TestAnnotationAuthorizationAuditFailurePolicy(t *testing.T) {
+	for _, treatment := range annotationWireTreatments() {
+		if treatment.full {
+			t.Run(treatment.name, func(t *testing.T) { testProductionAuditFailurePolicy(t, &treatment.data) })
+		}
+	}
+}
+
+func TestAnnotationAuthorizationAuditPriority(t *testing.T) {
+	for _, treatment := range annotationWireTreatments() {
+		if treatment.full {
+			t.Run(treatment.name, func(t *testing.T) { testAnnotationAuthorizationAuditPriority(t, &treatment.data) })
+		}
+	}
+}
+
+func testAnnotationAuthorizationAuditPriority(t *testing.T, metadata *annotationWireMetadata) {
+	t.Helper()
+	root := t.TempDir()
+	source, store := filepath.Join(root, "flashgate_config.toml"), filepath.Join(root, "audit")
+	const payload = "private-read-fixture"
+	testconfig.Write(t, filepath.Join(root, "seed.txt"), []byte(payload))
+	testconfig.Write(t, source, []byte(configDocument(t, root, "work.access=['files.read']\n"+profileSettings(false)+
+		"[audit]\nmax_queue_events=1\nmax_batch_events=1\n")))
+	deps := defaultBootstrapDependencies(source)
+	cfg, err := deps.loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := deps.newRoots(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, lifecycle, err := createRuntimeToolRegistry(roots, cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lifecycle.stop()
+	if err := admitProfile(registry); err != nil {
+		t.Fatal(err)
+	}
+	route := mcptest.AuthorizationRoute{Tool: "read_file", Protocol: execution.MCP20251125}
+	read := wireAuthorizationCall(t, t.Context(), registry, route, json.RawMessage(`{"root_id":"work","path":"seed.txt"}`), metadata)
+	result, err := mcptest.DecodeSplitCallToolResult(read["result"])
+	if err != nil || result.IsError || result.TextContent != payload {
+		t.Fatalf("read control was not admitted: %v", err)
+	}
+	route.Tool = "write_file"
+	before := authorizationDiskState(t, root)
+	var observed mcpObservedExecution
+	write := wireAuthorizationCall(t, observed.context(t.Context()), registry, route,
+		json.RawMessage(`{"root_id":"work","path":"protected.txt","content":"unsent-write-fixture"}`), metadata)
+	result, err = mcptest.DecodeCallToolResult(write["result"])
+	if err != nil || !result.IsError || result.HasStructuredContent ||
+		result.TextContent.(map[string]any)["category"] != "access_denied" ||
+		len(observed.operations) != 0 || len(observed.results) != 0 || !maps.Equal(before, authorizationDiskState(t, root)) {
+		t.Fatalf("write did not deny before the backend and release: %v", err)
+	}
+	// Admission fills the queue before the recorder drains it. A denied
+	// operation must displace an ordinary read despite client priority claims.
+	lifecycle.start()
+	lifecycle.stop()
+	events := readWireAudit(t, store, payload, root, "unsent-write-fixture", "protected.txt", "fixture-administrator")
+	var decisions []wireAuditEvent
+	for _, event := range events {
+		if event.Phase == "decision" {
+			decisions = append(decisions, event)
+		}
+	}
+	if len(decisions) != 1 || decisions[0].Reason != audit.RootDenied || decisions[0].Operation != "filesystem.write" ||
+		decisions[0].Risk != uint8(capability.RiskMutation) || decisions[0].Caller == "" ||
+		decisions[0].Effective != "" || decisions[0].Backend != "" || len(decisions[0].Operands) != 0 {
+		t.Fatalf("audit pressure lost or exposed the denied decision: %+v", decisions)
+	}
+}
+
+func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMetadata) {
+	t.Helper()
 	for _, tc := range []struct {
 		mode     string
 		required bool
@@ -62,12 +144,22 @@ func TestProductionAuditFailurePolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			lifecycle.start()
-			response, raw := runCallToolWireRequest(t, registry,
-				`{"name":"write_file","arguments":{"root_id":"work","path":"write.txt","content":"product-payload-sentinel"}}`)
-			result, err := mcptest.DecodeCallToolResult(response.Result)
+			route := mcptest.AuthorizationRoute{Tool: "write_file", Protocol: execution.MCP20251125}
+			arguments := json.RawMessage(`{"root_id":"work","path":"write.txt","content":"product-payload-sentinel"}`)
+			var observed mcpObservedExecution
+			response := wireAuthorizationCall(t, observed.context(t.Context()), registry, route, arguments, metadata)
+			result, err := mcptest.DecodeCallToolResult(response["result"])
 			denied := tc.required && !tc.healthy
 			if err != nil || result.IsError != denied {
-				t.Fatalf("unexpected execution result: %s (%v)", raw, err)
+				t.Fatalf("unexpected execution result: %s (%v)", response["result"], err)
+			}
+			key := execution.OperationKey{Name: fsapp.WriteOperation, Variant: execution.DefaultVariant}
+			if denied {
+				if len(observed.results) != 0 || result.StructuredContent != nil {
+					t.Fatal("failed durable intent released a protected result")
+				}
+			} else if err := observed.check(key, "complete", true); err != nil {
+				t.Fatal(err)
 			}
 			written, err := os.ReadFile(filepath.Join(root, "write.txt"))
 			if denied && !os.IsNotExist(err) || !denied && (err != nil || string(written) != "product-payload-sentinel") {
@@ -309,7 +401,7 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 				t.Fatal(err)
 			}
 			defer lifecycle.stop()
-			if err := admitProfile(registry); err != nil {
+			if err := admitProfileForRevisions(registry, authorizationWirePolicy(route.Protocol)); err != nil {
 				t.Fatal(err)
 			}
 			lifecycle.start()
@@ -326,16 +418,18 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 				"source_root_id": "work", "target_root_id": "work", "source": source, "target": target,
 				"overwrite": route.Operation.Variant == "overwrite",
 			}
-			params := canonicalMCP(t, map[string]any{"name": route.Tool, "arguments": arguments})
 			before := authorizationDiskState(t, data)
 			var observed mcpObservedExecution
-			raw := mcpResultContext(t, observed.context(t.Context()), mcpRouter(registry, false),
-				"tools/call", string(params), string(route.Protocol))
-			result, err := mcptest.DecodeCallToolResult(canonicalMCP(t, raw))
+			response, requestMetadata := observeAuthorizationWireCall(t, observed.context(t.Context()), registry, route, canonicalMCP(t, arguments), wire.metadata)
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(response["result"], &raw); err != nil {
+				t.Fatalf("missing audited tool result: %v", err)
+			}
+			result, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, raw))
 			if err != nil || result.IsError != (blocked != "") {
 				t.Fatalf("unexpected audited copy result: %v", err)
 			}
-			observation := mcptest.AuthorizationObservation{Operations: observed.operations, Results: observed.results}
+			observation := mcptest.AuthorizationObservation{Operations: observed.operations, Results: observed.results, RequestMetadata: requestMetadata}
 			if blocked == "" {
 				if result.StructuredContent.(map[string]any)["copied"] != true {
 					t.Fatal("allowed audited copy did not release the expected receipt")
