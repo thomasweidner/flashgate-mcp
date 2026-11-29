@@ -10,6 +10,12 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Security
+
+- Extend authorization regression coverage through production tool routes,
+  ordered filesystem operands, native effect guards, retained-state tests
+  and synthetic independent verification items.
+
 ### Added
 
 - Add an internal execution-state binding for future retained operations.
