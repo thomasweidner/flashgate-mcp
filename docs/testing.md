@@ -1111,6 +1111,58 @@ to the shared gate. Run targeted omission and substitution checks for those
 obligations. An applicable case requires execution and evidence of the intended
 boundary, even when the fixture already contains general allow and deny cases.
 
+### BL-171 annotation-independent authorization
+
+Run the annotation authorization tests in `./cmd/server`,
+`./internal/mcp/tools` and `./internal/execution`, then run the normal
+Candidate gates. Keep the independent BL-160 and BL-161 acceptance in the
+same quality chain.
+
+Use the production registration and effective execution declarations to
+require a case for each tool, operation, variant, backend representation,
+ingress, protocol and delivery combination. Exercise the shipped STDIO
+revision and the injected stateless revision fixture. Add the matching
+inventory and executable assertions when a successor activates another
+path. Test missing, unknown, duplicate, contradictory and non-executable
+bindings. A named fixture without its executed assertions contributes no
+evidence.
+
+Declare required annotation groups from the route inventory and the owning
+authorization contract before building runnable fixtures. Each required group
+binds a permitted case and a valid request denied by authorization. Strict
+argument rejection has its own outcome. The matrix checks descriptive fields
+read by the STDIO transport together with actual dispatch, native effect and
+result observations. Removing a complete group and all fixture-local
+obligations must fail, as must supplying ordinary authorization cases for a
+new route with an annotation requirement.
+
+Vary descriptive metadata while keeping the declaration, policy, native
+operands and initial state equivalent. Baseline and conflicting wire
+metadata exercise each variant with admitted effects, missing grants,
+applicable exact-root and risk denials, protected presence and absence,
+and withheld results. The independent BL-161 matrix retains the full
+native policy inventory. On each revision, use a mutating call to exercise
+single, complete, malformed and unknown hints through the shared ingress.
+Reject annotation fields inside strict tool arguments. Include title, presentation metadata,
+extension-like values and previously discovered tool definitions. Construct
+isolated server catalogs for every combination of the four current hints.
+Verify the projected metadata, actual functional requirements and risk,
+eligible operations and directly dispatched outcome. Include a synthetic
+resource-free operation with a new capability and check the missing-fixture
+failure before exercising its admitted and denied cases.
+
+Check the oracle at the relevant boundary. Use the bound operation and result
+observers, native filesystem state, safe protected-presence and absence
+responses, and the correlated audit recorder. Verify admitted effects,
+denied dispatch and no prohibited native effects or release. A durable-intent
+failure must leave the protected mutation and result unperformed. Exercise
+retained actions with prior discovery metadata, revoked and restored grants,
+and incompatible principals or backends. Compare semantic outcomes and
+audit relationships without requiring generated IDs or timestamps to match.
+
+Each successor adds affected executable controls under its canonical backlog
+entry and the [implementation contract](planning/implementation-contract.md#bl-171-annotation-independent-authorization).
+
 ### Operations and multi-principal tests
 
 - publish and restore a principal's authority within the same generation

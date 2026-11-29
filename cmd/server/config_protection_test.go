@@ -8,11 +8,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
 
 func TestConfigurationProtectionOnMCPWire(t *testing.T) {
+	testConfigurationProtectionOnMCPWire(t, nil)
+}
+
+func TestAnnotationAuthorizationConfigurationProtection(t *testing.T) {
+	for _, treatment := range annotationWireTreatments() {
+		if treatment.name == "conflicting" {
+			testConfigurationProtectionOnMCPWire(t, &treatment.data)
+		}
+	}
+}
+
+func testConfigurationProtectionOnMCPWire(t *testing.T, metadata *annotationWireMetadata) {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "settings")
 	tree := filepath.Join(root, "tree")
@@ -71,17 +85,26 @@ func TestConfigurationProtectionOnMCPWire(t *testing.T) {
 
 	call := func(params string, denied bool) string {
 		t.Helper()
-		response, raw := runCallToolWireRequest(t, registry, params)
+		var invocation struct {
+			Name      string
+			Arguments json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(params), &invocation); err != nil {
+			t.Fatal(err)
+		}
+		route := mcptest.AuthorizationRoute{Tool: invocation.Name, Protocol: execution.MCP20251125}
+		response := wireAuthorizationCall(t, t.Context(), registry, route, invocation.Arguments, metadata)
+		raw := string(canonicalMCP(t, response))
 		var result struct {
 			IsError bool `json:"isError"`
 		}
-		err := json.Unmarshal(response.Result, &result)
-		if err != nil || response.Error != nil || result.IsError != denied ||
+		err := json.Unmarshal(response["result"], &result)
+		if err != nil || response["error"] != nil || result.IsError != denied ||
 			strings.Contains(raw, marker) || strings.Contains(raw, root) {
 			t.Fatalf("unexpected response to %s: %s (%v)", params, raw, err)
 		}
 		if denied {
-			decoded, err := mcptest.DecodeCallToolResult(response.Result)
+			decoded, err := mcptest.DecodeCallToolResult(response["result"])
 			if err != nil || decoded.HasStructuredContent || decoded.TextContent.(map[string]any)["category"] != "access_denied" {
 				t.Fatalf("unsafe or unexpected denial: %s", raw)
 			}
@@ -127,6 +150,20 @@ func TestConfigurationProtectionOnMCPWire(t *testing.T) {
 	if err := os.Symlink(filepath.Join("settings", "config.toml"), link); err == nil {
 		call(`{"name":"read_file","arguments":{"root_id":"work","path":"symbolic.toml"}}`, true)
 		call(`{"name":"copy_path","arguments":{"source_root_id":"work","target_root_id":"work","source":"symbolic.toml","target":"settings/output.txt"}}`, true)
+		if err := os.Symlink(filepath.Join("settings", "ordinary.txt"), filepath.Join(root, "ordinary-link.txt")); err != nil {
+			t.Fatal(err)
+		}
+		response := call(`{"name":"read_file","arguments":{"root_id":"work","path":"ordinary-link.txt"}}`, false)
+		var envelope struct {
+			Result json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(response), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := mcptest.DecodeSplitCallToolResult(envelope.Result)
+		if err != nil || decoded.TextContent != "ordinary" {
+			t.Fatalf("allowed relative link did not release the expected fixture: %v", err)
+		}
 	} else if runtime.GOOS == "linux" {
 		t.Fatal(err)
 	} else {

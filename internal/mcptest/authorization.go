@@ -15,8 +15,10 @@ type AuthorizationRoute struct {
 	Origin    execution.Origin
 	Backend   execution.BackendID
 	Protocol  execution.Protocol
-	Delivery  string
-	Tool      string
+	// Representation is empty for the default backend representation.
+	Representation execution.RepresentationID
+	Delivery       string
+	Tool           string
 }
 
 type AuthorizationBoundary uint8
@@ -54,6 +56,7 @@ type AuthorizationObservation struct {
 	Disclosed        bool
 	PoststateChanged bool
 	Checks           []AuthorizationCheck
+	RequestMetadata  string
 }
 
 type AuthorizationCase struct {
@@ -75,24 +78,42 @@ type AuthorizationObligation struct {
 	Name     string
 	Boundary AuthorizationBoundary
 	Checks   []AuthorizationCheck
+	// Optional exact expectations for a domain's outcome and observed ingress metadata.
+	Outcome         string
+	RequestMetadata string
 }
+
+// AuthorizationRequirements binds independently declared evidence to every route.
+// A nil map selects the original fixture-local contract.
+type AuthorizationRequirements map[AuthorizationRoute][]AuthorizationObligation
 
 // RunAuthorizationMatrix requires an executed allow and pre-dispatch denial
 // for each observed route. Domain fixtures can require additional cases for
 // operand roles, native effects or delivery.
 func RunAuthorizationMatrix(t *testing.T, routes []AuthorizationRoute, fixtures []AuthorizationFixture) {
 	t.Helper()
-	if err := ValidateAuthorizationMatrix(routes, fixtures); err != nil {
+	RunAuthorizationMatrixWithRequirements(t, routes, fixtures, nil)
+}
+
+func RunAuthorizationMatrixWithRequirements(t *testing.T, routes []AuthorizationRoute, fixtures []AuthorizationFixture, requirements AuthorizationRequirements) {
+	t.Helper()
+	if err := ValidateAuthorizationMatrixWithRequirements(routes, fixtures, requirements); err != nil {
 		t.Fatal(err)
 	}
 	for _, fixture := range fixtures {
 		route := fixture.Route
 		name := fmt.Sprintf("%s/%s/%s/%s/%s/%s/%s", route.Origin, route.Backend, route.Protocol, route.Delivery,
 			route.Tool, route.Operation.Name, route.Operation.Variant)
+		if route.Representation != "" {
+			name += fmt.Sprintf("/representation=%s", route.Representation)
+		}
 		t.Run(name, func(t *testing.T) {
-			required := make(map[string][]AuthorizationCheck, len(fixture.Required))
+			required := make(map[string][]AuthorizationObligation)
 			for _, obligation := range fixture.Required {
-				required[obligation.Name] = obligation.Checks
+				required[obligation.Name] = append(required[obligation.Name], obligation)
+			}
+			for _, obligation := range requirements[route] {
+				required[obligation.Name] = append(required[obligation.Name], obligation)
 			}
 			for _, scenario := range fixture.Cases {
 				var started, completed bool
@@ -103,8 +124,17 @@ func RunAuthorizationMatrix(t *testing.T, routes []AuthorizationRoute, fixtures 
 					if err := checkAuthorizationObservation(route, scenario, observation); err != nil {
 						t.Error(err)
 					}
-					if err := checkAuthorizationEvidence(required[scenario.Name], observation.Checks); err != nil {
-						t.Error(err)
+					if err := checkAuthorizationEvidence(nil, observation.Checks); err != nil {
+						t.Fatal(err)
+					}
+					for _, obligation := range required[scenario.Name] {
+						if err := checkAuthorizationEvidence(obligation.Checks, observation.Checks); err != nil {
+							t.Error(err)
+						}
+						if obligation.RequestMetadata != "" && obligation.RequestMetadata != observation.RequestMetadata {
+							t.Errorf("wrong request metadata at the authorization boundary: got %q, want %q",
+								observation.RequestMetadata, obligation.RequestMetadata)
+						}
 					}
 				})
 				if passed && started && !completed {
@@ -118,6 +148,12 @@ func RunAuthorizationMatrix(t *testing.T, routes []AuthorizationRoute, fixtures 
 // ValidateAuthorizationMatrix compares the required routes and obligations
 // against executable fixture bindings before any test case runs.
 func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []AuthorizationFixture) error {
+	return ValidateAuthorizationMatrixWithRequirements(routes, fixtures, nil)
+}
+
+// ValidateAuthorizationMatrixWithRequirements also enforces obligations from
+// the route owner that cannot disappear when an executable fixture is removed.
+func ValidateAuthorizationMatrixWithRequirements(routes []AuthorizationRoute, fixtures []AuthorizationFixture, requirements AuthorizationRequirements) error {
 	if len(routes) == 0 {
 		return fmt.Errorf("authorization matrix has no execution routes")
 	}
@@ -131,6 +167,14 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 			return fmt.Errorf("duplicate execution route %+v", route)
 		}
 		bound[route] = false
+		if requirements != nil && len(requirements[route]) == 0 {
+			return fmt.Errorf("missing independent authorization requirements for %+v", route)
+		}
+	}
+	for route := range requirements {
+		if _, known := bound[route]; !known {
+			return fmt.Errorf("unknown authorization requirements route %+v", route)
+		}
 	}
 	for _, fixture := range fixtures {
 		route := fixture.Route
@@ -139,10 +183,10 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 			return fmt.Errorf("unknown or duplicate authorization fixture %+v", route)
 		}
 		bound[route] = true
-		cases := make(map[string]AuthorizationBoundary, len(fixture.Cases))
+		cases := make(map[string]AuthorizationCase, len(fixture.Cases))
 		var allowed, denied bool
 		for _, scenario := range fixture.Cases {
-			if scenario.Name == "" || scenario.Outcome == "" || scenario.Exercise == nil || cases[scenario.Name] != 0 {
+			if scenario.Name == "" || scenario.Outcome == "" || scenario.Exercise == nil || cases[scenario.Name].Name != "" {
 				return fmt.Errorf("invalid or duplicate case %q for %+v", scenario.Name, route)
 			}
 			switch scenario.Boundary {
@@ -154,28 +198,21 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 			default:
 				return fmt.Errorf("unknown boundary in %q for %+v", scenario.Name, route)
 			}
-			cases[scenario.Name] = scenario.Boundary
+			cases[scenario.Name] = scenario
 		}
 		if !allowed || !denied {
 			return fmt.Errorf("missing allow or pre-dispatch denial case for %+v", route)
 		}
-		required := make(map[string]bool, len(fixture.Required))
-		for _, obligation := range fixture.Required {
-			name := obligation.Name
-			if required[name] || cases[name] == 0 || cases[name] != obligation.Boundary {
-				return fmt.Errorf("missing, duplicate or mismatched required case %q for %+v", name, route)
-			}
-			if err := checkAuthorizationEvidence(obligation.Checks, obligation.Checks); err != nil {
-				return fmt.Errorf("invalid evidence obligation for case %q on %+v: %w", name, route, err)
-			}
-			if obligation.Boundary == AuthorizationDeniedAfterAuthorizedEffect &&
-				!slices.ContainsFunc(obligation.Checks, func(check AuthorizationCheck) bool { return check.Kind == AuthorizationPoststate }) {
-				return fmt.Errorf("partial effect case %q has no poststate obligation for %+v", name, route)
-			}
-			required[name] = true
+		required, err := validateAuthorizationObligations(route, cases, fixture.Required)
+		if err != nil {
+			return err
+		}
+		independent, err := validateAuthorizationObligations(route, cases, requirements[route])
+		if err != nil {
+			return err
 		}
 		for _, scenario := range fixture.Cases {
-			if scenario.Boundary == AuthorizationDeniedAfterAuthorizedEffect && !required[scenario.Name] {
+			if scenario.Boundary == AuthorizationDeniedAfterAuthorizedEffect && !required[scenario.Name] && !independent[scenario.Name] {
 				return fmt.Errorf("partial effect case %q has no obligation for %+v", scenario.Name, route)
 			}
 		}
@@ -186,6 +223,27 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 		}
 	}
 	return nil
+}
+
+func validateAuthorizationObligations(route AuthorizationRoute, cases map[string]AuthorizationCase, obligations []AuthorizationObligation) (map[string]bool, error) {
+	required := make(map[string]bool, len(obligations))
+	for _, obligation := range obligations {
+		name := obligation.Name
+		scenario := cases[name]
+		if required[name] || scenario.Name == "" || scenario.Boundary != obligation.Boundary ||
+			(obligation.Outcome != "" && scenario.Outcome != obligation.Outcome) {
+			return nil, fmt.Errorf("missing, duplicate or mismatched required case %q for %+v", name, route)
+		}
+		if err := checkAuthorizationEvidence(obligation.Checks, obligation.Checks); err != nil {
+			return nil, fmt.Errorf("invalid evidence obligation for case %q on %+v: %w", name, route, err)
+		}
+		if obligation.Boundary == AuthorizationDeniedAfterAuthorizedEffect &&
+			!slices.ContainsFunc(obligation.Checks, func(check AuthorizationCheck) bool { return check.Kind == AuthorizationPoststate }) {
+			return nil, fmt.Errorf("partial effect case %q has no poststate obligation for %+v", name, route)
+		}
+		required[name] = true
+	}
+	return required, nil
 }
 
 func checkAuthorizationObservation(route AuthorizationRoute, scenario AuthorizationCase, got AuthorizationObservation) error {

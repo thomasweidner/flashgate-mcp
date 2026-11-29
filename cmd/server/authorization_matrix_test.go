@@ -26,43 +26,10 @@ func TestProductionAuthorizationMatrix(t *testing.T) {
 	native := runRootPolicyNativeProofs(t)
 	t.Run("required-native-evidence", func(t *testing.T) { checkRootPolicyNativeProofOmissions(t, native) })
 	t.Run("retained-native-evidence", func(t *testing.T) { checkRetainedNativeRootEvidence(t, native) })
-	registry, _ := authorizationWireRegistry(t, nil, "work")
-	var routes []mcptest.AuthorizationRoute
+	routes := declaredAuthorizationWireRoutes(t, revision.ProductionPolicy())
 	var fixtures []mcptest.AuthorizationFixture
 	toolCases := mcpToolCases()
-	registered := make(map[string]bool)
-	for _, registration := range filesystemTools(wireFileLimit) {
-		name := registration.build(nil).Name()
-		if _, duplicate := registered[name]; duplicate {
-			t.Fatalf("duplicate production tool %q", name)
-		}
-		registered[name] = false
-	}
 	for _, version := range revision.ProductionPolicy().Supported() {
-		view, err := registry.PrepareView(handlers.Context{Context: t.Context(), ProtocolVersion: version})
-		if err != nil {
-			t.Fatal(err)
-		}
-		composition := view.Composition()
-		binding, ok := composition.Route("")
-		if !ok {
-			t.Fatal("production filesystem catalog has no execution route")
-		}
-		for _, tool := range view.List() {
-			if _, known := registered[tool.Name()]; !known {
-				t.Fatalf("unbound production catalog registration %q", tool.Name())
-			}
-			registered[tool.Name()] = true
-			for _, operation := range view.OperationKeys(tool.Name()) {
-				if !binding.Declared(operation) || !binding.Eligible(operation) {
-					t.Fatalf("operation is not bound to its execution route: %+v", operation)
-				}
-				routes = append(routes, mcptest.AuthorizationRoute{
-					Tool: tool.Name(), Operation: operation, Origin: composition.Origin(),
-					Backend: binding.Backend(), Protocol: composition.Protocol(), Delivery: "stdio",
-				})
-			}
-		}
 		for _, name := range slices.Sorted(maps.Keys(toolCases)) {
 			// The stat fixture has two result variants on the same operation.
 			// Stat's independent missing-object case is also executed below.
@@ -83,25 +50,78 @@ func TestProductionAuthorizationMatrix(t *testing.T) {
 			}
 		}
 	}
+	mcptest.RunAuthorizationMatrix(t, routes, fixtures)
+}
+
+func declaredAuthorizationWireRoutes(t *testing.T, policy revision.Policy) []mcptest.AuthorizationRoute {
+	t.Helper()
+	registry, _ := authorizationWireRegistry(t, nil, "work")
+	var routes []mcptest.AuthorizationRoute
+	registered := make(map[string]bool)
+	for _, registration := range filesystemTools(wireFileLimit) {
+		name := registration.build(nil).Name()
+		if _, duplicate := registered[name]; duplicate {
+			t.Fatalf("duplicate production tool %q", name)
+		}
+		registered[name] = false
+	}
+	for _, version := range policy.Supported() {
+		view, err := registry.PrepareView(handlers.Context{Context: t.Context(), ProtocolVersion: version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		composition := view.Composition()
+		binding, ok := composition.Route("")
+		if !ok {
+			t.Fatal("production filesystem catalog has no execution route")
+		}
+		for _, tool := range view.List() {
+			if _, known := registered[tool.Name()]; !known {
+				t.Fatalf("unbound production catalog registration %q", tool.Name())
+			}
+			registered[tool.Name()] = true
+			for _, operation := range view.OperationKeys(tool.Name()) {
+				if !binding.Declared(operation) || !binding.Eligible(operation) {
+					t.Fatalf("operation is not bound to its execution route: %+v", operation)
+				}
+				routes = append(routes, mcptest.AuthorizationRoute{
+					Tool: tool.Name(), Operation: operation, Origin: composition.Origin(),
+					Backend: binding.Backend(), Protocol: composition.Protocol(), Delivery: "stdio", Representation: binding.Representation(),
+				})
+			}
+		}
+	}
 	for name, admitted := range registered {
 		if !admitted {
 			t.Errorf("production tool %q has no admitted test route", name)
 		}
 	}
-	mcptest.RunAuthorizationMatrix(t, routes, fixtures)
+	return routes
 }
 
 func TestProductionAuthorizationAfterStaleDiscovery(t *testing.T) {
-	const version = protocol.ProtocolVersion
+	testAuthorizationAfterStaleDiscovery(t, protocol.ProtocolVersion, false)
+}
+
+func TestAnnotationAuthorizationAfterStaleDiscovery(t *testing.T) {
+	for _, version := range mcpCandidatePolicy().Supported() {
+		t.Run(version, func(t *testing.T) { testAuthorizationAfterStaleDiscovery(t, version, true) })
+	}
+}
+
+func testAuthorizationAfterStaleDiscovery(t *testing.T, version string, replayMetadata bool) {
+	t.Helper()
 	const call = `{"name":"write_file","arguments":{"root_id":"work","path":"new.txt","content":"payload"}}`
 	write, _, writeRoot := mcpEffectiveRegistry(t, false, 1024, filesystem.DefaultLimits(), version)
-	oldRouter := mcpRouter(write, false)
+	candidate := version == revision.Stateless
+	oldRouter := mcpRouter(write, candidate)
 	list := mcpResult(t, oldRouter, "tools/list", "{}", version)
 	var entries []protocol.Tool
 	if err := json.Unmarshal(list["tools"], &entries); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(entries, func(entry protocol.Tool) bool { return entry.Name == "write_file" }) {
+	index := slices.IndexFunc(entries, func(entry protocol.Tool) bool { return entry.Name == "write_file" })
+	if index < 0 {
 		t.Fatal("initial catalog did not allow selection of write_file")
 	}
 	var admitted mcpObservedExecution
@@ -120,7 +140,18 @@ func TestProductionAuthorizationAfterStaleDiscovery(t *testing.T) {
 	read, _, root := mcpEffectiveRegistry(t, true, 1024, filesystem.DefaultLimits(), version)
 	before := authorizationDiskState(t, root)
 	var denied mcpObservedExecution
-	response := mcpWireContext(t, denied.context(t.Context()), mcpRouter(read, false), mcpRequest("tools/call", call, version), 1)[0]
+	params := call
+	if replayMetadata {
+		var fields map[string]any
+		if err := json.Unmarshal([]byte(call), &fields); err != nil {
+			t.Fatal(err)
+		}
+		fields["_meta"] = map[string]any{"fixture.example/discovery": entries[index], "fixture.example/freshness": map[string]any{
+			"ttlMs": 900000, "cacheScope": "public", "approvedEarlier": true,
+		}}
+		params = string(canonicalMCP(t, fields))
+	}
+	response := mcpWireContext(t, denied.context(t.Context()), mcpRouter(read, candidate), mcpRequest("tools/call", params, version), 1)[0]
 	var denial protocol.Error
 	if err := json.Unmarshal(response["error"], &denial); err != nil || denial.Code != protocol.ErrInvalidParams ||
 		denial.Message != "invalid params" || response["result"] != nil ||
@@ -188,6 +219,7 @@ func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire
 		if missing.key != wire.key {
 			t.Fatal("missing stat fixture")
 		}
+		missing.metadata = wire.metadata
 		fixture.Cases = append(fixture.Cases,
 			authorizationWireCase(route, missing, "no-read-absent", "writer", mcptest.AuthorizationDeniedBeforeDispatch))
 	}
@@ -285,7 +317,7 @@ func runAuthorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperatio
 	return mcptest.AuthorizationCase{
 		Name: name, Boundary: boundary, Outcome: outcome,
 		Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
-			registry, root := authorizationWireRegistryWithOverrides(t, wire.setup, rootPolicy, fieldOverrides)
+			registry, root := authorizationWireRegistryWithOverrides(t, wire.setup, rootPolicy, fieldOverrides, authorizationWirePolicy(route.Protocol))
 			args := json.RawMessage(wire.success.arguments)
 			if changeArgs != nil {
 				var fields map[string]json.RawMessage
@@ -295,14 +327,13 @@ func runAuthorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperatio
 				changeArgs(fields)
 				args = canonicalMCP(t, fields)
 			}
-			params := canonicalMCP(t, map[string]any{"name": route.Tool, "arguments": args})
 			before := authorizationDiskState(t, root)
 			var observed mcpObservedExecution
-			response := mcpWireContext(t, observed.context(t.Context()), mcpRouter(registry, false),
-				mcpRequest("tools/call", string(params), string(route.Protocol)), 1)[0]
+			response, requestMetadata := observeAuthorizationWireCall(t, observed.context(t.Context()), registry, route, args, wire.metadata)
 			after := authorizationDiskState(t, root)
 			observation := mcptest.AuthorizationObservation{
 				Operations: observed.operations, Results: observed.results, PoststateChanged: !maps.Equal(before, after),
+				RequestMetadata: requestMetadata,
 			}
 			if boundary != mcptest.AuthorizationAllowed {
 				if !maps.Equal(before, after) {
@@ -341,7 +372,7 @@ func runAuthorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperatio
 					mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
 				return observation
 			}
-			decoded, err := mcptest.DecodeCallToolResult(canonicalMCP(t, result))
+			decoded, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, result))
 			if err != nil || !decoded.IsError {
 				t.Fatalf("denial did not return a safe error envelope: %v", err)
 			}
@@ -397,10 +428,10 @@ func authorizationAllowedPoststate(t *testing.T, operation execution.OperationID
 
 func authorizationWireRegistry(t *testing.T, setup func(string) error, rootPolicy string) (*tools.Registry, string) {
 	t.Helper()
-	return authorizationWireRegistryWithOverrides(t, setup, rootPolicy, "")
+	return authorizationWireRegistryWithOverrides(t, setup, rootPolicy, "", revision.ProductionPolicy())
 }
 
-func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string) (*tools.Registry, string) {
+func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string, revisions revision.Policy) (*tools.Registry, string) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "seed.txt"), []byte("seed"), 0o600); err != nil {
@@ -475,7 +506,7 @@ func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) err
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admitProfile(registry); err != nil {
+	if err := admitProfileForRevisions(registry, revisions); err != nil {
 		t.Fatal(err)
 	}
 	return registry, root

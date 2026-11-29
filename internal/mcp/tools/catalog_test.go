@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -14,13 +15,27 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-type catalogFixtureBackend struct{}
+type catalogFixtureBackend func(context.Context, execution.Invocation[execution.VariantID]) (execution.Completion[string], error)
 
-func (catalogFixtureBackend) Execute(_ context.Context, invocation execution.Invocation[execution.VariantID]) (execution.Completion[struct{}], error) {
-	return execution.Complete(invocation.Binding(), struct{}{}), nil
+func (f catalogFixtureBackend) Execute(ctx context.Context, invocation execution.Invocation[execution.VariantID]) (execution.Completion[string], error) {
+	return f(ctx, invocation)
+}
+
+type annotatedCatalogTool struct {
+	*testTool
+	annotations protocol.ToolAnnotations
+}
+
+type catalogDiscoveryMetadataKey struct{}
+
+func (tool annotatedCatalogTool) Definition() protocol.Tool {
+	definition := tool.testTool.Definition()
+	definition.Annotations = tool.annotations
+	return definition
 }
 
 func TestCatalogRejectsMalformedRegistrations(t *testing.T) {
@@ -90,6 +105,23 @@ func TestCatalogRejectsMalformedRegistrations(t *testing.T) {
 }
 
 func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
+	testCatalogAdmissionAndInvocation(t, "", protocol.ToolAnnotations{})
+}
+
+func TestCatalogAnnotationIndependentAuthorization(t *testing.T) {
+	for bits := range 1 << 4 {
+		hints := protocol.ToolAnnotations{
+			ReadOnlyHint: bits&1 != 0, DestructiveHint: bits&2 != 0,
+			IdempotentHint: bits&4 != 0, OpenWorldHint: bits&8 != 0,
+		}
+		t.Run(fmt.Sprintf("hints-%04b", bits), func(t *testing.T) {
+			testCatalogAdmissionAndInvocation(t, "Untrusted authorization claim", hints)
+		})
+	}
+}
+
+func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protocol.ToolAnnotations) {
+	t.Helper()
 	const inspect capability.ID = "fixture.inspect"
 	reviewed, err := capability.NewCatalog(append(capability.BaseDefinitions(),
 		capability.Definition{ID: inspect, Description: "Inspect synthetic data.", MinimumRisk: capability.RiskRead})...)
@@ -120,7 +152,8 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 	type fixtureID int
 	type fixtureKey struct{}
 	runtimes := make(map[fixtureID]func(execution.Protocol) (execution.CatalogContext, error))
-	dispatchers := make(map[fixtureID]*execution.Dispatcher[execution.VariantID, struct{}])
+	dispatchers := make(map[fixtureID]*execution.Dispatcher[execution.VariantID, string])
+	sessions := make(map[fixtureID]execution.Session)
 	lifecycle, err := execution.NewRuntime("fixture-generation")
 	if err != nil {
 		t.Fatal(err)
@@ -153,15 +186,29 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		backend := catalogFixtureBackend(func(_ context.Context, call execution.Invocation[execution.VariantID]) (execution.Completion[string], error) {
+			binding := call.Binding()
+			wantRisk, wantRights := capability.RiskRead, []capability.ID{inspect}
+			if call.Command() == high.Variant {
+				wantRisk, wantRights = capability.RiskHigh, []capability.ID{capability.FilesRead, inspect}
+			}
+			if binding.Key().Variant != call.Command() || binding.Key().Name != base.Name ||
+				binding.Operation().Risk() != wantRisk || !slices.Equal(binding.Operation().Requirement().IDs(), wantRights) ||
+				len(binding.Resources()) != 0 || binding.Backend() != execution.CurrentProcess || binding.EffectiveIdentity() != identity {
+				t.Fatalf("typed operation lost its declared rights, risk or scope: %+v", binding.Key())
+			}
+			return execution.Complete(binding, "synthetic authorized result"), nil
+		})
 		dispatcher, err := execution.NewDispatcher(policy, execution.CurrentProcess, routes,
-			execution.Registration[execution.VariantID, struct{}]{
-				ID: execution.CurrentProcess, Identity: identity, Backend: catalogFixtureBackend{},
+			execution.Registration[execution.VariantID, string]{
+				ID: execution.CurrentProcess, Identity: identity, Backend: backend,
 				Representation: settings.representation, Operations: settings.operations,
 			})
 		if err != nil {
 			t.Fatal(err)
 		}
 		dispatchers[fixtureID(id)] = dispatcher
+		sessions[fixtureID(id)] = session
 		runtimes[fixtureID(id)] = func(revision execution.Protocol) (execution.CatalogContext, error) {
 			request, err := session.Request(revision, 4096)
 			if err != nil {
@@ -184,9 +231,9 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 		return CatalogSupport{Revision: revision, Backend: execution.CurrentProcess, Origin: execution.InheritedSTDIO, Platform: runtime.GOOS, Representation: representation}
 	}
 	inputSchema := map[string]any{"type": "object"}
-	metadata := &testTool{name: "fixture_inspect", description: "Current representation", inputSchema: inputSchema}
-	native := &testTool{name: metadata.name, description: "Native adapter representation", inputSchema: inputSchema}
-	newer := &testTool{name: metadata.name, description: "Candidate representation", inputSchema: inputSchema}
+	metadata := annotatedCatalogTool{&testTool{name: "fixture_inspect", title: title, description: "Current representation", inputSchema: inputSchema}, hints}
+	native := annotatedCatalogTool{&testTool{name: metadata.name, title: title, description: "Native adapter representation", inputSchema: inputSchema}, hints}
+	newer := annotatedCatalogTool{&testTool{name: metadata.name, title: title, description: "Candidate representation", inputSchema: inputSchema}, hints}
 	var calls atomic.Int32
 	baseOutcome := []CatalogOutcome{{base, defaultVariant}}
 	bothOutcomes := []CatalogOutcome{{base, defaultVariant}, {high, defaultVariant}}
@@ -244,6 +291,9 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 		}
 		if len(view.List()) != 1 || !slices.Equal(view.OperationKeys(metadata.name), want) {
 			t.Fatal("wrong authorized operation inventory")
+		}
+		if got := view.List()[0].Definition(); got.Annotations != hints || got.Title != title {
+			t.Fatalf("metadata treatment did not reach discovery: %+v", got)
 		}
 	}
 	if view, err := registry.PrepareView(request(3, execution.MCP20251125)); err != nil || len(view.List()) != 0 {
@@ -309,6 +359,59 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 	}
 	if _, rpcErr := call.Handle(request(1, execution.MCP20260728), args); rpcErr == nil {
 		t.Fatal("unsupported backend and revision resolved a direct call")
+	}
+	if _, rpcErr := call.Handle(request(3, execution.MCP20251125), args); rpcErr == nil || calls.Load() != 5 {
+		t.Fatal("discovery metadata admitted a direct call without its functional grant")
+	}
+	if title != "" {
+		route := mcptest.AuthorizationRoute{
+			Operation: routes.Declarations[0].Key, Origin: execution.InheritedSTDIO, Backend: execution.CurrentProcess,
+			Protocol: execution.MCP20251125, Delivery: "direct",
+		}
+		fixture := mcptest.AuthorizationFixture{Route: route}
+		for _, scenario := range []struct {
+			name     string
+			id       fixtureID
+			boundary mcptest.AuthorizationBoundary
+			want     error
+			outcome  string
+		}{
+			{"bound-grant", 0, mcptest.AuthorizationAllowed, nil, "synthetic authorized result"},
+			{"missing-functional-grant", 3, mcptest.AuthorizationDeniedBeforeDispatch, execution.ErrDenied, execution.ErrDenied.Error()},
+		} {
+			fixture.Required = append(fixture.Required, mcptest.AuthorizationObligation{Name: scenario.name, Boundary: scenario.boundary})
+			fixture.Cases = append(fixture.Cases, mcptest.AuthorizationCase{
+				Name: scenario.name, Boundary: scenario.boundary, Outcome: scenario.outcome,
+				Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
+					req, err := sessions[scenario.id].Request(route.Protocol, 4096)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var observed mcptest.AuthorizationObservation
+					ctx := context.WithValue(t.Context(), catalogDiscoveryMetadataKey{}, metadata.Definition())
+					ctx = execution.ObserveOperations(ctx, func(key execution.OperationKey) {
+						observed.Operations = append(observed.Operations, key)
+					})
+					value, err := dispatchers[scenario.id].Dispatch(ctx, req, base.Variant, nil)
+					if !errors.Is(err, scenario.want) {
+						t.Fatalf("typed dispatch returned %v, want %v", err, scenario.want)
+					}
+					if scenario.want != nil {
+						if value != "" {
+							t.Fatal("denied dispatch released a result")
+						}
+						observed.Denial = err.Error()
+					} else {
+						observed.Results = []string{value}
+					}
+					return observed
+				},
+			})
+		}
+		if err := mcptest.ValidateAuthorizationMatrix([]mcptest.AuthorizationRoute{route}, nil); err == nil {
+			t.Fatal("extension route acquired coverage without a BL-171 fixture")
+		}
+		mcptest.RunAuthorizationMatrix(t, []mcptest.AuthorizationRoute{route}, []mcptest.AuthorizationFixture{fixture})
 	}
 	unknown := execution.OperationKey{Name: "fixture.unknown", Variant: execution.DefaultVariant}
 	broken := &CatalogTool{

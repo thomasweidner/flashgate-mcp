@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -67,11 +68,12 @@ type mcpSuccessCase struct {
 }
 
 type mcpOperationCase struct {
-	key     execution.OperationKey
-	fixture string
-	variant string
-	success mcpSuccessCase
-	setup   func(string) error
+	key      execution.OperationKey
+	fixture  string
+	variant  string
+	success  mcpSuccessCase
+	setup    func(string) error
+	metadata *annotationWireMetadata
 }
 
 func mcpReferenceOperation(operation execution.OperationID, variant string, fixture mcpSuccessCase) mcpOperationCase {
@@ -297,7 +299,12 @@ func mcpWire(t *testing.T, r *router.Router, input string, count int) []map[stri
 
 func mcpWireContext(t *testing.T, ctx context.Context, r *router.Router, input string, count int) []map[string]json.RawMessage {
 	t.Helper()
-	stdout, err := mcpStdout(ctx, r, input)
+	return mcpWireReaderContext(t, ctx, r, strings.NewReader(input), count)
+}
+
+func mcpWireReaderContext(t *testing.T, ctx context.Context, r *router.Router, input io.Reader, count int) []map[string]json.RawMessage {
+	t.Helper()
+	stdout, err := mcpReaderStdout(ctx, r, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,8 +330,12 @@ func mcpWireContext(t *testing.T, ctx context.Context, r *router.Router, input s
 }
 
 func mcpStdout(ctx context.Context, r *router.Router, input string) ([]byte, error) {
+	return mcpReaderStdout(ctx, r, strings.NewReader(input))
+}
+
+func mcpReaderStdout(ctx context.Context, r *router.Router, input io.Reader) ([]byte, error) {
 	var stdout bytes.Buffer
-	err := mcpserver.New(strings.NewReader(input), &stdout, r).Run(ctx)
+	err := mcpserver.New(input, &stdout, r).Run(ctx)
 	return stdout.Bytes(), err
 }
 
@@ -335,10 +346,13 @@ func mcpRequest(method, params, version string) string {
 	}
 	values := value.(map[string]any)
 	if version == revision.Stateless {
-		values["_meta"] = map[string]any{
-			"io.modelcontextprotocol/protocolVersion":    version,
-			"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+		meta, _ := values["_meta"].(map[string]any)
+		if meta == nil {
+			meta = make(map[string]any)
 		}
+		meta["io.modelcontextprotocol/protocolVersion"] = version
+		meta["io.modelcontextprotocol/clientCapabilities"] = map[string]any{}
+		values["_meta"] = meta
 	}
 	request, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": values})
 	if err != nil {
