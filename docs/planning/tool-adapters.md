@@ -1296,6 +1296,12 @@ Require allowed and denied evidence at the actual entry and delivery points.
 Keep unproved routes disabled or fail them safely. Apply the public wire and
 catalog criteria below where the route affects those contracts.
 
+For a root-relevant route, bind the owning backlog row to the applicable
+[BL-161 native gate](../testing.md#bl-161-native-per-root-policy-matrix).
+Require executed controls for exact root and operand roles, identity and
+limits, and native effects and results. For protected operands and retained
+delivery, include the applicable presence-equivalence and revalidation cases.
+
 Use the shared [BL-213 result contract](implementation-contract.md#bl-213-tool-result-contract).
 Each registered variant needs an executable wire fixture and a matching
 structured schema. Bind it to the [BL-214 gate](implementation-contract.md#bl-214-wire-measurement-and-coverage)

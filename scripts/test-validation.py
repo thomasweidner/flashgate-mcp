@@ -2,6 +2,7 @@
 """Focused negative contracts for the project validation entry point."""
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import json
 import io
@@ -1155,6 +1156,51 @@ class ValidationTests(unittest.TestCase):
             rebound = {**review, 'ReviewedPostimageIdentity': v.reviewed_candidate_identity(altered)}
             with self.subTest(change=change), self.assertRaises(v.Hold):
                 v.validate_classic_outcome(rebound, altered, self.work, current, summary_identity)
+
+    def test_publish_candidate_preflight_binds_checkout_bytes_and_git_tree(self):
+        source = self.work / 'file.go'
+        dependency = self.work / 'settings.toml'
+        source.write_bytes(b'package fixture\n')
+        dependency.write_bytes(b'fixture = true\r\n')
+        git_data = {'file.go': source.read_bytes(), 'settings.toml': b'fixture = true\n'}
+
+        def git_hash(kind, data):
+            return hashlib.sha1(kind + b' ' + str(len(data)).encode() + b'\0' + data).digest()
+
+        with patch.object(v, 'git', side_effect=[b'file.go\0settings.toml\0', b'']):
+            current = {'sources': v.sources(self.work)}
+        current['git_modes'] = [[name, '100644'] for name in git_data]
+        current['git_blobs'] = [[name, git_hash(b'blob', data).hex()] for name, data in git_data.items()]
+        git_tree = b''.join(b'100644 ' + name.encode() + b'\0' + bytes.fromhex(oid)
+                            for name, oid in current['git_blobs'])
+        payload = [dict(Path='source/' + name, SHA256=hashlib.sha256(data).hexdigest(), Length=len(data))
+                   for name, data in git_data.items()]
+        summary_identity = 'a' * 64, 64
+        manifest = dict(ContractVersion='1.0.0', TaskId='VALIDATION-123', Entries=[dict(
+            Path=str(source), SHA256=v.digest(source), FileType='REGULAR_FILE', Mode=current['sources'][0][2],
+            PackagePath='source/file.go')], TechnicalCandidate=dict(Scope='FULL_WORK_ITEM:VALIDATION-123',
+            BaseBindings=[], DependencyBindings=[dict(Path=str(dependency), SHA256=v.digest(dependency))],
+            PayloadBindings=payload + [dict(Path='evidence/summary.json', SHA256=summary_identity[0], Length=64)],
+            RepositoryTree=dict(Root=str(self.work), TreeOID=git_hash(b'tree', git_tree).hex(), Entries=[
+                dict(Path=name, Mode='100644', PackagePath=row['Path'], SHA256=row['SHA256'])
+                for name, row in zip(git_data, payload)])))
+        self.assertEqual(v.validate_classic_candidate(manifest, self.work, current, summary_identity),
+                         v.reviewed_candidate_identity(manifest))
+        for change in ('omitted-dependency', 'normalized-dependency', 'omitted-tree-entry', 'tree-mode', 'tree-oid'):
+            broken = copy.deepcopy(manifest)
+            technical = broken['TechnicalCandidate']
+            if change == 'omitted-dependency':
+                technical['DependencyBindings'].clear()
+            elif change == 'normalized-dependency':
+                technical['DependencyBindings'][0]['SHA256'] = payload[1]['SHA256']
+            elif change == 'omitted-tree-entry':
+                technical['RepositoryTree']['Entries'].pop()
+            elif change == 'tree-mode':
+                technical['RepositoryTree']['Entries'][0]['Mode'] = '100755'
+            else:
+                technical['RepositoryTree']['TreeOID'] = 'b' * 40
+            with self.subTest(change=change), self.assertRaises(v.Hold):
+                v.validate_classic_candidate(broken, self.work, current, summary_identity)
 
     def test_extra_evidence_and_foreign_process_are_rejected(self):
         path, _, current, steps = self.proof()

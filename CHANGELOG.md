@@ -12,6 +12,13 @@ the intended release date. Publication evidence is separate.
 
 ### Security
 
+- Apply audit-store protection before reporting a missing filesystem operand.
+  Omit protected aliases from ordinary listings regardless of target presence.
+  Extend the native root-policy regression matrix with protected presence and
+  absence, independent operand roles, and bounded audit and result evidence.
+- Use separate native identities for selected symlink entries and resolved
+  targets during audit-store protection. Permitted relative symlinks on
+  Windows continue to work when the store is present.
 - Extend authorization regression coverage through production tool routes,
   ordered filesystem operands, native effect guards, retained-state tests
   and synthetic independent verification items.

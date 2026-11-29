@@ -276,6 +276,48 @@ release integration. BL-346 owns productive compare and verify acceptance.
 The matrix and its fixtures are test infrastructure. Dependency closure for
 `./cmd/server` remains subject to the existing production boundary.
 
+## BL-161 native per-root policy regression acceptance
+
+BL-161 extends the BL-160 test infrastructure at the typed execution, native
+filesystem and result boundaries. Reuse BL-101–BL-109 for effective roots
+and policies, BL-159 and BL-236 for authorization and dispatch, BL-166 for
+audit, BL-239 for retained actions, and BL-374/375 for selected configuration
+protection and path exclusions. The current product contracts are defined in
+[security](../security.md), [configuration](../configuration.md), and
+[ADR-005](../adr/filesystem-abstraction.md).
+
+Bind the shipped named-root routes and existing native fixtures to the shared
+matrix. The test oracle owns required rights, risk, exact root IDs, operand
+roles, independent policy dimensions and expected boundaries. The effective
+catalog and domain declarations supply the actual variant, ingress, protocol,
+backend and delivery. The evidence must exercise the applicable boundary and
+observe its permitted or denied acquisition, effect and disclosure.
+
+Apply the existing audit-store protection to native path resolution before
+releasing a result that would distinguish present from absent protected
+operands. Bind the selected link entry and its parent separately from the
+effective file checked for audit hardlinks. Preserve valid ordinary absence,
+supported relative links and native effect revalidation.
+Follow the [audit storage and access contract](../audit-lifecycle.md#storage-and-access).
+
+Run the [BL-161 acceptance](../testing.md#bl-161-native-per-root-policy-matrix)
+on Windows and native Linux. Keep exact-result and phase-specific effect
+assertions for late denials, including any earlier authorized partial effect.
+Validate TEMP at the existing reservation boundary. Use the current
+non-executing CWD and retained-state fixtures where a product consumer is
+pending. Cover same-root success and distinct-ID denial on current pair
+routes. BL-376, BL-058 and BL-060 own their later activated cross-root variants.
+
+Each future owner records its applicable dimensions and concrete evidence in
+its own canonical backlog row and extends the shared executable gate before
+activating its route. Apply the same rule to unnamed domain routes and
+deferred delivery. A disabled route remains outside shipped coverage. The
+runtime corrections cover audit protection before existence-dependent
+result release and correct native link-entry and target identity binding.
+They keep the existing dependencies, protocol schemas, product
+configuration, version, migration and distribution contracts. Independent
+terminal review and verified main readback govern closure.
+
 ## BL-239 execution context state binding
 
 Retained state reuses the authenticated BL-236 dispatch, BL-159 authorization,

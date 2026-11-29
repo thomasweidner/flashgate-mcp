@@ -1366,14 +1366,20 @@ def validate_classic_outcome(review, manifest, root, current, summary_identity):
             or review['ReviewedCommitIdentity'] is not None
             or not isinstance(review['HandoffSHA256'], str) or not re.fullmatch('[0-9a-f]{64}', review['HandoffSHA256'])):
         raise Hold('Independent Classic PASS required; synthetic or self approval is not a review')
-    if (set(manifest) != {'ContractVersion', 'TaskId', 'Entries', 'TechnicalCandidate'}
+    candidate = validate_classic_candidate(manifest, root, current, summary_identity)
+    if review['TaskId'] != manifest['TaskId'] or review['ReviewedPostimageIdentity'] != candidate:
+        raise Hold('Independent review does not bind this candidate and scope')
+
+
+def validate_classic_candidate(manifest, root, current, summary_identity):
+    if (not isinstance(manifest, dict) or set(manifest) != {'ContractVersion', 'TaskId', 'Entries', 'TechnicalCandidate'}
             or manifest['ContractVersion'] != '1.0.0' or not isinstance(manifest['TaskId'], str)
             or not re.fullmatch(r'[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[0-9]+(?:-[A-Z0-9]+)*', manifest['TaskId'])
-            or manifest['TaskId'] != review['TaskId'] or not isinstance(manifest['TechnicalCandidate'], dict)):
+            or not isinstance(manifest['TechnicalCandidate'], dict)):
         raise Hold('Reviewed work-item identity differs')
     technical = manifest['TechnicalCandidate']
-    if (set(technical) != {'Scope', 'BaseBindings', 'DependencyBindings', 'PayloadBindings'}
-            or technical['Scope'] != 'FULL_WORK_ITEM:' + review['TaskId']
+    if (set(technical) - {'RepositoryTree'} != {'Scope', 'BaseBindings', 'DependencyBindings', 'PayloadBindings'}
+            or technical['Scope'] != 'FULL_WORK_ITEM:' + manifest['TaskId']
             or not all(isinstance(value, list) for value in (manifest['Entries'], technical['BaseBindings'],
                                                             technical['DependencyBindings'], technical['PayloadBindings']))):
         raise Hold('Complete reviewed work-item scope required')
@@ -1409,18 +1415,70 @@ def validate_classic_outcome(review, manifest, root, current, summary_identity):
         raise Hold('Review does not cover the complete checkout')
     for rows, fields in ((technical['BaseBindings'], {'Path', 'SHA256'}),
                          (technical['PayloadBindings'], {'Path', 'SHA256', 'Length'})):
-        if any(not isinstance(row, dict) or set(row) != fields for row in rows):
+        if any(not isinstance(row, dict) or set(row) != fields
+               or not isinstance(row['Path'], str) or not row['Path']
+               or not isinstance(row['SHA256'], str) or not re.fullmatch('[0-9a-f]{64}', row['SHA256'])
+               or ('Length' in fields and (type(row['Length']) is not int or row['Length'] < 0)) for row in rows):
             raise Hold('Unexpected reviewed base or payload fields')
+        if len({row['Path'] for row in rows}) != len(rows):
+            raise Hold('Duplicate reviewed base or payload path')
     summary_digest, summary_length = summary_identity
     if not any(row['SHA256'] == summary_digest and row['Length'] == summary_length
                for row in technical['PayloadBindings']):
         raise Hold('Actual validation evidence is absent from the reviewed payload')
+    if 'RepositoryTree' in technical:
+        validate_classic_tree(technical['RepositoryTree'], root, current, technical['PayloadBindings'])
     try:
-        candidate = reviewed_candidate_identity(manifest)
+        return reviewed_candidate_identity(manifest)
     except (KeyError, TypeError) as error:
         raise Hold('Invalid reviewed candidate manifest') from error
-    if review['ReviewedPostimageIdentity'] != candidate:
-        raise Hold('Independent review does not bind this candidate and scope')
+
+
+def validate_classic_tree(tree, root, current, payload):
+    if (not isinstance(tree, dict) or set(tree) != {'Root', 'TreeOID', 'Entries'}
+            or not isinstance(tree['Root'], str) or not Path(tree['Root']).is_absolute()
+            or Path(tree['Root']) != root or not isinstance(tree['TreeOID'], str)
+            or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', tree['TreeOID'])
+            or not isinstance(tree['Entries'], list)):
+        raise Hold('Invalid reviewed Git tree')
+    modes, blobs = dict(current['git_modes']), dict(current['git_blobs'])
+    full_source = {row[0] for row in current['sources']}
+    if set(modes) != full_source or set(blobs) != full_source:
+        raise Hold('Complete current Git inventory required')
+    payload_hashes = {row['Path']: row['SHA256'] for row in payload}
+    seen = set()
+    nodes = {}
+    for row in tree['Entries']:
+        if not isinstance(row, dict) or set(row) != {'Path', 'Mode', 'PackagePath', 'SHA256'}:
+            raise Hold('Invalid reviewed Git entry')
+        name = row['Path']
+        if (not isinstance(name, str) or name in seen or name not in modes
+                or row['Mode'] not in ('100644', '100755') or row['Mode'] != modes[name]
+                or row['PackagePath'] != 'source/' + name or row['PackagePath'] not in payload_hashes
+                or row['SHA256'] != payload_hashes[row['PackagePath']]):
+            raise Hold('Reviewed Git entry differs from the current source or payload inventory')
+        seen.add(name)
+        parts = source_parts(name)
+        directory = nodes
+        for part in parts[:-1]:
+            directory = directory.setdefault(part, {})
+        directory[parts[-1]] = (modes[name], bytes.fromhex(blobs[name]))
+    if seen != full_source:
+        raise Hold('Reviewed Git tree does not cover the complete checkout')
+
+    algorithm = 'sha1' if len(tree['TreeOID']) == 40 else 'sha256'
+
+    def tree_digest(directory):
+        records = []
+        for name, entry in sorted(directory.items(), key=lambda item: (
+                item[0] + ('/' if isinstance(item[1], dict) else '')).encode('utf-8')):
+            mode, oid = ('40000', tree_digest(entry)) if isinstance(entry, dict) else entry
+            records.append(mode.encode('ascii') + b' ' + name.encode('utf-8') + b'\0' + oid)
+        raw = b''.join(records)
+        return hashlib.new(algorithm, b'tree ' + str(len(raw)).encode('ascii') + b'\0' + raw).digest()
+
+    if tree_digest(nodes).hex() != tree['TreeOID']:
+        raise Hold('Reviewed Git tree differs from the current Git postimage')
 
 
 def native_config(path):

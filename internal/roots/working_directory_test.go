@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
@@ -16,7 +17,7 @@ import (
 func TestWorkingDirectoryPolicyAndPathBinding(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, name := range []string{"inside/one/two/three", "inside/sibling", "excluded/deep", ".hidden"} {
+	for _, name := range []string{"inside/one/two/three", "inside/sibling", "excluded/deep", "audit/present", ".hidden"} {
 		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -27,7 +28,8 @@ func TestWorkingDirectoryPolicyAndPathBinding(t *testing.T) {
 			rootTable(t, "blocked", filepath.Join(root, "inside"))+"policy='allowed'\nallow_process_cwd=false\n"+
 			rootTable(t, "exalias", filepath.Join(root, "excluded"))+"policy='allowed'\n"+
 			rootTable(t, "overlap", filepath.Join(root, "inside"))+"allow_process_cwd=true\n"+
-			"[policy.allowed]\nallow_process_cwd=true\n")
+			"[policy.allowed]\nallow_process_cwd=true\n"+
+			"[audit]\nstore_path="+strconv.Quote(filepath.Join(root, "audit"))+"\n")
 	content, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +64,8 @@ func TestWorkingDirectoryPolicyAndPathBinding(t *testing.T) {
 		{request("work", `\\server\share`), ErrWorkingDirectoryDenied},
 		{request("work", ".hidden"), ErrWorkingDirectoryDenied},
 		{request("work", "excluded/deep"), ErrWorkingDirectoryDenied},
+		{request("work", "audit/present"), ErrWorkingDirectoryDenied},
+		{request("work", "audit/absent/child"), ErrWorkingDirectoryDenied},
 		{request("exalias", "."), ErrWorkingDirectoryDenied},
 	} {
 		if err := r.PreflightProcessDispatch(tc.operand, operation, read, func(WorkingDirectory) bool {
@@ -182,6 +186,41 @@ func TestWorkingDirectoryRechecksObjectAfterEnforcementProbe(t *testing.T) {
 	}
 	if _, err := r.CheckWorkingDirectory(WorkingDirectoryOperand{"work", "saved"}, operation, read); err != nil {
 		t.Fatalf("authorized sibling was rejected: %v", err)
+	}
+}
+
+func TestWorkingDirectoryRechecksRootAndParent(t *testing.T) {
+	for _, swapped := range []string{"root", "root/parent"} {
+		t.Run(swapped, func(t *testing.T) {
+			base := t.TempDir()
+			root := filepath.Join(base, "root")
+			const relative = "parent/selected"
+			if err := os.MkdirAll(filepath.Join(root, relative), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			registry, catalog := workingDirectoryRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "mutation",
+				"['commands.run','files.read']", rootTable(t, "work", root)+"allow_process_cwd=true\n")
+			operation := cwdOperation(t, catalog, capability.RiskRead, capability.CommandsRun)
+			selection := WorkingDirectoryOperand{"work", relative}
+			requirement := cwdRequirement(t, catalog, capability.FilesRead)
+			path := filepath.Join(base, swapped)
+			saved := path + "-saved"
+			err := registry.PreflightProcessDispatch(selection, operation, requirement, func(WorkingDirectory) bool {
+				if err := os.Rename(path, saved); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Join(root, relative), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				return true
+			}, func(WorkingDirectory) error {
+				t.Error("changed root or parent reached the delegated dispatch sink")
+				return nil
+			})
+			if !errors.Is(err, ErrWorkingDirectoryDenied) {
+				t.Fatalf("CWD identity substitution returned %v", err)
+			}
+		})
 	}
 }
 

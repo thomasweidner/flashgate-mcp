@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
@@ -47,6 +48,8 @@ func TestAuthorizationMatrixCoverage(t *testing.T) {
 	wrongIngress.Route.Origin = "foreign-origin"
 	wrongDelivery := complete
 	wrongDelivery.Route.Delivery = "foreign-delivery"
+	wrongProtocol := complete
+	wrongProtocol.Route.Protocol = execution.Protocol("unadmitted-version")
 
 	for _, tc := range []struct {
 		name     string
@@ -62,6 +65,7 @@ func TestAuthorizationMatrixCoverage(t *testing.T) {
 		{"unbound backend", []AuthorizationRoute{route}, []AuthorizationFixture{wrongBackend}, false},
 		{"unbound ingress", []AuthorizationRoute{route}, []AuthorizationFixture{wrongIngress}, false},
 		{"unbound delivery", []AuthorizationRoute{route}, []AuthorizationFixture{wrongDelivery}, false},
+		{"unbound protocol", []AuthorizationRoute{route}, []AuthorizationFixture{wrongProtocol}, false},
 		{"duplicate execution route", []AuthorizationRoute{route, route}, []AuthorizationFixture{complete}, false},
 		{"duplicate fixture", []AuthorizationRoute{route}, []AuthorizationFixture{complete, complete}, false},
 		{"fixture without executable case", []AuthorizationRoute{route}, []AuthorizationFixture{invalid}, false},
@@ -81,6 +85,7 @@ func TestAuthorizationMatrixObservations(t *testing.T) {
 	allowed := AuthorizationCase{Boundary: AuthorizationAllowed, Outcome: "complete"}
 	denied := AuthorizationCase{Boundary: AuthorizationDeniedBeforeDispatch, Outcome: "access_denied"}
 	native := AuthorizationCase{Boundary: AuthorizationDeniedAfterDispatch, Outcome: denied.Outcome}
+	partial := AuthorizationCase{Boundary: AuthorizationDeniedAfterAuthorizedEffect, Outcome: denied.Outcome}
 	for _, tc := range []struct {
 		name     string
 		scenario AuthorizationCase
@@ -98,10 +103,43 @@ func TestAuthorizationMatrixObservations(t *testing.T) {
 		{"fallback called", native, AuthorizationObservation{Operations: []execution.OperationKey{operation, fallback}, Denial: denied.Outcome}, false},
 		{"protected result released", denied, AuthorizationObservation{Denial: denied.Outcome, Disclosed: true}, false},
 		{"changed denied poststate", native, AuthorizationObservation{Operations: []execution.OperationKey{operation}, Denial: denied.Outcome, PoststateChanged: true}, false},
+		{"authorized partial poststate", partial, AuthorizationObservation{Operations: []execution.OperationKey{operation}, Denial: denied.Outcome, PoststateChanged: true}, true},
+		{"partial effect was not executed", partial, AuthorizationObservation{Operations: []execution.OperationKey{operation}, Denial: denied.Outcome}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := checkAuthorizationObservation(route, tc.scenario, tc.got); (err == nil) != tc.valid {
 				t.Fatalf("observation validation = %v, want valid %t", err, tc.valid)
+			}
+		})
+	}
+}
+
+func TestAuthorizationMatrixRequiresExecutedEvidence(t *testing.T) {
+	sourceOpen := AuthorizationCheck{Kind: AuthorizationAcquisition, Operand: execution.Source}
+	targetEffect := AuthorizationCheck{Kind: AuthorizationEffect, Operand: execution.Target}
+	targetProof := AuthorizationCheck{Kind: AuthorizationIdentity, Operand: execution.Target}
+	release := AuthorizationCheck{Kind: AuthorizationRelease}
+	required := []AuthorizationCheck{sourceOpen, targetEffect, targetProof, release}
+	for _, tc := range []struct {
+		name string
+		got  []AuthorizationCheck
+		want string
+	}{
+		{"complete", required, ""},
+		{"no acquisition", required[1:], "native-acquisition"},
+		{"substituted operand", []AuthorizationCheck{sourceOpen, {Kind: AuthorizationEffect, Operand: execution.Source}, targetProof, release}, "native-effect"},
+		{"no identity", []AuthorizationCheck{sourceOpen, targetEffect, release}, "native-identity"},
+		{"no release", required[:3], "result-release"},
+		{"duplicate effect", []AuthorizationCheck{sourceOpen, targetEffect, targetEffect, targetProof, release}, "duplicate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkAuthorizationEvidence(required, tc.got)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("coverage error = %v, want %q", err, tc.want)
 			}
 		})
 	}

@@ -25,7 +25,27 @@ const (
 	AuthorizationAllowed AuthorizationBoundary = iota + 1
 	AuthorizationDeniedBeforeDispatch
 	AuthorizationDeniedAfterDispatch
+	AuthorizationDeniedAfterAuthorizedEffect
 )
+
+type AuthorizationCheckKind string
+
+const (
+	AuthorizationAcquisition AuthorizationCheckKind = "native-acquisition"
+	AuthorizationBytes       AuthorizationCheckKind = "native-bytes"
+	AuthorizationEffect      AuthorizationCheckKind = "native-effect"
+	AuthorizationIdentity    AuthorizationCheckKind = "native-identity"
+	AuthorizationPoststate   AuthorizationCheckKind = "native-poststate"
+	AuthorizationRelease     AuthorizationCheckKind = "result-release"
+	AuthorizationAudit       AuthorizationCheckKind = "audit"
+)
+
+// AuthorizationCheck identifies evidence established by an executed assertion.
+// Operand is empty when the assertion covers the entire operation.
+type AuthorizationCheck struct {
+	Kind    AuthorizationCheckKind
+	Operand execution.OperandRole
+}
 
 type AuthorizationObservation struct {
 	Operations       []execution.OperationKey
@@ -33,6 +53,7 @@ type AuthorizationObservation struct {
 	Denial           string
 	Disclosed        bool
 	PoststateChanged bool
+	Checks           []AuthorizationCheck
 }
 
 type AuthorizationCase struct {
@@ -53,6 +74,7 @@ type AuthorizationFixture struct {
 type AuthorizationObligation struct {
 	Name     string
 	Boundary AuthorizationBoundary
+	Checks   []AuthorizationCheck
 }
 
 // RunAuthorizationMatrix requires an executed allow and pre-dispatch denial
@@ -68,6 +90,10 @@ func RunAuthorizationMatrix(t *testing.T, routes []AuthorizationRoute, fixtures 
 		name := fmt.Sprintf("%s/%s/%s/%s/%s/%s/%s", route.Origin, route.Backend, route.Protocol, route.Delivery,
 			route.Tool, route.Operation.Name, route.Operation.Variant)
 		t.Run(name, func(t *testing.T) {
+			required := make(map[string][]AuthorizationCheck, len(fixture.Required))
+			for _, obligation := range fixture.Required {
+				required[obligation.Name] = obligation.Checks
+			}
 			for _, scenario := range fixture.Cases {
 				var started, completed bool
 				passed := t.Run(scenario.Name, func(t *testing.T) {
@@ -75,6 +101,9 @@ func RunAuthorizationMatrix(t *testing.T, routes []AuthorizationRoute, fixtures 
 					observation := scenario.Exercise(t)
 					completed = true
 					if err := checkAuthorizationObservation(route, scenario, observation); err != nil {
+						t.Error(err)
+					}
+					if err := checkAuthorizationEvidence(required[scenario.Name], observation.Checks); err != nil {
 						t.Error(err)
 					}
 				})
@@ -121,7 +150,7 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 				allowed = true
 			case AuthorizationDeniedBeforeDispatch:
 				denied = true
-			case AuthorizationDeniedAfterDispatch:
+			case AuthorizationDeniedAfterDispatch, AuthorizationDeniedAfterAuthorizedEffect:
 			default:
 				return fmt.Errorf("unknown boundary in %q for %+v", scenario.Name, route)
 			}
@@ -136,7 +165,19 @@ func ValidateAuthorizationMatrix(routes []AuthorizationRoute, fixtures []Authori
 			if required[name] || cases[name] == 0 || cases[name] != obligation.Boundary {
 				return fmt.Errorf("missing, duplicate or mismatched required case %q for %+v", name, route)
 			}
+			if err := checkAuthorizationEvidence(obligation.Checks, obligation.Checks); err != nil {
+				return fmt.Errorf("invalid evidence obligation for case %q on %+v: %w", name, route, err)
+			}
+			if obligation.Boundary == AuthorizationDeniedAfterAuthorizedEffect &&
+				!slices.ContainsFunc(obligation.Checks, func(check AuthorizationCheck) bool { return check.Kind == AuthorizationPoststate }) {
+				return fmt.Errorf("partial effect case %q has no poststate obligation for %+v", name, route)
+			}
 			required[name] = true
+		}
+		for _, scenario := range fixture.Cases {
+			if scenario.Boundary == AuthorizationDeniedAfterAuthorizedEffect && !required[scenario.Name] {
+				return fmt.Errorf("partial effect case %q has no obligation for %+v", scenario.Name, route)
+			}
 		}
 	}
 	for _, route := range routes {
@@ -161,9 +202,37 @@ func checkAuthorizationObservation(route AuthorizationRoute, scenario Authorizat
 		}
 		return nil
 	}
-	if got.Denial != scenario.Outcome || len(got.Results) != 0 || got.Disclosed || got.PoststateChanged {
-		return fmt.Errorf("denial %q, results %v, disclosure %t, poststate changed %t; want %q and unchanged poststate",
-			got.Denial, got.Results, got.Disclosed, got.PoststateChanged, scenario.Outcome)
+	wantChange := scenario.Boundary == AuthorizationDeniedAfterAuthorizedEffect
+	if got.Denial != scenario.Outcome || len(got.Results) != 0 || got.Disclosed || got.PoststateChanged != wantChange {
+		return fmt.Errorf("denial %q, results %v, disclosure %t, poststate changed %t; want denial %q, no results or disclosure, poststate changed %t",
+			got.Denial, got.Results, got.Disclosed, got.PoststateChanged, scenario.Outcome, wantChange)
+	}
+	return nil
+}
+
+func checkAuthorizationEvidence(required, observed []AuthorizationCheck) error {
+	seen := make(map[AuthorizationCheck]bool, len(observed))
+	for _, check := range observed {
+		switch check.Kind {
+		case AuthorizationAcquisition, AuthorizationBytes, AuthorizationEffect, AuthorizationIdentity,
+			AuthorizationPoststate, AuthorizationRelease, AuthorizationAudit:
+		default:
+			return fmt.Errorf("unknown authorization check %q", check.Kind)
+		}
+		switch check.Operand {
+		case "", execution.Single, execution.Source, execution.Target:
+		default:
+			return fmt.Errorf("unknown authorization operand %q", check.Operand)
+		}
+		if seen[check] {
+			return fmt.Errorf("duplicate authorization check %+v", check)
+		}
+		seen[check] = true
+	}
+	for _, check := range required {
+		if !seen[check] {
+			return fmt.Errorf("missing executed authorization check %+v", check)
+		}
 	}
 	return nil
 }

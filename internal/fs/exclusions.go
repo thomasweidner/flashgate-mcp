@@ -288,17 +288,31 @@ func (c *exclusionChecks) checkRoutes(roots exclusionRoots, paths []security.Exc
 }
 
 func (f *LocalFileSystem) resolveExisting(path string) (security.SafePath, error) {
+	return f.resolveOperand(path, false)
+}
+
+func (f *LocalFileSystem) resolveOperand(path string, allowMissing bool) (security.SafePath, error) {
 	resolved, err := f.guard.ResolveExisting(path)
-	if len(f.exclusions) == 0 || !errors.Is(err, os.ErrNotExist) {
+	if !errors.Is(err, os.ErrNotExist) {
 		return resolved, err
 	}
-	// Resolve the missing suffix as an operand before returning not found.
-	missing, createErr := f.guard.ResolveForCreate(path)
-	if createErr != nil {
-		return resolved, createErr
+	auditProtected := f.protection.ReservesAuditTree()
+	if !allowMissing && len(f.exclusions) == 0 && !auditProtected {
+		return resolved, err
 	}
-	if _, excluded := f.inspectExclusionLinks(missing.String()); excluded != nil {
-		return resolved, excluded
+	// Apply the same protection to an absent operand before reporting absence.
+	// Stat inspects the returned path itself, including its native protection.
+	missing, resolveErr := f.guard.ResolveForCreate(path)
+	if allowMissing || resolveErr != nil {
+		return missing, resolveErr
+	}
+	if auditProtected {
+		_, resolveErr = f.inspectPath(missing.String())
+	} else {
+		_, resolveErr = f.inspectExclusionLinks(missing.String())
+	}
+	if resolveErr != nil {
+		return resolved, resolveErr
 	}
 	return resolved, err
 }

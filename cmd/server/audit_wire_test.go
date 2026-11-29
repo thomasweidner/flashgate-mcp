@@ -5,12 +5,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
+	"github.com/thomasweidner/flashgate-mcp/internal/capability"
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
@@ -259,8 +262,157 @@ type wireAuditEvent struct {
 	Phase     string          `json:"phase"`
 	Reason    audit.Reason    `json:"reason"`
 	Operation string          `json:"operation"`
+	Variant   string          `json:"variant"`
+	Origin    string          `json:"origin"`
+	Profile   string          `json:"profile"`
+	Policy    string          `json:"policy"`
+	Risk      uint8           `json:"risk"`
 	Operands  []audit.Operand `json:"operands"`
+	Counters  audit.Counters  `json:"counters"`
 	Request   json.RawMessage `json:"correlation"`
+}
+
+func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperationCase, name string, blocked execution.OperandRole) mcptest.AuthorizationCase {
+	boundary, outcome := mcptest.AuthorizationAllowed, wire.variant
+	if blocked != "" {
+		boundary, outcome = mcptest.AuthorizationDeniedAfterDispatch, "access_denied"
+	}
+	return mcptest.AuthorizationCase{
+		Name: name, Boundary: boundary, Outcome: outcome,
+		Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
+			root := t.TempDir()
+			data := filepath.Join(root, "data")
+			if err := os.Mkdir(data, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			const payload = "native-audit-fixture-data"
+			testconfig.Write(t, filepath.Join(data, "seed.txt"), []byte(payload))
+			if wire.setup != nil {
+				if err := wire.setup(data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store := filepath.Join(root, "protected-audit")
+			configPath := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+
+				profileSettings(false)+"[audit]\nstore_path="+quotedConfigPath(t, store)+"\n"))
+			deps := defaultBootstrapDependencies(configPath)
+			cfg, err := deps.loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			roots, err := deps.newRoots(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, lifecycle, err := createRuntimeToolRegistry(roots, cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lifecycle.stop()
+			if err := admitProfile(registry); err != nil {
+				t.Fatal(err)
+			}
+			lifecycle.start()
+
+			source, target := "data/seed.txt", "data/copied.txt"
+			const reserved = "protected-audit/fixture.txt"
+			switch blocked {
+			case execution.Source:
+				source = reserved
+			case execution.Target:
+				target = reserved
+			}
+			arguments := map[string]any{
+				"source_root_id": "work", "target_root_id": "work", "source": source, "target": target,
+				"overwrite": route.Operation.Variant == "overwrite",
+			}
+			params := canonicalMCP(t, map[string]any{"name": route.Tool, "arguments": arguments})
+			before := authorizationDiskState(t, data)
+			var observed mcpObservedExecution
+			raw := mcpResultContext(t, observed.context(t.Context()), mcpRouter(registry, false),
+				"tools/call", string(params), string(route.Protocol))
+			result, err := mcptest.DecodeCallToolResult(canonicalMCP(t, raw))
+			if err != nil || result.IsError != (blocked != "") {
+				t.Fatalf("unexpected audited copy result: %v", err)
+			}
+			observation := mcptest.AuthorizationObservation{Operations: observed.operations, Results: observed.results}
+			if blocked == "" {
+				if result.StructuredContent.(map[string]any)["copied"] != true {
+					t.Fatal("allowed audited copy did not release the expected receipt")
+				}
+				before["copied.txt"] = before["seed.txt"]
+				observation.PoststateChanged = true
+			} else {
+				body := result.TextContent.(map[string]any)
+				observation.Denial, _ = body["category"].(string)
+				observation.Disclosed = len(body) != 2 || body["message"] != "filesystem error: access denied"
+				if observation.Denial != outcome || observation.Disclosed {
+					t.Errorf("protected audit operand returned category %q, want %q and the standard error text", observation.Denial, outcome)
+				}
+			}
+			if !maps.Equal(before, authorizationDiskState(t, data)) {
+				t.Fatal("audited copy affected unexpected fixture objects")
+			}
+			lifecycle.stop()
+			events := readWireAudit(t, store, payload, reserved, filepath.ToSlash(root))
+			assertRootPolicyCopyAudit(t, route, events, source, target, uint64(len(payload)), blocked != "")
+			observation.Checks = []mcptest.AuthorizationCheck{
+				{Kind: mcptest.AuthorizationAudit},
+				{Kind: mcptest.AuthorizationBytes, Operand: execution.Source},
+				{Kind: mcptest.AuthorizationBytes, Operand: execution.Target},
+				{Kind: mcptest.AuthorizationPoststate},
+				{Kind: mcptest.AuthorizationRelease},
+			}
+			return observation
+		},
+	}
+}
+
+func assertRootPolicyCopyAudit(t *testing.T, route mcptest.AuthorizationRoute, events []wireAuditEvent,
+	source, target string, size uint64, denied bool,
+) {
+	t.Helper()
+	phases := []string{"segment", "decision", "intent", "outcome"}
+	if denied {
+		phases = []string{"segment", "decision", "outcome"}
+	}
+	actual := make([]string, 0, len(events))
+	for _, event := range events {
+		actual = append(actual, event.Phase)
+	}
+	if !slices.Equal(actual, phases) {
+		t.Fatalf("audit phases %v, want %v", actual, phases)
+	}
+	decision, outcome := events[1], events[len(events)-1]
+	operands := []audit.Operand{
+		{Kind: "filesystem", Role: "source", ID: "work"},
+		{Kind: "filesystem", Role: "target", ID: "work"},
+	}
+	var request audit.Reference
+	if err := json.Unmarshal(decision.Request, &request); err != nil || request.Runtime == "" || request.Request == 0 ||
+		decision.Operation != string(route.Operation.Name) || decision.Variant != string(route.Operation.Variant) ||
+		decision.Origin != string(route.Origin) || decision.Profile != "write" || decision.Policy == "" ||
+		decision.Risk != uint8(capability.RiskMutation) || decision.Reason != audit.Allowed ||
+		decision.Caller == "" || decision.Effective != "" || decision.Backend != "" || !slices.Equal(decision.Operands, operands) ||
+		!bytes.Equal(decision.Request, outcome.Request) {
+		t.Fatal("audit decision is not bound to the admitted operation and operands")
+	}
+	if denied {
+		if outcome.Reason != audit.NativeDenied || outcome.Parent != decision.ID || outcome.Backend != "" ||
+			outcome.Counters.ReadBytes != nil || outcome.Counters.WrittenBytes != nil {
+			t.Fatalf("protected audit outcome reason %q, decision parent %t, backend set %t, read/write counters set %t/%t",
+				outcome.Reason, outcome.Parent == decision.ID, outcome.Backend != "", outcome.Counters.ReadBytes != nil, outcome.Counters.WrittenBytes != nil)
+		}
+		return
+	}
+	intent := events[2]
+	operands[0].Relative, operands[1].Relative = source, target
+	if intent.Parent != decision.ID || outcome.Parent != intent.ID || intent.Backend != string(route.Backend) ||
+		intent.Effective == "" || !bytes.Equal(decision.Request, intent.Request) || !slices.Equal(intent.Operands, operands) ||
+		outcome.Reason != audit.Completed || outcome.Counters.ReadBytes == nil || *outcome.Counters.ReadBytes != size ||
+		outcome.Counters.WrittenBytes == nil || *outcome.Counters.WrittenBytes != size {
+		t.Fatal("copy audit did not bind the executed operands, backend and measured bytes")
+	}
 }
 
 func readWireAudit(t *testing.T, store string, protected ...string) []wireAuditEvent {
