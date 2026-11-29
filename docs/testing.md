@@ -213,6 +213,11 @@ The manifest uses `ContractVersion: "1.0.0"`, the same `TaskId`, `Entries` and
 `DependencyBindings` and `PayloadBindings`. Entries plus dependencies must cover
 the entire current checkout with matching bytes and applicable types/modes.
 The reviewed payload must contain the exact successful validation summary.
+An optional `RepositoryTree` binds the full Git path and mode inventory and
+its tree ID to the projected Git blobs. The checkout bindings use the exact
+native bytes, including CRLF where present, alongside the Git blob payload.
+The portable validator checks this manifest independently of the reviewer
+decision. This preflight grants no publication or integration authority.
 For the content identity, replace optional entry `Path` with `TargetPath`, sort
 entries and payload bindings by `Path`, serialize with sorted JSON keys, compact
 separators and unescaped Unicode, then SHA-256 the UTF-8 bytes.
@@ -1060,6 +1065,51 @@ prove that authorized, reliably established absence can satisfy that expectation
 An authorized empty object and an authorized nonempty object each refute an
 absence expectation. Empty, nonempty and missing denied objects return the
 same denied result and leave no operand acquisition.
+
+### BL-161 native per-root policy matrix
+
+Use the BL-160 route and fixture contract for the current named-root operations.
+Bind required cases to the exact operation, variant, ingress, backend, protocol
+and delivery. Define the root, profile, risk, operand and path expectations
+independently of the production authorization decision. Existing and missing
+metadata results exercise separate outcomes of the same operation variant.
+
+Use allowed controls and single-factor denials to exercise exact root IDs,
+profile and risk intersection, named-policy inheritance and overrides, file
+types, resource limits, exclusions, protections and native identity. Pair routes
+must exercise both operand roles and distinct configured IDs, including aliases.
+Assert the applicable native acquisitions, bytes or effects, visible poststate,
+and safe result and audit projections. If a late denial follows an authorized
+effect, verify the permitted partial state and absence of dependent effects.
+
+For audit-store protection, require the same public denial for present and
+absent protected operands. Exercise separate source and target cases for pair
+operations, including existing overwrite destinations and absent ancestors.
+Check the allowed sibling and ordinary absence results. Use native boundary
+observations and measured byte counts to distinguish content acquisition from
+metadata checks. Audit-enabled fixtures verify the correlated, redacted
+decision and outcome and the absence of a protected effect intent.
+The production authorization matrix requires the exact passing Go subtest
+events for its native acquisition, effect and identity obligations. A generic
+wire response or poststate cannot satisfy those obligations. Listing cases
+require the same sibling result for protected aliases in both presence states
+and verify that the ordinary directory is the only native acquisition.
+Verify the selected native link entry and the effective file with distinct
+identities. Exercise ordinary and hardlinked targets with a present store,
+an ordinary link with an absent store, and protected entries and target
+aliases. Reuse the native drift, unsupported reparse and confinement
+fixtures at their actual effect boundaries.
+
+Run the native gates on Windows and Linux. Exercise CWD selection and retained
+actions through their existing contracts. Use the existing TEMP reservation
+boundary. Record cases requiring unavailable platform capabilities as
+unexecuted under the applicable conditional-case rules.
+
+An owner that changes or activates a root-relevant operation, effect or delivery
+route adds its concrete obligations to its backlog row and executable coverage
+to the shared gate. Run targeted omission and substitution checks for those
+obligations. An applicable case requires execution and evidence of the intended
+boundary, even when the fixture already contains general allow and deny cases.
 
 ### Operations and multi-principal tests
 

@@ -11,6 +11,30 @@ const AuditTreeMaxEntries = 4096
 
 var ErrAuditPath = fmt.Errorf("protected audit access denied: %w", os.ErrPermission)
 
+// ReservesAuditTree reports whether the root has an audit protection binding.
+func (r *RootProtection) ReservesAuditTree() bool {
+	return r != nil && r.config.audit != ""
+}
+
+// CheckMissingAuditLink checks the native spellings of a missing link target.
+// EffectivePath can return the link's own name when its target is absent.
+// The caller has already admitted the path and captured its link identities.
+func (r *RootProtection) CheckMissingAuditLink(path string, expected []LinkIdentity) error {
+	if !r.ReservesAuditTree() || len(expected) == 0 {
+		return nil
+	}
+	links, routes, err := r.guard.ExclusionTraversal(path)
+	if err != nil || !SameLinks(expected, links) {
+		return ErrAuditPath
+	}
+	for _, route := range routes {
+		if isInsideRoot(r.config.audit, route.Path) {
+			return ErrAuditPath
+		}
+	}
+	return nil
+}
+
 // CheckAudit excludes data and metadata from ordinary tools, including
 // aliases of the reserved store or a hard-linked store object.
 func (r *RootProtection) CheckAudit(path string, info, parent os.FileInfo) error {

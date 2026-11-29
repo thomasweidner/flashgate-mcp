@@ -84,7 +84,16 @@ func (f *LocalFileSystem) checkAudit(operand effectPath) error {
 		return err
 	}
 	if !pathsEquivalent(operand.effective, operand.path) {
-		return f.protection.CheckAudit(operand.path, operand.info, operand.entryParent)
+		entryInfo := operand.info
+		if operand.leafLink {
+			entryInfo = security.LeafLinkEntryInfo(operand.path, operand.links)
+		}
+		if err := f.protection.CheckAudit(operand.path, entryInfo, operand.entryParent); err != nil {
+			return err
+		}
+	}
+	if operand.info == nil {
+		return f.protection.CheckMissingAuditLink(operand.path, operand.links)
 	}
 	return nil
 }

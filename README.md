@@ -505,6 +505,10 @@ Windows/Linux smoke, race, coverage, shell, and CI gates. Shell changes require
 the documented deterministic shell-validation pair. Test scratch requires a
 caller-bound `FLASHGATE_WORK_ROOT` outside the source tree.
 
+The [native per-root regression matrix](docs/testing.md#bl-161-native-per-root-policy-matrix)
+covers the shipped filesystem routes, including independent source and target
+policy, native identity, resource bounds, and safe audit and result disclosure.
+
 Further contributor references:
 
 - [Coding style](docs/coding-style.md) and [tool conventions](docs/tool-conventions.md).

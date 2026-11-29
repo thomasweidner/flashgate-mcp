@@ -23,6 +23,9 @@ import (
 )
 
 func TestProductionAuthorizationMatrix(t *testing.T) {
+	native := runRootPolicyNativeProofs(t)
+	t.Run("required-native-evidence", func(t *testing.T) { checkRootPolicyNativeProofOmissions(t, native) })
+	t.Run("retained-native-evidence", func(t *testing.T) { checkRetainedNativeRootEvidence(t, native) })
 	registry, _ := authorizationWireRegistry(t, nil, "work")
 	var routes []mcptest.AuthorizationRoute
 	var fixtures []mcptest.AuthorizationFixture
@@ -72,10 +75,11 @@ func TestProductionAuthorizationMatrix(t *testing.T) {
 				if index, bound := byKey[wire.key]; bound {
 					fixtures[index].Cases = append(fixtures[index].Cases,
 						authorizationWireCase(route, wire, "allow-"+wire.variant, "work", mcptest.AuthorizationAllowed))
+					fixtures[index].Cases = append(fixtures[index].Cases, rootPolicyResultBudgetCases(route, wire)...)
 					continue
 				}
 				byKey[wire.key] = len(fixtures)
-				fixtures = append(fixtures, authorizationWireCases(t, route, wire))
+				fixtures = append(fixtures, authorizationWireCases(t, route, wire, native))
 			}
 		}
 	}
@@ -125,15 +129,31 @@ func TestProductionAuthorizationAfterStaleDiscovery(t *testing.T) {
 	}
 }
 
-func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire mcpOperationCase) mcptest.AuthorizationFixture {
+func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire mcpOperationCase, native map[string]bool) mcptest.AuthorizationFixture {
 	t.Helper()
 	fixture := mcptest.AuthorizationFixture{
-		Route: route, Required: authorizationWireObligations(route.Operation.Name),
+		Route: route, Required: authorizationWireObligations(route.Operation),
 	}
 	add := func(name, root string, boundary mcptest.AuthorizationBoundary) {
 		fixture.Cases = append(fixture.Cases, authorizationWireCase(route, wire, name, root, boundary))
 	}
 	add("allow-"+wire.variant, "work", mcptest.AuthorizationAllowed)
+	fixture.Cases = append(fixture.Cases, rootPolicyWireCases(route, wire)...)
+	for i, scenario := range fixture.Cases {
+		proofs := rootPolicyNativeEvidence(route.Operation, scenario.Name)
+		if len(proofs) == 0 {
+			continue
+		}
+		fixture.Cases[i].Exercise = func(t *testing.T) mcptest.AuthorizationObservation {
+			observed := scenario.Exercise(t)
+			checks, err := rootPolicyObservedNativeChecks(proofs, native)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed.Checks = append(observed.Checks, checks...)
+			return observed
+		}
+	}
 	// The security oracle is independent of the production declarations and
 	// catalog. The fixture arguments and result assertions reuse conformance.
 	switch route.Operation.Name {
@@ -176,10 +196,10 @@ func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire
 
 // The domain contract defines roles and denial boundaries independently of
 // the runnable wire cases. Omitting a case must leave its obligation intact.
-func authorizationWireObligations(operation execution.OperationID) []mcptest.AuthorizationObligation {
+func authorizationWireObligations(key execution.OperationKey) []mcptest.AuthorizationObligation {
 	pre := mcptest.AuthorizationDeniedBeforeDispatch
 	late := mcptest.AuthorizationDeniedAfterDispatch
-	return map[execution.OperationID][]mcptest.AuthorizationObligation{
+	obligations := map[execution.OperationID][]mcptest.AuthorizationObligation{
 		fsapp.ListOperation:   {{Name: "no-read", Boundary: pre}},
 		fsapp.ReadOperation:   {{Name: "no-read", Boundary: pre}, {Name: "excluded-source", Boundary: late}},
 		fsapp.StatOperation:   {{Name: "no-read", Boundary: pre}, {Name: "no-read-absent", Boundary: pre}, {Name: "excluded-source", Boundary: late}},
@@ -188,7 +208,8 @@ func authorizationWireObligations(operation execution.OperationID) []mcptest.Aut
 		fsapp.DeleteOperation: {{Name: "no-write", Boundary: pre}, {Name: "excluded-source", Boundary: late}},
 		fsapp.CopyOperation:   {{Name: "no-source-read", Boundary: pre}, {Name: "no-target-write", Boundary: pre}, {Name: "excluded-source", Boundary: late}, {Name: "excluded-target", Boundary: late}},
 		fsapp.MoveOperation:   {{Name: "no-write", Boundary: pre}, {Name: "excluded-source", Boundary: late}, {Name: "excluded-target", Boundary: late}},
-	}[operation]
+	}[key.Name]
+	return append(obligations, rootPolicyWireObligations(key)...)
 }
 
 func TestProductionAuthorizationRequiresCopyTargetDenial(t *testing.T) {
@@ -202,7 +223,7 @@ func TestProductionAuthorizationRequiresCopyTargetDenial(t *testing.T) {
 	if index < 0 {
 		t.Fatal("copy overwrite fixture is missing")
 	}
-	fixture := authorizationWireCases(t, route, wire[index])
+	fixture := authorizationWireCases(t, route, wire[index], nil)
 	routes := []mcptest.AuthorizationRoute{route}
 	if err := mcptest.ValidateAuthorizationMatrix(routes, []mcptest.AuthorizationFixture{fixture}); err != nil {
 		t.Fatal(err)
@@ -216,24 +237,92 @@ func TestProductionAuthorizationRequiresCopyTargetDenial(t *testing.T) {
 	}
 }
 
+func TestRootPolicyMatrixRequiresConcreteCases(t *testing.T) {
+	key := execution.OperationKey{Name: fsapp.CopyOperation, Variant: "overwrite"}
+	route := mcptest.AuthorizationRoute{
+		Tool: "copy_path", Operation: key, Origin: execution.InheritedSTDIO,
+		Backend: execution.CurrentProcess, Protocol: execution.MCP20251125, Delivery: "stdio",
+	}
+	cases := mcpToolCases()[route.Tool].operations
+	index := slices.IndexFunc(cases, func(test mcpOperationCase) bool { return test.key == key })
+	if index < 0 {
+		t.Fatal("copy overwrite fixture is missing")
+	}
+	fixture := authorizationWireCases(t, route, cases[index], nil)
+	routes := []mcptest.AuthorizationRoute{route}
+	if err := mcptest.ValidateAuthorizationMatrix(routes, []mcptest.AuthorizationFixture{fixture}); err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{
+		"named-policy-inheritance", "deny-all-exact-id", "unknown-source-root", "unknown-target-root",
+		"denied-by-type", "write-limit-exceeded", "physical-alias-as-target", "audit-source-missing",
+		"audit-target-present", "result-limit-exceeded-complete",
+	} {
+		t.Run(required, func(t *testing.T) {
+			missing := fixture
+			missing.Cases = slices.DeleteFunc(slices.Clone(fixture.Cases), func(scenario mcptest.AuthorizationCase) bool {
+				return scenario.Name == required
+			})
+			if err := mcptest.ValidateAuthorizationMatrix(routes, []mcptest.AuthorizationFixture{missing}); err == nil ||
+				!strings.Contains(err.Error(), required) {
+				t.Fatalf("coverage gate accepted a missing %q obligation: %v", required, err)
+			}
+		})
+	}
+}
+
 func authorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperationCase, name, rootID string, boundary mcptest.AuthorizationBoundary) mcptest.AuthorizationCase {
 	outcome := "access_denied"
 	if boundary == mcptest.AuthorizationAllowed {
 		outcome = wire.variant
 	}
+	return runAuthorizationWireCase(route, wire, name, rootID, boundary, outcome, "", nil)
+}
+
+func runAuthorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperationCase, name, rootPolicy string,
+	boundary mcptest.AuthorizationBoundary, outcome, fieldOverrides string, changeArgs func(map[string]json.RawMessage),
+) mcptest.AuthorizationCase {
 	return mcptest.AuthorizationCase{
 		Name: name, Boundary: boundary, Outcome: outcome,
 		Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
-			registry, root := authorizationWireRegistry(t, wire.setup, rootID)
+			registry, root := authorizationWireRegistryWithOverrides(t, wire.setup, rootPolicy, fieldOverrides)
 			args := json.RawMessage(wire.success.arguments)
+			if changeArgs != nil {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(args, &fields); err != nil {
+					t.Fatal(err)
+				}
+				changeArgs(fields)
+				args = canonicalMCP(t, fields)
+			}
 			params := canonicalMCP(t, map[string]any{"name": route.Tool, "arguments": args})
 			before := authorizationDiskState(t, root)
 			var observed mcpObservedExecution
-			result := mcpResultContext(t, observed.context(t.Context()), mcpRouter(registry, false),
-				"tools/call", string(params), string(route.Protocol))
+			response := mcpWireContext(t, observed.context(t.Context()), mcpRouter(registry, false),
+				mcpRequest("tools/call", string(params), string(route.Protocol)), 1)[0]
 			after := authorizationDiskState(t, root)
 			observation := mcptest.AuthorizationObservation{
 				Operations: observed.operations, Results: observed.results, PoststateChanged: !maps.Equal(before, after),
+			}
+			if boundary != mcptest.AuthorizationAllowed {
+				if !maps.Equal(before, after) {
+					t.Fatalf("denied request changed fixture objects: before %v, after %v", before, after)
+				}
+				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate})
+			}
+			if raw, ok := response["error"]; ok {
+				var denial protocol.Error
+				if err := json.Unmarshal(raw, &denial); err != nil || denial.Code != protocol.ErrInvalidParams ||
+					denial.Message != "invalid params" || len(denial.Data) != 0 || response["result"] != nil {
+					t.Fatalf("unsafe ingress rejection: %s (%v)", raw, err)
+				}
+				observation.Denial = "invalid_params"
+				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
+				return observation
+			}
+			var result map[string]json.RawMessage
+			if err := json.Unmarshal(response["result"], &result); err != nil {
+				t.Fatalf("invalid tool result: %v", err)
 			}
 			if boundary == mcptest.AuthorizationAllowed {
 				decoded, err := mcpDecodeSuccess(t, mcpResultEnvelope(t, result), wire.success)
@@ -248,6 +337,8 @@ func authorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperationCa
 				if !maps.Equal(after, want) {
 					t.Fatalf("unexpected targets or effects: got %v, want %v", after, want)
 				}
+				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate},
+					mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
 				return observation
 			}
 			decoded, err := mcptest.DecodeCallToolResult(canonicalMCP(t, result))
@@ -256,7 +347,14 @@ func authorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperationCa
 			}
 			body := decoded.TextContent.(map[string]any)
 			observation.Denial, _ = body["category"].(string)
-			observation.Disclosed = body["message"] != "filesystem error: access denied"
+			wantMessage := "filesystem error: " + strings.ReplaceAll(outcome, "_", " ")
+			if outcome == "invalid_arguments" {
+				wantMessage = "invalid arguments"
+			}
+			observation.Disclosed = body["message"] != wantMessage || len(body) != 2 || result["structuredContent"] != nil
+			if !observation.Disclosed {
+				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
+			}
 			return observation
 		},
 	}
@@ -299,6 +397,11 @@ func authorizationAllowedPoststate(t *testing.T, operation execution.OperationID
 
 func authorizationWireRegistry(t *testing.T, setup func(string) error, rootPolicy string) (*tools.Registry, string) {
 	t.Helper()
+	return authorizationWireRegistryWithOverrides(t, setup, rootPolicy, "")
+}
+
+func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string) (*tools.Registry, string) {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "seed.txt"), []byte("seed"), 0o600); err != nil {
 		t.Fatal(err)
@@ -312,6 +415,8 @@ func authorizationWireRegistry(t *testing.T, setup func(string) error, rootPolic
 	// single policy per isolated fixture so a guarded root cannot affect its
 	// allowed control through a second name.
 	settings := "work.access = ['files.read', 'files.write']\n"
+	profile := profileSettings(false)
+	var policy string
 	switch rootPolicy {
 	case "work":
 	case "reader":
@@ -322,10 +427,42 @@ func authorizationWireRegistry(t *testing.T, setup func(string) error, rootPolic
 		settings += "work.excluded = ['seed.txt', 'directory']\n"
 	case "guarded-target":
 		settings += "work.excluded = ['written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
+	case "inherited":
+		settings = "work.policy = 'matrix'\n"
+		policy = "[policy.matrix]\naccess = ['files.read', 'files.write']\nallowed_extensions = ['.txt']\n"
+	case "overridden":
+		settings += "work.policy = 'matrix'\nwork.excluded = []\n"
+		policy = "[policy.matrix]\naccess = []\nexcluded = ['seed.txt', 'directory', 'written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
+	case "deny-all-alias":
+		settings = "work.policy = 'matrix'\nwork.access = []\npeer.path = " + quotedConfigPath(t, root) + "\npeer.policy = 'matrix'\n"
+		policy = "[policy.matrix]\naccess = ['files.read', 'files.write']\n"
+	case "profile-denied":
+		profile = profileSettings(true)
+	case "risk-denied":
+		profile += "max_risk = 'read'\n"
+	case "same-path-alias":
+		settings += "peer.path = " + quotedConfigPath(t, root) + "\npeer.access = ['files.read', 'files.write']\n"
+	case "separate-root":
+		peer := filepath.Join(root, "peer")
+		if err := os.Mkdir(peer, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		settings += "peer.path = " + quotedConfigPath(t, peer) + "\npeer.access = ['files.read', 'files.write']\n"
+	case "audit-protection", "audit-protection-missing":
+		store := filepath.Join(root, "reserved-audit")
+		if err := os.MkdirAll(filepath.Join(store, "present"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if rootPolicy == "audit-protection" {
+			if err := os.WriteFile(filepath.Join(store, "present", "bound.txt"), []byte("protected-audit-fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		policy = "[audit]\nenabled = false\nstore_path = " + quotedConfigPath(t, store) + "\n"
 	default:
 		t.Fatalf("unknown fixture policy %q", rootPolicy)
 	}
-	document := configDocument(t, root, settings+profileSettings(false))
+	document := configDocument(t, root, settings+fieldOverrides+profile+policy)
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: writeConfig(t, document)})
 	if err != nil {
 		t.Fatal(err)

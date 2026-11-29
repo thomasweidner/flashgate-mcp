@@ -1,10 +1,5 @@
 package fs
 
-import (
-	"errors"
-	"os"
-)
-
 // Stat returns filesystem metadata.
 func (f *LocalFileSystem) Stat(path string, admission ...func() error) (Metadata, error) {
 	f.effects.Lock()
@@ -13,10 +8,7 @@ func (f *LocalFileSystem) Stat(path string, admission ...func() error) (Metadata
 		return Metadata{}, err
 	}
 
-	safePath, err := f.resolveExisting(path)
-	if errors.Is(err, os.ErrNotExist) {
-		safePath, err = f.guard.ResolveForCreate(path)
-	}
+	safePath, err := f.resolveOperand(path, true)
 	if err != nil {
 		return Metadata{}, err
 	}

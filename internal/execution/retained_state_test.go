@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"slices"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/security"
 )
 
 type stateCommand struct {
@@ -784,6 +787,125 @@ func TestRetainedContractRejectsInvalidDeclarations(t *testing.T) {
 type fixtureNativeProof func() error
 
 func (p fixtureNativeProof) Revalidate() error { return p() }
+
+func TestRetainedNativeRootReplacement(t *testing.T) {
+	f := newStateFixture(t, "result", PrincipalOwned, 0, 1)
+	profile := f.profile(t, "reader", capability.RiskMutation, capability.FilesRead, capability.FilesWrite)
+	var effects atomic.Int64
+	d, session := f.compose(t, stateSession(t, f.runtime, "alice"), profile, simulatedStateIdentity, CurrentProcess, nil, &effects)
+	base := t.TempDir()
+	operands := stateOperands(t, f.catalog)
+	paths := make([]string, len(operands))
+	proofs := make([]Proof, len(operands))
+	for index := range operands {
+		operand := &operands[index]
+		root := filepath.Join(base, operand.ID)
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		expected, err := security.PathIdentity(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proofs[index] = fixtureNativeProof(func() error {
+			current, err := security.PathIdentity(root)
+			if err != nil || !os.SameFile(expected, current) {
+				return ErrMismatch
+			}
+			return nil
+		})
+		paths[index] = filepath.Join(root, operand.Relative)
+		operand.Proof = proofs[index]
+		*operand, err = BindRetainedResource(*operand, "trusted-"+operand.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const payload = "fixture"
+	if err := os.WriteFile(paths[0], []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := createState(t, d, session, operands)
+	ref := f.contract.NewReference()
+	object := &stateObject{state: state, active: true, subject: "fixture-subject", native: "object-start"}
+	command := stateCommand{key: stateKey("read"), resources: operands, run: func(context.Context) error {
+		value, err := os.ReadFile(paths[0])
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(paths[1], value, 0o600)
+	}}
+	lookup := func(ctx context.Context, ref string) (StateLease[stateCommand], bool) {
+		lease, found := object.lookup(ref, command)(ctx, ref)
+		if found {
+			check := lease.Validate
+			lease.Validate = func(ctx context.Context, scope StateScope) error {
+				if err := check(ctx, scope); err != nil {
+					return err
+				}
+				for _, proof := range proofs {
+					if err := proof.Revalidate(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+		}
+		return lease, found
+	}
+	apply := func(release func(string) error) error {
+		return d.DispatchRetained(t.Context(), stateRequest(t, d, session, command.key), command, ref, lookup, release)
+	}
+	checkAllowed := func(t *testing.T) {
+		t.Helper()
+		var released bool
+		if err := apply(func(result string) error {
+			released = result == "protected fixture result"
+			return nil
+		}); err != nil || !released {
+			t.Fatalf("valid retained native scope was denied: %v", err)
+		}
+		if value, err := os.ReadFile(paths[1]); err != nil || string(value) != payload {
+			t.Fatalf("valid retained scope reached the wrong file: %v", err)
+		}
+	}
+	t.Run("admitted-roots", checkAllowed)
+	for index, path := range paths {
+		operand := operands[index]
+		t.Run(string(operand.Role)+"-root-replaced", func(t *testing.T) {
+			root := filepath.Dir(path)
+			if filepath.Base(root) != operand.ID {
+				t.Fatal("physical replacement must retain the logical operand ID")
+			}
+			held := root + "-held"
+			if err := os.Rename(root, held); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Remove(root); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(held, root); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if err := operand.Proof.Revalidate(); err != ErrMismatch {
+				t.Fatalf("replacement kept the original native identity proof: %v", err)
+			}
+			before := effects.Load()
+			if err := apply(rejectRelease(t)); err != ErrStateNotFound || effects.Load() != before {
+				t.Fatalf("retained action used a replaced physical root: %v", err)
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("retained denial changed the replacement root: %v", err)
+			}
+		})
+	}
+	t.Run("restored-roots", checkAllowed)
+}
 
 func TestRetainedNativeProofAndSubstitutionBoundaries(t *testing.T) {
 	f := newStateFixture(t, "result", PrincipalOwned, 0)

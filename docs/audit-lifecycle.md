@@ -119,6 +119,16 @@ server user and allow no group or other access. On Windows each new store
 node receives the runtime account as its explicit owner and a protected
 private ACL. The runtime verifies existing nodes before use. Ordinary FlashGate
 tools cannot read, list, copy, write, move or delete the reserved audit tree.
+For protected operands, the public denial is independent of whether the
+selected object exists. Existing path and link safeguards still govern native
+resolution. An authorized missing operand outside the protected scope uses
+the operation's ordinary missing-object result.
+Listing an admitted directory omits aliases to protected targets in either
+presence state and preserves the ordinary entries in the result.
+For a permitted relative symlink, the store guard checks the selected entry
+and its parent separately from the resolved target and its parent. The native
+hardlink check applies to the bound regular target, including an audit object
+addressed by a hardlink outside the store.
 Local actors with effective OS
 access to the server account or privileged filesystem administration remain
 within the OS trust boundary. Audit and technical diagnostics have separate

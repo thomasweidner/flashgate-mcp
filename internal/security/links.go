@@ -61,12 +61,18 @@ type LinkIdentity struct {
 // HasLeafLink identifies the input entry in an already captured link snapshot.
 // It grants no access and does not classify or follow an uncaptured object.
 func HasLeafLink(path string, links []LinkIdentity) bool {
+	return LeafLinkEntryInfo(path, links) != nil
+}
+
+// LeafLinkEntryInfo returns the captured identity of the selected link entry.
+// Its metadata describes the entry itself, separate from the resolved target.
+func LeafLinkEntryInfo(path string, links []LinkIdentity) os.FileInfo {
 	for _, link := range links {
 		if configPathEqual(path, link.selectedPath) {
-			return true
+			return link.info
 		}
 	}
-	return false
+	return nil
 }
 
 // LinkIdentities records every followed link, including chained targets.
