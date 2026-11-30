@@ -355,6 +355,9 @@ Security tests currently cover:
 - generic protocol error messages
 - JSON-RPC message and tool argument limits
 - filesystem read/write/list/copy/delete limits
+- [negative effective catalog coverage](testing.md#bl-111-negative-effective-catalog-matrix)
+  for denied visibility and direct invocation under current grants, risk,
+  backend support and exact root rights
 - response-size safety net
 - strict `CallToolResult` envelopes, bounded metadata parity, single transmission,
   and no host-path additions

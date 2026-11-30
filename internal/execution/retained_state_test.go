@@ -188,6 +188,12 @@ func stateSession(t testing.TB, runtime *Runtime, id PrincipalID, groups ...Grou
 
 func stateRequest(t testing.TB, d *Dispatcher[stateCommand, string], s Session, key OperationKey) Request {
 	t.Helper()
+	request, _ := stateRequestView(t, d, s, key)
+	return request
+}
+
+func stateRequestView(t testing.TB, d *Dispatcher[stateCommand, string], s Session, key OperationKey) (Request, CatalogContext) {
+	t.Helper()
 	request, err := s.Request(MCP20251125, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -199,13 +205,13 @@ func stateRequest(t testing.TB, d *Dispatcher[stateCommand, string], s Session, 
 	// Unnamed routes still use the same centralized declaration and support
 	// gate. For eligible tool routes, exercise the real catalog invocation.
 	if !view.Eligible(key) {
-		return request
+		return request, view
 	}
 	invocation, err := view.BindInvocation("", []OperationKey{key})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return invocation.Request()
+	return invocation.Request(), view
 }
 
 func createState(t testing.TB, d *Dispatcher[stateCommand, string], s Session, operands []Resource) (*RetainedState, Request) {
@@ -381,6 +387,10 @@ func testRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T, previousDisc
 	f := newStateFixture(t, "result", PrincipalOwned, 0, 1)
 	origin := f.profile(t, "original", capability.RiskHigh, capability.FilesRead, capability.FilesWrite)
 	d, assigned := f.compose(t, stateSession(t, f.runtime, "alice", "unused", "first"), origin, simulatedStateIdentity, ServiceAccount, nil, nil)
+	_, previous := stateRequestView(t, d, assigned, stateKey("read"))
+	if !previous.Eligible(stateKey("read")) {
+		t.Fatal("initial catalog cannot admit the retained read")
+	}
 	operands := stateOperands(t, f.catalog)
 	state, _ := createState(t, d, assigned, operands)
 	reference := f.contract.NewReference()
@@ -421,7 +431,11 @@ func testRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T, previousDisc
 			}
 			lookups := object.lookups.Load()
 			released := false
-			err = d.DispatchRetained(ctx, stateRequest(t, d, s, command.key), command, reference, object.lookup(reference, command), func(value string) error {
+			request, view := stateRequestView(t, d, s, command.key)
+			if view.Eligible(command.key) != (tc.want == nil) {
+				t.Fatalf("current catalog has wrong eligibility for %s", tc.action)
+			}
+			err = d.DispatchRetained(ctx, request, command, reference, object.lookup(reference, command), func(value string) error {
 				if value != "protected fixture result" {
 					t.Fatalf("retained action released unexpected data: %q", value)
 				}
@@ -433,6 +447,9 @@ func testRetainedCurrentAuthorizationAndOpaqueFailure(t *testing.T, previousDisc
 			}
 			if tc.want != nil && object.lookups.Load() != lookups {
 				t.Fatal("denied action performed protected lookup")
+			}
+			if !previous.Eligible(stateKey("read")) {
+				t.Fatal("a later policy mutated the previously observed catalog")
 			}
 		})
 	}

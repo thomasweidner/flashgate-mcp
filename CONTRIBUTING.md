@@ -68,6 +68,12 @@ Run the [native runtime source gate](docs/testing.md#native-runtime-source-gate)
 and add tests for the actual backend, authorization and unsupported paths
 before activation.
 
+For applicable catalog, dispatch and retained-action changes, bind the
+owning backlog entry to concrete negative visibility, invocation, policy,
+support or isolation cases and extend the
+[BL-111 test gate](docs/testing.md#bl-111-negative-effective-catalog-matrix)
+before activating the affected path.
+
 ## Efficiency requirements
 
 New or changed tools must document and test:

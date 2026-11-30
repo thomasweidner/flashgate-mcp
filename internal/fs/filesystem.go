@@ -148,7 +148,16 @@ type LocalFileSystem struct {
 	effects    *sync.Mutex
 	// Tests in this package inject deterministic namespace drift at the native
 	// boundary. Production constructors leave this unset; it grants no rights.
-	beforeNative func(string)
+	beforeNative   func(string)
+	acquiredNative func(string)
+}
+
+// WithNativeAcquisitionObserver returns a backend with the same root policy and
+// effect lock. The observer sees native root handles acquired for an operand.
+func (f *LocalFileSystem) WithNativeAcquisitionObserver(observe func(relative string)) *LocalFileSystem {
+	observed := *f
+	observed.acquiredNative = observe
+	return &observed
 }
 
 // NewLocalFileSystem creates a new local filesystem.

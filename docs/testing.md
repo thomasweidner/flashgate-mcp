@@ -979,6 +979,41 @@ principal using an already measured composition. Isolated
 injected errors and wire mutations cannot count as executed operations.
 Native adapter support requires its own evidence.
 
+### BL-111 negative effective catalog matrix
+
+The Go test gate runs current filesystem registration and operation declarations
+against independent grant and risk expectations. The unfiltered declarations
+must match the exact variants in the fully granted view for every covered
+revision. Each measured composition compares the complete list and variant
+set with successful and denied direct calls using valid fixture arguments.
+Unmeasured empty and write-only compositions exercise projection and fail
+production activation. The stateless candidate revision runs through the
+isolated revision policy used by MCP conformance.
+
+Repeat discovery byte for byte under concurrent calls, and compare current
+denials with a previously allowed discovery and a control on the same named
+root. Check the dispatch key, safe error or validated result, and native
+poststate. Observe the actual native root handle acquisitions with the exact
+root ID and operand paths. Hidden calls and stale replays acquire no handles.
+The same-root control must acquire the bound operands. Reuse the BL-160 and
+BL-161 suites for the independent native effect checks. Cover missing support,
+missing rights, both absent, and a tighter risk ceiling for a variant of a
+visible synthetic tool. Related fixtures cover distinct principals,
+misleading metadata, opaque catalog audit,
+and retained actions that require current authority before lookup or release.
+
+The measured full-profile bindings independently require every operation,
+result and fixture combination, including separate fixtures for the same
+operation and result. The typed multi-domain fixture exercises an extended
+variant and representation using the same authorization matrix and rejects
+an omitted required fixture. The route and case checks reject missing or
+duplicated executable fixtures, wrong operation, backend, revision or
+representation, and missing results or required observations. Each owner
+changing an applicable route extends this
+gate with its own executable cases and records concrete acceptance in the
+[implementation contract](planning/implementation-contract.md#bl-111-negative-capability-and-effective-catalog-acceptance)
+and canonical backlog entry.
+
 ### BL-160 central authorization matrix
 
 Run the authorization fixtures in the existing Go test gate. Discover current

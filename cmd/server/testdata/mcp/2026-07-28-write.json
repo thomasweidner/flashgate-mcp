@@ -900,6 +900,30 @@
         "fixture": "reference",
         "operation": "filesystem.stat/default",
         "resultVariant": "missing"
+      },
+      {
+        "fixture": "other-missing",
+        "operation": "filesystem.stat/default",
+        "response": {
+          "_meta": {
+            "io.modelcontextprotocol/serverInfo": {
+              "name": "flashgate",
+              "version": "conformance-fixture"
+            }
+          },
+          "content": [
+            {
+              "text": "{\"path\":\"absent.txt\",\"exists\":false}",
+              "type": "text"
+            }
+          ],
+          "resultType": "complete",
+          "structuredContent": {
+            "exists": false,
+            "path": "absent.txt"
+          }
+        },
+        "resultVariant": "missing"
       }
     ],
     "list_directory": [

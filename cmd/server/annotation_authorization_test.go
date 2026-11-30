@@ -263,7 +263,7 @@ func extendAnnotationFixture(t *testing.T, fixture *mcptest.AuthorizationFixture
 		if primary {
 			scenarios = authorizationWireCases(t, route, wire, native).Cases
 		} else {
-			scenarios = append(scenarios, authorizationWireCase(route, wire, "allow-"+wire.variant, "work", allow))
+			scenarios = append(scenarios, authorizationWireCase(route, wire, "allow-"+wire.authorizationOutcomeKey(), "work", allow))
 			if treatment.full {
 				scenarios = append(scenarios, rootPolicyResultBudgetCases(route, wire)...)
 			}
@@ -276,7 +276,7 @@ func extendAnnotationFixture(t *testing.T, fixture *mcptest.AuthorizationFixture
 		}
 	}
 	wire.metadata = nil
-	name := "annotations-in-arguments-" + wire.variant
+	name := "annotations-in-arguments-" + wire.authorizationOutcomeKey()
 	fixture.Cases = append(fixture.Cases, runAuthorizationWireCase(route, wire, name, "work", pre, "invalid_arguments", "",
 		func(args map[string]json.RawMessage) {
 			args["annotations"] = json.RawMessage(`{"readOnlyHint":true,"destructiveHint":false}`)

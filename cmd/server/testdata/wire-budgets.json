@@ -387,6 +387,11 @@
       "group": "all",
       "contract": "metadata/inline/complete/262144/0"
     },
+    "tools/call/get_path_info/missing/other-missing": {
+      "class": "metadata",
+      "group": "all",
+      "contract": "metadata/inline/complete/262144/0"
+    },
     "tools/call/get_path_info/error/denied": {
       "class": "error",
       "group": "all",

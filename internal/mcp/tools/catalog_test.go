@@ -139,6 +139,7 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 	base := execution.OperationKey{Name: "fixture.inspect", Variant: execution.DefaultVariant}
 	high := execution.OperationKey{Name: base.Name, Variant: "detail"}
 	internal := execution.OperationKey{Name: "fixture.internal", Variant: execution.DefaultVariant}
+	var resolutions, backendCalls atomic.Int32
 	routes := execution.Routes[execution.VariantID]{
 		Declarations: []execution.Declaration{
 			{Key: base, Operation: baseOperation}, {Key: high, Operation: highOperation},
@@ -147,7 +148,10 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 		Key: func(variant execution.VariantID) execution.OperationKey {
 			return execution.OperationKey{Name: base.Name, Variant: variant}
 		},
-		Resolve: func(context.Context, execution.VariantID) ([]execution.Resource, error) { return nil, nil },
+		Resolve: func(context.Context, execution.VariantID) ([]execution.Resource, error) {
+			resolutions.Add(1)
+			return nil, nil
+		},
 	}
 	type fixtureID int
 	type fixtureKey struct{}
@@ -169,6 +173,9 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 		{capability.RiskHigh, "native", []capability.ID{inspect, capability.FilesRead}, []execution.OperationKey{base}},
 		{capability.RiskRead, "", []capability.ID{capability.FilesRead}, []execution.OperationKey{base}},
 		{capability.RiskHigh, "native", []capability.ID{inspect, capability.FilesRead}, []execution.OperationKey{base}},
+		{capability.RiskHigh, "native", []capability.ID{inspect}, []execution.OperationKey{base, high}},
+		{capability.RiskHigh, "native", []capability.ID{inspect}, []execution.OperationKey{base}},
+		{capability.RiskRead, "native", []capability.ID{inspect, capability.FilesRead}, []execution.OperationKey{base, high}},
 	} {
 		profile, err := config.BindEffectiveProfile("same", reviewed, settings.ceiling, settings.grants...)
 		if err != nil {
@@ -187,6 +194,7 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 			t.Fatal(err)
 		}
 		backend := catalogFixtureBackend(func(_ context.Context, call execution.Invocation[execution.VariantID]) (execution.Completion[string], error) {
+			backendCalls.Add(1)
 			binding := call.Binding()
 			wantRisk, wantRights := capability.RiskRead, []capability.ID{inspect}
 			if call.Command() == high.Variant {
@@ -280,7 +288,11 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 	write := request(1, execution.MCP20251125)
 	candidate := request(0, execution.MCP20260728)
 	limited := request(4, execution.MCP20251125)
-	for i, ctx := range []handlers.Context{read, write, candidate, limited} {
+	noGrantWithSupport := request(5, execution.MCP20251125)
+	noGrantOrSupport := request(6, execution.MCP20251125)
+	lowCeiling := request(7, execution.MCP20251125)
+	active := []handlers.Context{read, write, candidate, limited, noGrantWithSupport, noGrantOrSupport, lowCeiling}
+	for i, ctx := range active {
 		view, err := registry.PrepareView(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -320,10 +332,10 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 	if err := other.Activate(read); !errors.Is(err, execution.ErrDenied) || len(other.List()) != 0 {
 		t.Fatalf("unvalidated composition was admitted: %v", err)
 	}
-	if err := registry.Activate(read, write, candidate, limited); err != nil {
+	if err := registry.Activate(active...); err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.Activate(read, write, candidate, limited); !errors.Is(err, execution.ErrMismatch) {
+	if err := registry.Activate(active...); !errors.Is(err, execution.ErrMismatch) {
 		t.Fatalf("a sealed admission could be replaced: %v", err)
 	}
 	for _, ctx := range []handlers.Context{read, write, candidate, limited} {
@@ -331,14 +343,25 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 			t.Fatal(rpcErr)
 		}
 	}
-	if calls.Load() != 4 {
-		t.Fatal("direct admitted calls reached the wrong handler")
+	if calls.Load() != 4 || resolutions.Load() != 4 || backendCalls.Load() != 4 {
+		t.Fatal("direct admitted calls did not reach the bound resolver and backend")
 	}
 	detail := json.RawMessage(`{"name":"fixture_inspect","arguments":{"detail":true}}`)
-	if _, err := call.Handle(limited, detail); err == nil || calls.Load() != 4 {
-		t.Fatal("optional variant executed without backend support")
+	for _, denied := range []struct {
+		name string
+		ctx  handlers.Context
+	}{
+		{"missing support", limited},
+		{"missing right", noGrantWithSupport},
+		{"missing right and support", noGrantOrSupport},
+		{"insufficient ceiling", lowCeiling},
+	} {
+		if result, err := call.Handle(denied.ctx, detail); err == nil || result != nil ||
+			calls.Load() != 4 || resolutions.Load() != 4 || backendCalls.Load() != 4 {
+			t.Fatalf("optional variant crossed resolution, dispatch or release with %s", denied.name)
+		}
 	}
-	if _, err := call.Handle(write, detail); err != nil || calls.Load() != 5 {
+	if _, err := call.Handle(write, detail); err != nil || calls.Load() != 5 || resolutions.Load() != 5 || backendCalls.Load() != 5 {
 		t.Fatalf("proved optional variant did not reach its selected backend: %v", err)
 	}
 	stale := request(2, execution.MCP20251125)
