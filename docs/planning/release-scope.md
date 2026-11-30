@@ -296,6 +296,15 @@ revisions.
 
 FlashGate documentation and code name protocol paths by exact revision. A later MCP revision therefore receives its own explicit support-matrix entry, adapter delta, and tests.
 
+BL-219 records the actual revision, transport and feature support matrix.
+BL-263 verifies support claims for the release bytes being shipped. Publish
+Native FlashGate Conformance and Official Conformance as separate evidence,
+including disabled or unsupported paths and explicit unexecuted or
+inapplicable cases. BL-370 owns official HTTP conformance after Version 1.0,
+with an independent official run on each supported HTTP revision, including
+`2025-11-25` and `2026-07-28` when enabled. See
+[MCP conformance validation](../mcp-conformance.md#future-support-matrix-evidence).
+
 Before Version 1.0:
 
 - every advertised revision must have exact opening/dispatch, incompatibility, positive, negative, and cross-revision compatibility tests;
@@ -404,6 +413,13 @@ BL-366 findings as blocking. Availability and release-gate adoption require
 separate future implementation/authorization decisions.
 
 ## Version 1.0 release gate
+
+The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
+direct resource, restrictive-selection and Registry-preparation work in
+BL-377–BL-383 carries no assigned release or sprint. This planning does not
+alter existing activation or release prerequisites. Registry metadata and
+MCPB preparation preserve BL-364's five-asset distribution contract. A
+packaging decision or Registry publication has its own authorization.
 
 `BL-263` must verify at minimum:
 
