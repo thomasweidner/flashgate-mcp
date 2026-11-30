@@ -41,7 +41,7 @@ func TestProductionAuthorizationMatrix(t *testing.T) {
 				}
 				if index, bound := byKey[wire.key]; bound {
 					fixtures[index].Cases = append(fixtures[index].Cases,
-						authorizationWireCase(route, wire, "allow-"+wire.variant, "work", mcptest.AuthorizationAllowed))
+						authorizationWireCase(route, wire, "allow-"+wire.authorizationOutcomeKey(), "work", mcptest.AuthorizationAllowed))
 					fixtures[index].Cases = append(fixtures[index].Cases, rootPolicyResultBudgetCases(route, wire)...)
 					continue
 				}
@@ -55,15 +55,29 @@ func TestProductionAuthorizationMatrix(t *testing.T) {
 
 func declaredAuthorizationWireRoutes(t *testing.T, policy revision.Policy) []mcptest.AuthorizationRoute {
 	t.Helper()
-	registry, _ := authorizationWireRegistry(t, nil, "work")
+	local, cfg, _ := authorizationWireRoot(t, nil, "work", "")
+	application, err := fsapp.NewDirect(local, cfg.Profile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := registryForApplication(application, cfg.Files().MaxFileSize())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var routes []mcptest.AuthorizationRoute
-	registered := make(map[string]bool)
+	registered := make(map[string][]execution.OperationKey)
+	var names []string
 	for _, registration := range filesystemTools(wireFileLimit) {
 		name := registration.build(nil).Name()
 		if _, duplicate := registered[name]; duplicate {
 			t.Fatalf("duplicate production tool %q", name)
 		}
-		registered[name] = false
+		keys := application.OperationKeys(registration.route)
+		if len(keys) == 0 {
+			t.Fatalf("production tool %q has no declared operations", name)
+		}
+		registered[name] = keys
+		names = append(names, name)
 	}
 	for _, version := range policy.Supported() {
 		view, err := registry.PrepareView(handlers.Context{Context: t.Context(), ProtocolVersion: version})
@@ -75,25 +89,23 @@ func declaredAuthorizationWireRoutes(t *testing.T, policy revision.Policy) []mcp
 		if !ok {
 			t.Fatal("production filesystem catalog has no execution route")
 		}
-		for _, tool := range view.List() {
-			if _, known := registered[tool.Name()]; !known {
-				t.Fatalf("unbound production catalog registration %q", tool.Name())
+		if len(view.List()) != len(registered) {
+			t.Fatalf("revision %s has %d tools in the fully granted view, want %d", version, len(view.List()), len(registered))
+		}
+		for _, name := range names {
+			keys := registered[name]
+			if got := view.OperationKeys(name); !slices.Equal(got, keys) {
+				t.Fatalf("revision %s tool %q has operations %v, want all declarations %v", version, name, got, keys)
 			}
-			registered[tool.Name()] = true
-			for _, operation := range view.OperationKeys(tool.Name()) {
+			for _, operation := range keys {
 				if !binding.Declared(operation) || !binding.Eligible(operation) {
 					t.Fatalf("operation is not bound to its execution route: %+v", operation)
 				}
 				routes = append(routes, mcptest.AuthorizationRoute{
-					Tool: tool.Name(), Operation: operation, Origin: composition.Origin(),
+					Tool: name, Operation: operation, Origin: composition.Origin(),
 					Backend: binding.Backend(), Protocol: composition.Protocol(), Delivery: "stdio", Representation: binding.Representation(),
 				})
 			}
-		}
-	}
-	for name, admitted := range registered {
-		if !admitted {
-			t.Errorf("production tool %q has no admitted test route", name)
 		}
 	}
 	return routes
@@ -212,7 +224,7 @@ func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire
 	if route.Operation.Name == fsapp.StatOperation && wire.variant == "existing" {
 		var missing mcpOperationCase
 		for _, candidate := range mcpToolCases()[route.Tool].operations {
-			if candidate.variant == "missing" {
+			if candidate.variant == "missing" && candidate.fixture == "reference" {
 				missing = candidate
 			}
 		}
@@ -327,68 +339,75 @@ func runAuthorizationWireCase(route mcptest.AuthorizationRoute, wire mcpOperatio
 				changeArgs(fields)
 				args = canonicalMCP(t, fields)
 			}
-			before := authorizationDiskState(t, root)
-			var observed mcpObservedExecution
-			response, requestMetadata := observeAuthorizationWireCall(t, observed.context(t.Context()), registry, route, args, wire.metadata)
-			after := authorizationDiskState(t, root)
-			observation := mcptest.AuthorizationObservation{
-				Operations: observed.operations, Results: observed.results, PoststateChanged: !maps.Equal(before, after),
-				RequestMetadata: requestMetadata,
-			}
-			if boundary != mcptest.AuthorizationAllowed {
-				if !maps.Equal(before, after) {
-					t.Fatalf("denied request changed fixture objects: before %v, after %v", before, after)
-				}
-				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate})
-			}
-			if raw, ok := response["error"]; ok {
-				var denial protocol.Error
-				if err := json.Unmarshal(raw, &denial); err != nil || denial.Code != protocol.ErrInvalidParams ||
-					denial.Message != "invalid params" || len(denial.Data) != 0 || response["result"] != nil {
-					t.Fatalf("unsafe ingress rejection: %s (%v)", raw, err)
-				}
-				observation.Denial = "invalid_params"
-				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
-				return observation
-			}
-			var result map[string]json.RawMessage
-			if err := json.Unmarshal(response["result"], &result); err != nil {
-				t.Fatalf("invalid tool result: %v", err)
-			}
-			if boundary == mcptest.AuthorizationAllowed {
-				decoded, err := mcpDecodeSuccess(t, mcpResultEnvelope(t, result), wire.success)
-				if err != nil || decoded.IsError {
-					t.Fatalf("allowed request did not return its declared result: %s (%v)", canonicalMCP(t, result), err)
-				}
-				body := decoded.StructuredContent.(map[string]any)
-				if string(canonicalMCP(t, body[wire.success.field])) != string(canonicalMCP(t, wire.success.want)) {
-					t.Fatalf("allowed request returned the wrong %s field", wire.success.field)
-				}
-				want := authorizationAllowedPoststate(t, route.Operation.Name, args, before)
-				if !maps.Equal(after, want) {
-					t.Fatalf("unexpected targets or effects: got %v, want %v", after, want)
-				}
-				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate},
-					mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
-				return observation
-			}
-			decoded, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, result))
-			if err != nil || !decoded.IsError {
-				t.Fatalf("denial did not return a safe error envelope: %v", err)
-			}
-			body := decoded.TextContent.(map[string]any)
-			observation.Denial, _ = body["category"].(string)
-			wantMessage := "filesystem error: " + strings.ReplaceAll(outcome, "_", " ")
-			if outcome == "invalid_arguments" {
-				wantMessage = "invalid arguments"
-			}
-			observation.Disclosed = body["message"] != wantMessage || len(body) != 2 || result["structuredContent"] != nil
-			if !observation.Disclosed {
-				observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
-			}
-			return observation
+			return observeAuthorizationFixture(t, registry, root, route, wire, args, boundary, outcome)
 		},
 	}
+}
+
+func observeAuthorizationFixture(t *testing.T, registry *tools.Registry, root string, route mcptest.AuthorizationRoute,
+	wire mcpOperationCase, args json.RawMessage, boundary mcptest.AuthorizationBoundary, outcome string,
+) mcptest.AuthorizationObservation {
+	t.Helper()
+	before := authorizationDiskState(t, root)
+	var observed mcpObservedExecution
+	response, requestMetadata := observeAuthorizationWireCall(t, observed.context(t.Context()), registry, route, args, wire.metadata)
+	after := authorizationDiskState(t, root)
+	observation := mcptest.AuthorizationObservation{
+		Operations: observed.operations, Results: observed.results, PoststateChanged: !maps.Equal(before, after),
+		RequestMetadata: requestMetadata,
+	}
+	if boundary != mcptest.AuthorizationAllowed {
+		if !maps.Equal(before, after) {
+			t.Fatalf("denied request changed fixture objects: before %v, after %v", before, after)
+		}
+		observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate})
+	}
+	if raw, ok := response["error"]; ok {
+		var denial protocol.Error
+		if err := json.Unmarshal(raw, &denial); err != nil || denial.Code != protocol.ErrInvalidParams ||
+			denial.Message != "invalid params" || len(denial.Data) != 0 || response["result"] != nil {
+			t.Fatalf("unsafe ingress rejection: %s (%v)", raw, err)
+		}
+		observation.Denial = "invalid_params"
+		observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
+		return observation
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(response["result"], &result); err != nil {
+		t.Fatalf("invalid tool result: %v", err)
+	}
+	if boundary == mcptest.AuthorizationAllowed {
+		decoded, err := mcpDecodeSuccess(t, mcpResultEnvelope(t, result), wire.success)
+		if err != nil || decoded.IsError {
+			t.Fatalf("allowed request did not return its declared result: %s (%v)", canonicalMCP(t, result), err)
+		}
+		body := decoded.StructuredContent.(map[string]any)
+		if string(canonicalMCP(t, body[wire.success.field])) != string(canonicalMCP(t, wire.success.want)) {
+			t.Fatalf("allowed request returned the wrong %s field", wire.success.field)
+		}
+		want := authorizationAllowedPoststate(t, route.Operation.Name, args, before)
+		if !maps.Equal(after, want) {
+			t.Fatalf("unexpected targets or effects: got %v, want %v", after, want)
+		}
+		observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationPoststate},
+			mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
+		return observation
+	}
+	decoded, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, result))
+	if err != nil || !decoded.IsError {
+		t.Fatalf("denial did not return a safe error envelope: %v", err)
+	}
+	body := decoded.TextContent.(map[string]any)
+	observation.Denial, _ = body["category"].(string)
+	wantMessage := "filesystem error: " + strings.ReplaceAll(outcome, "_", " ")
+	if outcome == "invalid_arguments" {
+		wantMessage = "invalid arguments"
+	}
+	observation.Disclosed = body["message"] != wantMessage || len(body) != 2 || result["structuredContent"] != nil
+	if !observation.Disclosed {
+		observation.Checks = append(observation.Checks, mcptest.AuthorizationCheck{Kind: mcptest.AuthorizationRelease})
+	}
+	return observation
 }
 
 func authorizationAllowedPoststate(t *testing.T, operation execution.OperationID, arguments json.RawMessage,
@@ -426,12 +445,20 @@ func authorizationAllowedPoststate(t *testing.T, operation execution.OperationID
 	return want
 }
 
-func authorizationWireRegistry(t *testing.T, setup func(string) error, rootPolicy string) (*tools.Registry, string) {
+func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string, revisions revision.Policy) (*tools.Registry, string) {
 	t.Helper()
-	return authorizationWireRegistryWithOverrides(t, setup, rootPolicy, "", revision.ProductionPolicy())
+	local, cfg, root := authorizationWireRoot(t, setup, rootPolicy, fieldOverrides)
+	registry, err := createToolRegistry(local, cfg.Files().MaxFileSize(), cfg.Profile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admitProfileForRevisions(registry, revisions); err != nil {
+		t.Fatal(err)
+	}
+	return registry, root
 }
 
-func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string, revisions revision.Policy) (*tools.Registry, string) {
+func authorizationWireRoot(t *testing.T, setup func(string) error, rootPolicy, fieldOverrides string) (*roots.Registry, config.Config, string) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "seed.txt"), []byte("seed"), 0o600); err != nil {
@@ -502,14 +529,7 @@ func authorizationWireRegistryWithOverrides(t *testing.T, setup func(string) err
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := createToolRegistry(rootRegistry, cfg.Files().MaxFileSize(), cfg.Profile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := admitProfileForRevisions(registry, revisions); err != nil {
-		t.Fatal(err)
-	}
-	return registry, root
+	return rootRegistry, cfg, root
 }
 
 type authorizationDiskEntry struct {

@@ -30,6 +30,16 @@ type entry struct {
 
 // New validates and binds every root before returning the registry.
 func New(cfg config.Config) (*Registry, error) {
+	return newRegistry(cfg, nil)
+}
+
+// NewWithNativeAcquisitionObserver binds native acquisition observations to
+// configured root IDs without granting access to the underlying backends.
+func NewWithNativeAcquisitionObserver(cfg config.Config, observe func(config.RootID, string)) (*Registry, error) {
+	return newRegistry(cfg, observe)
+}
+
+func newRegistry(cfg config.Config, observe func(config.RootID, string)) (*Registry, error) {
 	profile := cfg.Profile()
 	operations, err := fs.BindOperations(profile.Catalog())
 	if err != nil {
@@ -79,8 +89,12 @@ func New(cfg config.Config) (*Registry, error) {
 			return nil, err
 		}
 		registry.ids = append(registry.ids, def.ID)
+		backend := backends[i]
+		if observe != nil {
+			backend = backend.WithNativeAcquisitionObserver(func(relative string) { observe(def.ID, relative) })
+		}
 		registry.entries[def.ID] = entry{
-			access: def.Access, limits: def.Limits, budget: budget, backend: backends[i], allowProcessCWD: def.AllowProcessCWD,
+			access: def.Access, limits: def.Limits, budget: budget, backend: backend, allowProcessCWD: def.AllowProcessCWD,
 		}
 	}
 	return registry, nil

@@ -354,6 +354,40 @@ adds rights, resources or effects requires a fresh BL-159 decision before the
 effect. Even within the original scope, enforce the native effect and bound
 result checks of the selected backend.
 
+## BL-111 negative capability and effective catalog acceptance
+
+BL-111 validates the BL-110 catalog at the same trusted policy and dispatch
+boundaries used by BL-159 and BL-236. Derive coverage obligations from the
+unfiltered registrations, declared operation variants, and admitted delivery
+bindings. Use independent test expectations for functional grants, operation
+risk, support, and scope. Reuse the BL-160 authorization and BL-161 native
+fixtures, BL-166 audit observations, BL-171 metadata treatments, BL-239 retained
+actions, and the BL-205/212/214/215 wire and activation checks.
+
+Compare complete effective views with executable direct calls using valid
+arguments. Bind the expected dispatch, acquisition, native effects, and
+result-release evidence to the operation and its actual delivery route. Cover
+partial all-rights grants, a tighter ceiling, unavailable support, stale views,
+distinct callers and policy bindings, and requests against unadmitted views.
+Verify deterministic discovery and opaque catalog denials. Check equivalent
+policy under different descriptive metadata and verify current authorization
+before any protected retained-state lookup or release. Keep synthetic expansion
+isolated from production activation and exercise missing or invalid test evidence.
+
+Bind fixture IDs independently of their executable arguments using the measured
+operation and result bindings. Exercise separate fixtures even when they share
+an operation and result. Compare actual native root handle acquisitions with
+valid same-root controls and check the same coverage mechanism on an isolated
+multi-domain composition with a distinct supported representation.
+
+Each owner introducing or materially changing a tool, operation variant,
+capability, effective profile, backend, catalog representation, ingress, or
+retained action records specific negative visibility, invocation, policy,
+support, or isolation cases and executable evidence in its canonical backlog
+item. Extend the applicable validation gate before activation. Missing evidence
+blocks validation. Subsequent work belongs to the introducing owner and leaves
+the BL-111 foundation closed after acceptance.
+
 ## BL-160 authorization regression acceptance
 
 The matrix verifies the BL-159 transition using BL-236's bound context,

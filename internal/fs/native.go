@@ -50,6 +50,9 @@ func (f *LocalFileSystem) bindNative(path string, entry bool) (*nativePath, erro
 	if err != nil {
 		return nil, err
 	}
+	if f.acquiredNative != nil {
+		f.acquiredNative(relative)
+	}
 	probe, err := root.Open(".")
 	if err == nil {
 		var info os.FileInfo

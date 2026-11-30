@@ -1,11 +1,13 @@
 package execution_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
@@ -52,6 +55,9 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	readKey := execution.OperationKey{Name: "fixture.observe", Variant: execution.DefaultVariant}
 	optionalKey := execution.OperationKey{Name: readKey.Name, Variant: "optional"}
 	writeKey := execution.OperationKey{Name: "fixture.change", Variant: execution.DefaultVariant}
+	alternateChangeKey := execution.OperationKey{Name: writeKey.Name, Variant: "alternate"}
+	changeVariants := []execution.OperationKey{writeKey, alternateChangeKey}
+	const changeRepresentation execution.RepresentationID = "fixture-native"
 	readOperation, err := catalog.NewOperation(capability.RiskRead, capability.FilesRead)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +69,8 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	definitions, err := execution.BindDeclarations(catalog,
 		execution.Declaration{Key: readKey, Operation: readOperation},
 		execution.Declaration{Key: optionalKey, Operation: readOperation},
-		execution.Declaration{Key: writeKey, Operation: writeOperation})
+		execution.Declaration{Key: writeKey, Operation: writeOperation},
+		execution.Declaration{Key: alternateChangeKey, Operation: writeOperation})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +130,9 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 			Key:     func(command changeCommand) execution.OperationKey { return command.key },
 			Resolve: func(context.Context, changeCommand) ([]execution.Resource, error) { return nil, nil },
 		}, execution.Registration[changeCommand, string]{
-			ID: execution.CurrentProcess, Identity: registeredRead.Identity, Operations: []execution.OperationKey{writeKey},
-			Backend: syntheticBackend[changeCommand, string]{value: "changed", effects: &writeEffects},
+			ID: execution.CurrentProcess, Identity: registeredRead.Identity, Operations: changeVariants,
+			Representation: changeRepresentation,
+			Backend:        syntheticBackend[changeCommand, string]{value: "changed", effects: &writeEffects},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -168,6 +176,8 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	var calls atomic.Int32
 	trusted := tools.CatalogSupport{Revision: execution.MCP20251125, Backend: execution.CurrentProcess,
 		Origin: execution.InheritedSTDIO, Platform: runtime.GOOS}
+	changeSupport := trusted
+	changeSupport.Representation = changeRepresentation
 	unsupported := trusted
 	unsupported.Platform = "fixture-unsupported-platform"
 	register := func(route execution.CatalogRouteID, metadata tools.Tool, support tools.CatalogSupport, keys ...execution.OperationKey) *tools.CatalogTool {
@@ -185,7 +195,15 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 				bound := subjects[request.Caller().ID()]
 				switch {
 				case route == "change":
-					value, err := bound.change.Dispatch(ctx.Context, request, changeCommand{writeKey}, nil)
+					var operand struct{ Path string }
+					if err := json.Unmarshal(arguments, &operand); err != nil {
+						return tools.ToolResult{}, err
+					}
+					key := writeKey
+					if operand.Path == "alternate-fixture" {
+						key = alternateChangeKey
+					}
+					value, err := bound.change.Dispatch(ctx.Context, request, changeCommand{key}, nil)
 					if err != nil || value != "changed" {
 						return tools.ToolResult{}, execution.ErrMismatch
 					}
@@ -218,14 +236,14 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 			return execution.ErrMismatch
 		}
 		write := view.OperationKeys("write_file")
-		if len(write) > 0 && !slices.Equal(write, []execution.OperationKey{writeKey}) {
+		if len(write) > 0 && !slices.Equal(write, changeVariants) {
 			return execution.ErrMismatch
 		}
 		return nil
 	}
 	master, err := tools.NewCatalog(bind, validate,
 		register("inspect", tools.NewGetPathInfoTool(syntheticStatFilesystem{}), trusted, readKey, optionalKey),
-		register("change", tools.NewWriteFileTool(syntheticStatFilesystem{}), trusted, writeKey),
+		register("change", tools.NewWriteFileTool(syntheticStatFilesystem{}), changeSupport, changeVariants...),
 		register("inspect", tools.NewReadFileTool(nil, 1024), unsupported, readKey))
 	if err != nil {
 		t.Fatal(err)
@@ -273,16 +291,26 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	if wrongEffects.Load() != 0 || wrongResolutions.Load() != 0 || readEffects.Load() != 1 || writeEffects.Load() != 1 {
 		t.Fatal("a denied catalog invocation crossed the resolution or effect boundary")
 	}
+	readerList, rpcErr := list.Handle(reader, nil)
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	readerWire, err := json.Marshal(readerList)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var requests sync.WaitGroup
 	for _, fixture := range []struct {
 		context handlers.Context
 		names   []string
+		initial []byte
 	}{
-		{reader, []string{"get_path_info"}},
-		{writer, []string{"get_path_info", "write_file"}},
-		{request("fixture-late"), []string{"get_path_info"}},
+		{reader, []string{"get_path_info"}, readerWire},
+		{writer, []string{"get_path_info", "write_file"}, nil},
+		{request("fixture-late"), []string{"get_path_info"}, readerWire},
 	} {
 		requests.Go(func() {
+			initial := fixture.initial
 			for range 30 {
 				value, rpcErr := list.Handle(fixture.context, nil)
 				if rpcErr != nil {
@@ -292,6 +320,12 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 				wire, err := json.Marshal(value)
 				if err != nil {
 					t.Error(err)
+					return
+				}
+				if initial == nil {
+					initial = wire
+				} else if !bytes.Equal(wire, initial) {
+					t.Errorf("catalog bytes changed for the same principal and composition")
 					return
 				}
 				var result struct{ Tools []protocol.Tool }
@@ -319,11 +353,11 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 		context handlers.Context
 		args    json.RawMessage
 	}{
-		{reader, json.RawMessage(`{"name":"write_file"}`)},
-		{request("fixture-late"), json.RawMessage(`{"name":"write_file"}`)},
-		{writer, json.RawMessage(`{"name":"read_file"}`)},
-		{request("fixture-unadmitted"), json.RawMessage(`{"name":"get_path_info"}`)},
-		{missing, json.RawMessage(`{"name":"get_path_info"}`)},
+		{reader, json.RawMessage(`{"name":"write_file","arguments":{"root_id":"work","path":"fixture","content":"x"}}`)},
+		{request("fixture-late"), json.RawMessage(`{"name":"write_file","arguments":{"root_id":"work","path":"fixture","content":"x"}}`)},
+		{writer, json.RawMessage(`{"name":"read_file","arguments":{"root_id":"work","path":"fixture"}}`)},
+		{request("fixture-unadmitted"), json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"fixture"}}`)},
+		{missing, json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"fixture"}}`)},
 	} {
 		if _, err := call.Handle(denied.context, denied.args); err == nil || err.Code != protocol.ErrInvalidParams {
 			t.Fatalf("hidden or unadmitted definition resolved: %v", err)
@@ -335,4 +369,92 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	if _, err := call.Handle(request("fixture-late"), json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"fixture"}}`)); err != nil || calls.Load() != 3 {
 		t.Fatalf("late principal could not use its validated composition: %v", err)
 	}
+	t.Run("catalog-authorization-coverage", func(t *testing.T) {
+		view, err := master.PrepareView(writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		composition := view.Composition()
+		inspect, inspectOK := composition.Route("inspect")
+		change, ok := composition.Route("change")
+		if !inspectOK || !ok || inspect.Representation() != "" || change.Representation() != changeRepresentation ||
+			!slices.Equal(view.OperationKeys("get_path_info"), []execution.OperationKey{readKey}) ||
+			!slices.Equal(view.OperationKeys("write_file"), changeVariants) {
+			t.Fatal("extended catalog has no exact inspect- and change-domain support")
+		}
+		routeFor := func(key execution.OperationKey) mcptest.AuthorizationRoute {
+			tool, binding := "write_file", change
+			if key.Name == readKey.Name {
+				tool, binding = "get_path_info", inspect
+			}
+			if !binding.Declared(key) {
+				t.Fatalf("extended operation is undeclared: %+v", key)
+			}
+			return mcptest.AuthorizationRoute{Tool: tool, Operation: key, Origin: composition.Origin(),
+				Protocol: composition.Protocol(), Backend: binding.Backend(), Representation: binding.Representation(), Delivery: "catalog-handler"}
+		}
+		var routes []mcptest.AuthorizationRoute
+		requirements := make(mcptest.AuthorizationRequirements)
+		addRequirement := func(key execution.OperationKey, result string) {
+			route := routeFor(key)
+			routes = append(routes, route)
+			requirements[route] = []mcptest.AuthorizationObligation{
+				{Name: "eligible", Boundary: mcptest.AuthorizationAllowed, Outcome: result},
+				{Name: "unavailable", Boundary: mcptest.AuthorizationDeniedBeforeDispatch, Outcome: "invalid_params"},
+			}
+		}
+		addRequirement(readKey, "existing")
+		for _, key := range changeVariants {
+			addRequirement(key, "complete")
+		}
+		var fixtures []mcptest.AuthorizationFixture
+		for _, input := range []struct {
+			key     execution.OperationKey
+			args    json.RawMessage
+			result  string
+			denied  handlers.Context
+			effects *atomic.Int32
+		}{
+			{readKey, json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"fixture"}}`), "existing", request("fixture-unadmitted"), &readEffects},
+			{writeKey, json.RawMessage(`{"name":"write_file","arguments":{"root_id":"work","path":"fixture","content":"x"}}`), "complete", reader, &writeEffects},
+			{alternateChangeKey, json.RawMessage(`{"name":"write_file","arguments":{"root_id":"work","path":"alternate-fixture","content":"x"}}`), "complete", reader, &writeEffects},
+		} {
+			exercise := func(subject handlers.Context, allowed bool) func(*testing.T) mcptest.AuthorizationObservation {
+				return func(t *testing.T) mcptest.AuthorizationObservation {
+					var observation mcptest.AuthorizationObservation
+					subject.Context = execution.ObserveOperations(subject.Context, func(key execution.OperationKey) {
+						observation.Operations = append(observation.Operations, key)
+					})
+					subject.Context = tools.ObserveResults(subject.Context, func(result string) {
+						observation.Results = append(observation.Results, result)
+					})
+					before := input.effects.Load()
+					result, rpcErr := call.Handle(subject, input.args)
+					if allowed {
+						if rpcErr != nil || result == nil || input.effects.Load() != before+1 {
+							t.Fatalf("eligible variant did not execute its backend and return a result: %v", rpcErr)
+						}
+						return observation
+					}
+					if rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams || result != nil || input.effects.Load() != before {
+						t.Fatalf("hidden variant crossed dispatch or release: %v", rpcErr)
+					}
+					observation.Denial = "invalid_params"
+					return observation
+				}
+			}
+			fixtures = append(fixtures, mcptest.AuthorizationFixture{
+				Route: routeFor(input.key),
+				Cases: []mcptest.AuthorizationCase{
+					{Name: "eligible", Boundary: mcptest.AuthorizationAllowed, Outcome: input.result, Exercise: exercise(writer, true)},
+					{Name: "unavailable", Boundary: mcptest.AuthorizationDeniedBeforeDispatch, Outcome: "invalid_params", Exercise: exercise(input.denied, false)},
+				},
+			})
+		}
+		mcptest.RunAuthorizationMatrixWithRequirements(t, routes, fixtures, requirements)
+		if err := mcptest.ValidateAuthorizationMatrixWithRequirements(routes, fixtures[:len(fixtures)-1], requirements); err == nil ||
+			!strings.Contains(err.Error(), "missing executable authorization fixture") {
+			t.Fatalf("coverage gate missed omission of the alternate change fixture: %v", err)
+		}
+	})
 }

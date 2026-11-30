@@ -302,6 +302,23 @@
         "fixture": "reference",
         "operation": "filesystem.stat/default",
         "resultVariant": "missing"
+      },
+      {
+        "fixture": "other-missing",
+        "operation": "filesystem.stat/default",
+        "response": {
+          "content": [
+            {
+              "text": "{\"path\":\"absent.txt\",\"exists\":false}",
+              "type": "text"
+            }
+          ],
+          "structuredContent": {
+            "exists": false,
+            "path": "absent.txt"
+          }
+        },
+        "resultVariant": "missing"
       }
     ],
     "list_directory": [

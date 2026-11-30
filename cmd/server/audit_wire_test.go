@@ -247,6 +247,7 @@ func TestProductionAuthorizationAudit(t *testing.T) {
 		{"allowed", "work.access=['files.read','files.write']\n" + profileSettings(false), "", audit.Allowed},
 		{"root denied", "work.access=['files.read']\n" + profileSettings(false), "", audit.RootDenied},
 		{"catalog denied", "work.access=['files.read','files.write']\n", "", audit.Denied},
+		{"risk ceiling hides mutation", "work.access=['files.read','files.write']\n" + profileSettings(false) + "max_risk='read'\n", "", audit.Denied},
 		{"untrusted argument", "work.access=['files.read','files.write']\n" + profileSettings(false), `,"caller":"untrusted-fixture"`, audit.Invalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -306,6 +307,9 @@ func TestProductionAuthorizationAudit(t *testing.T) {
 			protected := []string{payload, "untrusted-fixture"}
 			if tc.reason != audit.Allowed {
 				protected = append(protected, target)
+			}
+			if tc.reason == audit.Denied {
+				protected = append(protected, "write_file")
 			}
 			events := readWireAudit(t, store, protected...)
 			want := []string{"segment", "decision"}

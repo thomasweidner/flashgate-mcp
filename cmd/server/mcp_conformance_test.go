@@ -87,6 +87,19 @@ func (c mcpOperationCase) binding() wireOperationCase {
 	return wireOperationCase{Operation: wireOperationKey(c.key), Variant: c.variant, Fixture: c.fixture}
 }
 
+// Keep established authorization obligation names for their canonical fixture.
+// Other fixtures of the exact operation and result add their fixture ID.
+func (c mcpOperationCase) authorizationOutcomeKey() string {
+	canonical := string(c.key.Variant)
+	if c.key.Variant == execution.DefaultVariant {
+		canonical = "reference"
+	}
+	if c.fixture == canonical {
+		return c.variant
+	}
+	return c.variant + "/" + c.fixture
+}
+
 func mcpAdditionalOperation(name execution.OperationID, variant execution.VariantID, arguments, field string, setup func(string) error) mcpOperationCase {
 	return mcpOperationCase{
 		key: execution.OperationKey{Name: name, Variant: variant}, fixture: string(variant), variant: "complete",
@@ -126,6 +139,9 @@ func mcpToolCases() map[string]mcpToolCase {
 		"get_path_info": {operations: []mcpOperationCase{
 			mcpReferenceOperation(fsapp.StatOperation, "existing", mcpSuccessCase{arguments: `{"root_id":"work","path":"seed.txt"}`, field: "exists", want: true}),
 			mcpReferenceOperation(fsapp.StatOperation, "missing", mcpSuccessCase{arguments: `{"root_id":"work","path":"missing.txt"}`, field: "exists", want: false}),
+			{key: execution.OperationKey{Name: fsapp.StatOperation, Variant: execution.DefaultVariant},
+				fixture: "other-missing", variant: "missing",
+				success: mcpSuccessCase{arguments: `{"root_id":"work","path":"absent.txt"}`, field: "exists", want: false}},
 		}, denied: `{"root_id":"work","path":"../outside"}`, readOnly: true, errors: mcpFilesystemErrors(`{"root_id":"work","path":"seed.txt"}`, map[string]mcpErrorCase{
 			"not_found":             {reason: "A missing path is the existing successful missing variant."},
 			"already_exists":        {reason: "Stat does not create or replace a path."},

@@ -12,6 +12,10 @@ the intended release date. Publication evidence is separate.
 
 ### Security
 
+- Extend effective catalog regression tests with independent grant, risk and
+  backend support expectations. Check direct denials after earlier discovery,
+  exact-root policy, isolated views, and the executable coverage required for
+  each supported operation and delivery binding.
 - Verify that MCP annotations and other descriptive metadata leave
   authorization, native effects, audit and protected result release governed
   by the existing server-side controls. Extend the shared regression matrices

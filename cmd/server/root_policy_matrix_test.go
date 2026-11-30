@@ -389,7 +389,7 @@ func rootPolicyResultBudgetCases(route mcptest.AuthorizationRoute, wire mcpOpera
 		{"result-limit-exact-", 0, mcptest.AuthorizationAllowed, wire.variant},
 		{"result-limit-exceeded-", -1, mcptest.AuthorizationDeniedAfterDispatch, "limit_exceeded"},
 	} {
-		name := budget.prefix + wire.variant
+		name := budget.prefix + wire.authorizationOutcomeKey()
 		cases = append(cases, mcptest.AuthorizationCase{
 			Name: name, Boundary: budget.boundary, Outcome: budget.outcome,
 			Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
