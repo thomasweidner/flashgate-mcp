@@ -182,3 +182,26 @@ is explicitly classified. The `2025-11-25` ping mapping points to BL-371's nativ
 STDIO test. Its official HTTP scenario retains `NOT_RUN`. Fingerprints/cache semantics remain BL-219,
 general release reporting BL-369 and HTTP transport BL-370. Snapshot success
 does not activate the candidate or close those owners.
+
+## Future support matrix evidence
+
+BL-219 and BL-263 record the exact revision, transport, build and relevant
+feature/profile combinations that are enabled and actually shipped. Record
+disabled candidates and unsupported routes explicitly. Report **Native
+FlashGate Conformance** and **Official Conformance** separately. `NOT_RUN`
+means an official invocation did not produce execution evidence.
+`NOT_APPLICABLE` requires a scoped reason, such as the official client leg
+when FlashGate is tested as a server. An unavailable feature, suite or test
+route does not itself exempt a scored requirement or confer a pass.
+
+For HTTP, BL-370 must run the official server suite for each negotiated and
+supported revision on its actual HTTP path. Keep separate results for
+`2025-11-25` legacy initialization and `2026-07-28` stateless dispatch, even
+where the two requirement sets contain the same scenario name. Bind the
+suite version and commit, requirement-file identity and anchor, applicable
+feature and test role, scored and not-scored membership with source reasons,
+and actual invocation, output and exit evidence. Keep scored failures,
+not-scored observations, unexecuted tests and justified inapplicability
+visible. Preserve the historical `NOT_RUN` evidence above. Neither this
+evidence plan nor the separate evaluation of direct official STDIO testing
+adds an HTTP listener or an HTTP release requirement for Version 1.0.

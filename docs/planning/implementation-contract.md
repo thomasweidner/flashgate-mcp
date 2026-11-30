@@ -49,12 +49,111 @@ public contracts, and retrofit targets. `BL-315` owns continuing consistency
 review and planned machine checks; `BL-305` and `BL-306` remain completion
 controls, and `BL-308` remains the architecture and ADR owner.
 
+For each new or materially changed technical owner, use the completed
+foundation's actual behavior and tests to identify its applicable obligations.
+State each material obligation in the owner's canonical backlog row as an
+observable outcome for its own operation, operands, variant, ingress, native
+effect or result path. Name the reused or retrofitted boundary and the
+evidence that must extend or pass before activation. Explain a plausible
+obligation's inapplicability at the relevant boundary. Shared family
+descriptions and links support these task-specific outcomes. Keep a hard
+predecessor separate from reusable work, an existing retrofit target, a
+consumer acceptance obligation, an activation condition and a validation
+gate. Keep each completed owner closed.
+
 Any owner that adds or materially changes a public tool, schema, effective
 profile or capability composition, protocol revision, entry instructions, or
 adapter that affects the public wire contract inherits
 [BL-215 catalog acceptance](#bl-215-catalog-and-entry-budget-binding), including
 Post-1.0 owners. An internal-only adapter records that its catalog and entry
 delta is absent and measures its own affected cost under its existing contract.
+
+## Release-unassigned protocol, integrity, and capabilities
+
+These owners use the existing architecture, security and validation
+boundaries. The following bindings define implementation scope. The backlog
+defines each owner's measurable acceptance and release placement.
+
+- **BL-377.** The transport and MCP adapter retain the shared JSON-RPC
+  validation, exact revision policy and bounded wire/error contracts from
+  BL-018/019/020/203/204/205/207/208/212/257/371. Retrofit the existing
+  `internal/mcp/transport`, server, initialize, revision and tool-parameter
+  paths. Bind strict parsing and bounded error behavior across active ingress
+  while preserving protocol-specific framing, authorization, correlation,
+  revision and stateless contracts. Apply BL-171 to typed dispatch, effects,
+  audit and release across variation in accepted descriptive metadata.
+  Validate strict parse rejection separately from authorization denial.
+  Update the affected protocol/error documentation and fixtures. No new
+  transport or second parser policy.
+- **BL-378.** The filesystem domain and service retrofit
+  `internal/fs` copy, write and effect handling and `internal/fsapp`'s
+  result boundary, extending normalized MCP errors and BL-166 actual-effect
+  projection. Use the current named-root, native guards, mutation receipt and
+  reconciliation rules. Prove read/write accounting, completion and
+  independently authorized effects in the native matrix. Extend BL-171 with
+  metadata-varied admitted and denied copy/write effects and audit/receipt
+  checks. BL-050 targeted edits and BL-055 append consume the shared
+  completion and receipt semantics through their existing write path.
+  Their own native checks cover observed write bytes, finalization failures,
+  confirmed partial effects and uncertain completion, with no new hard edge
+  for reuse. Document any externally visible receipt changes. BL-376's
+  future cross-root publication stays separately gated. Keep the shared
+  write and copy implementation and its existing transaction boundaries.
+- **BL-379.** Extend the system-domain and native adapter boundary in the
+  [system plan](tool-adapters.md#bl-220-system-and-platform) with bounded
+  demand-driven sampling. BL-153 supplies the common system observation
+  contract, BL-156 supplies field projection and redaction, and BL-157
+  supplies server-side system authorization. Execute each observation
+  through BL-236 with the verified caller, policy, selected backend,
+  cancellation, limits and correlation. Reuse BL-220 native adapter
+  policy and BL-189–BL-199 definitions where the measurement matches.
+  Before exposing process metrics, validate integration with BL-114/116
+  native observation, BL-118 process rights and BL-119/120 managed
+  ownership and PID-reuse protection. Require verified native start
+  identity or a proven native handle as applicable. Use the same process
+  engine and distinguish unsupported samples from authorized observations.
+  BL-239 binds later or retained samples to their original scope and
+  current rights at collection and release. Extend BL-171 with native
+  observation, protected output and audit checks under varying metadata.
+  Validate privacy, units and limits on Windows and Linux before exposure.
+- **BL-380.** Extend the host CLI and validated bootstrap projections for
+  one explicitly requested read-only diagnostic operation. Reuse BL-007,
+  BL-021, BL-233, BL-236 and the revision policy. BL-223/243/341 retain
+  lifecycle/configuration-use and operator documentation. Retrofit the CLI
+  composition and tests without creating an MCP management API, probing the
+  network or changing runtime state. Verify safe, bounded output under failed
+  preconditions and native platform differences. The local CLI is outside
+  BL-171's MCP metadata and route scope.
+- **BL-381.** Extend the MCP resource boundary over the shared filesystem
+  application and native root checks. BL-101/102 bind named-root identity,
+  BL-159/236 bind current read authority, and BL-239 applies to retained
+  binding and policy changes. BL-218 continues to own generated result
+  storage and handoff. Decide exact URI, MIME, encoding and caching behavior
+  per selected revision. Apply BL-219 to cache scope and invalidation. If
+  discovery is offered, require authorized, bounded enumeration and
+  reauthorize each continuation. Test actual clients before exposing each
+  revision and transport. Validate reauthorization, protected presence
+  and absence, and denial before release under varied BL-171 resource and
+  client metadata. Keep one path authorization and read implementation.
+- **BL-382.** Narrow the BL-103/110 effective composition and BL-159/236
+  authorization through a single restriction in the existing policy
+  snapshot. Retrofit catalog projection, direct dispatch and BL-239 retained
+  state readback. Extend BL-219 invalidation for affected views while
+  preserving root requirements. With no additional configured restriction,
+  preserve existing authorized behavior. BL-373 consumes the same effective
+  selection on supported administrative preview and commit paths. Document
+  the selection surface and verify BL-171 metadata independence at actual
+  discovery, dispatch, effects, audit and release. Tool names, aliasing and
+  fallback cannot grant authority.
+- **BL-383.** Prepare release-side official Registry metadata and native
+  package verification under the [release scope](release-scope.md).
+  Evaluate native archives and MCPB without repacking or replacing BL-364
+  assets by default. Reuse BL-248/255 verification and original identity,
+  BL-262 provenance and BL-372 versioning. The offline preparation must
+  verify publisher binding, versions, archive bytes and reproducibility.
+  Packaging decisions, trust, credentials and actual publication require
+  their own authorization. BL-171 is inapplicable to the offline metadata
+  and packaging scope.
 
 ## Foundation and consumer order
 
@@ -1708,6 +1807,12 @@ provide a graphical interface through the same management API and checks.
 Any later Streamable HTTP exposure uses the same core functions after
 BL-370's authentication, security, and activation gates. There is no second
 configuration engine or client-side mutation path.
+
+Where supported, BL-373 validates and applies the same BL-382 restrictive
+selection through the existing typed policy and authorization. Verify the
+effective dispatch after application, preserve existing authorized behavior
+when the restriction is omitted, and deny stale or unauthorized updates
+before staging, publication or protected result release.
 
 **Public delta and invariants.** The dedicated, server-authorized management
 route owns bounded, redacted views of effective configuration. Ordinary
