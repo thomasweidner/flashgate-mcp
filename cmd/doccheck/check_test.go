@@ -35,13 +35,14 @@ func ruleCount(r report, rule string) int {
 func TestNames(t *testing.T) {
 	cases := map[string]bool{
 		"README.md": true, "docs/README.md": true, "AGENTS.md": true, "BACKLOG.md": true,
-		"CHANGELOG.md": true, "CONTRIBUTING.md": true, "THIRD-PARTY-NOTICES.md": true,
+		"CHANGELOG.md": true, "CONTRIBUTING.md": true, "THIRD-PARTY-NOTICES.md": true, "SECURITY.md": true,
 		"docs/architecture.md": true, "docs/adr/filesystem-abstraction.md": true,
 		"docs/MyDocument.md": false, "docs/foo_bar.md": false, "docs/005-topic.md": false,
 		"docs/pr-15-review.md": false, "docs/spr-047-benchmark.md": false,
 		"docs/mobile-preparation.md": false, "docs/topic-2026-09-25.md": false,
 		"docs/backlog-id-migration.md": false, "docs/sprint-id-migration.md": false,
 		"docs/CHANGELOG.md": false, "docs/readme.MD": false,
+		"security.md": false, "Security.md": false, "docs/SECURITY.md": false, ".github/SECURITY.md": false,
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -334,14 +335,21 @@ func writeFixture(t *testing.T, root, name string, data []byte) {
 
 func TestRepositoryInventory(t *testing.T) {
 	root := initFixture(t)
-	writeFixture(t, root, "README.md", []byte("# Root\n[Guide](docs/guide.md)\n"))
+	policy := securityPolicyFixture()
+	policy["README.md"] += "\n[Guide](docs/guide.md)\n"
+	policy["BACKLOG.md"] = strings.ReplaceAll(policy["BACKLOG.md"], " |\n", " **BL-110 disposition.** Existing gate. |\n")
+	policy["docs/planning/implementation-contract.md"] = "## BL-173 public security policy\n"
+	policy["docs/planning/release-scope.md"] = "## Version 1.0 release gate\n"
+	for name, content := range policy {
+		writeFixture(t, root, name, []byte(content))
+	}
 	writeFixture(t, root, "docs/guide.md", []byte("\xef\xbb\xbf# Guide\n"))
 	writeFixture(t, root, "vendor/upstream/README.md", []byte("Dieses Dokument bleibt unverändert.\n"))
 	writeFixture(t, root, ".gitignore", []byte("build/\n"))
 	writeFixture(t, root, "build/report.md", []byte("Dieses Dokument ist generiert.\n"))
 	writeFixture(t, root, ".github/README.md", []byte("# Contributions\n"))
 	r := checkRepository(root)
-	if len(r.Findings) != 0 || r.DocumentCount != 3 || r.ThirdPartyDocumentCount != 1 {
+	if len(r.Findings) != 0 || r.DocumentCount != len(policy)+2 || r.ThirdPartyDocumentCount != 1 {
 		t.Fatalf("inventory: %+v", r)
 	}
 	// Newly created nonignored documents must not escape the gate.

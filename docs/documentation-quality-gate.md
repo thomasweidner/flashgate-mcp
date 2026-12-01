@@ -54,6 +54,9 @@ The automated rules cover:
   heading or explicit HTML-anchor destinations;
 - complete public-document coverage, stable backlog and sprint IDs, the six canonical semantic human-status values, exact Markdown status-cell rendering (bold for non-terminal values and plain for terminal values), and separate Post-1.0 placement parity;
 - current versus planned product/protocol behavior and release boundaries;
+- the root [public security policy](../SECURITY.md), its required sections,
+  rendered navigation links, the absolute README link used in release archives,
+  and explicit BL-173 obligations in the canonical consumer acceptance rows;
 - existing Windows/Linux build, coverage, lint, metadata, shell, documentation,
   release, and security gates;
 - no private host paths, task infrastructure, or private control-plane
@@ -67,6 +70,28 @@ omitted indentation or quote markers. Multiline findings report the opening
 line of the link or reference definition. Heading fragments are checked
 against ATX/setext headings, duplicate-heading suffixes, and explicit HTML
 anchors.
+
+The public security policy check proves local structure and ownership.
+The policy link check admits inline and used reference links in ordinary
+Markdown paragraphs, headings and table rows. Simple list items and
+explicitly prefixed quotes can contain that prose. A link wrapping an
+image qualifies. The check excludes image labels, fenced code at the
+content boundary after container prefixes, code indentation relative to
+the current list item, and HTML-led blocks. It conservatively excludes
+unproved nested list-item contexts. This defines the gate's proof scope.
+Full GitHub rendering follows GitHub's parser. The general link check
+continues to validate image destinations and unused reference definitions.
+In each marked BL-173 acceptance paragraph, write a rendered contract link
+followed by distinct, affirmative action sentences. Keep explanatory prose
+outside that paragraph. A directive consumes its full sentence with a
+required action and, where applicable, a closed list of objects joined
+by “and.” BL-263 uses “or” only to enumerate evidence conditions that
+each block stable publication. An alternative action, omitted object,
+or duplicate obligation fails the check.
+Operational verification of private reporting and the intended release state
+uses separate evidence under the [stable release gate](planning/release-scope.md#version-10-release-gate).
+Consumer acceptance remains valid after completion when the row retains the
+obligations and points to their evidence.
 
 ## Editorial review
 

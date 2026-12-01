@@ -1,8 +1,12 @@
 # FlashGate MCP Security Model
 
-FlashGate MCP is designed as a secure-by-default local host-operations MCP server. It currently exposes only the filesystem functionality described below.
+Use the [public security policy](../SECURITY.md) for reporting, disclosure
+and security support. This model describes implemented security boundaries,
+accepted targets and residual risks.
 
-Filesystem access is security-sensitive because MCP clients may request operations on local files. For this reason, all filesystem operations are restricted to a configured sandbox root.
+FlashGate MCP currently provides filesystem operations and authorized root
+discovery over local STDIO. Filesystem effects are confined to the selected
+configured root and subject to server-side authorization.
 
 ## Core Security Principles
 
@@ -1075,7 +1079,8 @@ Version 1.0 requires:
 - artifact identity/version verification;
 - atomic update/rollback guidance;
 - no silent automatic update;
-- public security policy and supported-version statement.
+- verification of the [public security policy](../SECURITY.md#release-policy)
+  and its operational evidence under the [stable release gate](planning/release-scope.md#version-10-release-gate).
 
 Build identity is provenance metadata, not a code signature. Release mode
 fails closed unless the exact version tag is checked out and the tree is

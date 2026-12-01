@@ -373,6 +373,9 @@ in the [tool reference](docs/tools.md).
 
 ## Security by design
 
+Report suspected vulnerabilities privately through the
+[security policy](https://github.com/thomasweidner/flashgate-mcp/security/policy).
+
 - **Explicit roots.** Each configured path must be an existing absolute
   directory that passes policy. Missing, relative, nonexistent, file, or denied roots fail
   before tool registration. Expected configuration failures exit with code 3,

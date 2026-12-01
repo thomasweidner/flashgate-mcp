@@ -353,6 +353,7 @@ $requiredPublicPaths = [string[]]@(
     'CHANGELOG.md',
     'CONTRIBUTING.md',
     'README.md',
+    'SECURITY.md',
     'benchmarks/README.md',
     'docs/architecture.md',
     'docs/client-setup.md',

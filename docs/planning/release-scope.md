@@ -453,6 +453,13 @@ status and separate evidence contracts.
 9. the stable Version 1.0 release publishes persistent GitHub Release `v<VERSION>` under the accepted BL-364 five-asset layout, with shared SHA256SUMS, actual provider-digest/download/original-checksum parity, canonical CHANGELOG narrative and complete verification with required temporary evidence within regular Actions retention; reuse BL-363 safe publication and require BL-364 acceptance, including v0.3.0 normalization, without treating prerelease success as passage of this stable gate;
 10. user, administrator, security, and developer documentation matches the released implementation;
 11. breaking-change, compatibility, deprecation, and migration policy is published for post-1.0 releases.
+12. BL-263 verifies the [public security policy](../../SECURITY.md#release-policy)
+    against the exact release candidate and intended stable publication. Check
+    policy completeness, the private reporting channel, the supported-release
+    rules, disclosure responsibility and operational evidence. Missing, invalid,
+    contradictory or unconfirmed required evidence blocks stable publication.
+    Apply the same check to later stable releases. Static document checks provide
+    only local evidence.
 
 ## Related documents
 
