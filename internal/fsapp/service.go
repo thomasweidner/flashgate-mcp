@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
@@ -20,6 +22,8 @@ type Service struct {
 	roots      *roots.Registry
 	session    execution.Session
 	dispatcher *execution.Dispatcher[command, result]
+	discovery  *rootdiscovery.Application
+	catalog    *execution.CatalogRoutes
 }
 
 // NewDirect composes the only active product backend with its protected roots.
@@ -62,7 +66,8 @@ func newDirect(registry *roots.Registry, profile config.EffectiveProfile, genera
 	if err != nil {
 		return nil, err
 	}
-	routes.Audit, err = execution.BindAuditing(recorder, selected, routes.Declarations)
+	routes.Audit, err = execution.BindAuditing(recorder, selected, append(
+		slices.Clone(routes.Declarations), rootdiscovery.Declarations()...))
 	if err != nil {
 		return nil, config.NewError(config.CategoryInvalidConfig, err)
 	}
@@ -75,7 +80,17 @@ func newDirect(registry *roots.Registry, profile config.EffectiveProfile, genera
 	if err != nil {
 		return nil, err
 	}
-	return &Service{roots: registry, session: session, dispatcher: dispatcher}, nil
+	discovery, err := rootdiscovery.BindCurrentProcess(registry, policy, dispatcher.CatalogRoute(), identity, generation, routes.Audit)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := execution.BindCatalogRoutes(map[execution.CatalogRouteID]execution.CatalogRoute{
+		"": dispatcher.CatalogRoute(), rootdiscovery.Route: discovery.CatalogRoute(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Service{roots: registry, session: session, dispatcher: dispatcher, discovery: discovery, catalog: catalog}, nil
 }
 
 func auditCounters(c command, value result) audit.Counters {
@@ -117,13 +132,13 @@ func bindRoutes(registry *roots.Registry, operations fs.Operations) (execution.R
 			})
 		}
 		declarations = append(declarations, execution.Declaration{
-			Key: variant.key(), Operation: operations[action], Operands: operands,
+			Key: variant.key(), Operation: operations[action], Operands: operands, RootUse: variant.rootUse(),
 		})
 	}
-	return execution.Routes[command]{Declarations: declarations, Key: command.key, Resolve: registryResources(registry)}, nil
+	return execution.Routes[command]{Declarations: declarations, Key: command.key, Resolve: registryResources(registry), RootResource: registry}, nil
 }
 
-func registryResources(registry *roots.Registry) func(context.Context, command) ([]execution.Resource, error) {
+func registryResources(rootResource execution.RootResource) func(context.Context, command) ([]execution.Resource, error) {
 	return func(_ context.Context, c command) ([]execution.Resource, error) {
 		_, requested, err := c.declaration()
 		if err != nil {
@@ -131,7 +146,7 @@ func registryResources(registry *roots.Registry) func(context.Context, command) 
 		}
 		resources := make([]execution.Resource, 0, len(requested))
 		for _, operand := range requested {
-			access, limits, err := registry.AccessForRoot(operand.root)
+			access, limits, err := rootResource.AccessForRoot(operand.root)
 			if err != nil {
 				return nil, err
 			}
@@ -169,8 +184,10 @@ func (s *Service) CatalogContext(ctx context.Context, protocol execution.Protoco
 	if err != nil {
 		return execution.CatalogContext{}, err
 	}
-	return s.dispatcher.CatalogContext(request)
+	return s.catalog.Context(request)
 }
+
+func (s *Service) RootDiscovery() *rootdiscovery.Application { return s.discovery }
 
 func (s *Service) OperationKeys(operation execution.OperationID) []execution.OperationKey {
 	return s.dispatcher.OperationKeys(operation)

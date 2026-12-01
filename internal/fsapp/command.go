@@ -92,3 +92,34 @@ func (c command) declaration() (fs.Operation, []requestedResource, error) {
 		return 0, nil, execution.ErrUnsupported
 	}
 }
+
+// These fields are the policy controls consumed by each active operation.
+// Copy and move still use the same-root relationship in registryResources.
+func (c command) rootUse() execution.RootUse {
+	const common = config.RootMaxResultSize | config.RootFollowSymlinks
+	const files = common | config.RootFileTypes
+	switch c.name {
+	case listDirectory:
+		return execution.RootUse{Discoverable: true, Read: true, Fields: files | config.RootMaxScanSize | config.RootMaxListEntries}
+	case readFile:
+		return execution.RootUse{Discoverable: true, Read: true, Fields: files | config.RootMaxFileSize | config.RootMaxScanSize}
+	case pathInfo:
+		return execution.RootUse{Discoverable: true, Read: true, Fields: files}
+	case writeFile:
+		return execution.RootUse{Discoverable: true, Write: true, Fields: files | config.RootMaxFileSize | config.RootMaxWriteSize}
+	case makeDirectory:
+		return execution.RootUse{Discoverable: true, Write: true, Fields: common}
+	case deletePath:
+		fields := files | config.RootMaxScanSize
+		if c.recursive {
+			fields |= config.RootMaxDeleteEntries
+		}
+		return execution.RootUse{Discoverable: true, Write: true, Fields: fields}
+	case copyPath:
+		return execution.RootUse{Discoverable: true, Read: true, Write: true, Fields: files | config.RootMaxFileSize | config.RootMaxWriteSize | config.RootMaxScanSize}
+	case movePath:
+		return execution.RootUse{Discoverable: true, Write: true, Fields: files}
+	default:
+		return execution.RootUse{}
+	}
+}

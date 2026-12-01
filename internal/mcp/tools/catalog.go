@@ -168,6 +168,7 @@ func (r *Registry) PrepareView(ctx handlers.Context) (*CatalogView, error) {
 	}
 	composition := scope.Composition()
 	view := &CatalogView{composition: composition, entries: make(map[string]registeredTool)}
+	active := make(map[execution.CatalogRoute]map[execution.OperationKey]bool)
 	for _, registration := range r.master.tools {
 		route, found := composition.Route(registration.route)
 		if !found {
@@ -193,6 +194,12 @@ func (r *Registry) PrepareView(ctx handlers.Context) (*CatalogView, error) {
 		if len(keys) == 0 {
 			continue
 		}
+		if active[route] == nil {
+			active[route] = make(map[execution.OperationKey]bool)
+		}
+		for _, key := range keys {
+			active[route][key] = true
+		}
 		entry.variants = keys
 		entry.route = registration.route
 		entry.outcomes = slices.DeleteFunc(slices.Clone(entry.outcomes), func(outcome CatalogOutcome) bool {
@@ -201,6 +208,9 @@ func (r *Registry) PrepareView(ctx handlers.Context) (*CatalogView, error) {
 		name := entry.tool.Name()
 		view.order = append(view.order, name)
 		view.entries[name] = entry
+	}
+	if !composition.RootSourcesCovered(active) {
+		return nil, fmt.Errorf("unmeasured root discovery source: %w", execution.ErrMismatch)
 	}
 	return view, nil
 }
@@ -287,6 +297,14 @@ func (v *CatalogView) ResultContract(name string) ResultContract {
 
 func (v *CatalogView) OperationKeys(name string) []execution.OperationKey {
 	return slices.Clone(v.entries[name].variants)
+}
+
+func (v *CatalogView) Route(name string) (execution.CatalogRoute, bool) {
+	entry, found := v.entries[name]
+	if !found {
+		return execution.CatalogRoute{}, false
+	}
+	return v.composition.Route(entry.route)
 }
 
 func (v *CatalogView) Outcomes(name string) []CatalogOutcome {

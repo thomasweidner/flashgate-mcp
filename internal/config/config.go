@@ -91,6 +91,7 @@ type RootID string
 // RootDefinition is a value snapshot of a configured root.
 type RootDefinition struct {
 	ID              RootID
+	Title           string
 	Path            string
 	Access          capability.Set
 	Limits          resource.Limits
@@ -103,6 +104,7 @@ type RootDefinition struct {
 type rootFields struct {
 	resourceFields
 	fileTypeFields
+	Title           *string      `toml:"title"`
 	Path            string       `toml:"path"`
 	Policy          *policyID    `toml:"policy"`
 	Access          accessFields `toml:"access"`

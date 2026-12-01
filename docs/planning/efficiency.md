@@ -228,16 +228,26 @@ selects its entry and catalog class by exact source policy, revision,
 effective profile and transport. A missing, stale or conflicting binding fails
 the acceptance gate. A synthetic fixture cannot satisfy an executable binding.
 
-Version 1.0 compositions use these bounded planning classes until their owners
-measure and bind the actual output:
+The capacity limits cover planned growth. The validated catalog for every
+activated route also has exact independently measured regression evidence.
 
-| Effective class | Catalog ceiling | Composition |
-|---|---|---|
-| R, safe read | `catalog-read` field and wire limits, with an additional planning ceiling of 750 approximate framed catalog tokens | Authorized read base only |
-| F, standard filesystem | `catalog-write` field and wire limits within the original planning envelope of about 2,000 approximate tokens | Explicit filesystem base with only the approved operations |
-| O, opt-in | At most the `catalog-write` field and wire limits for the whole effective view | Explicitly approved profile or composition for bounded search, process, command, diagnostics or other optional capabilities |
+| Hard limit | R, Safe Read | F, Standard Filesystem | O, 1.0 Opt-in | O, Extended |
+|---|---:|---:|---:|---:|
+| Tools | 16 | 32 | 48 | 128 |
+| Name bytes | 512 | 1024 | 1536 | 4096 |
+| Title bytes | 1024 | 2048 | 3072 | 8192 |
+| Description bytes | 4096 | 8192 | 12288 | 32768 |
+| Input schema bytes | 12288 | 32768 | 49152 | 131072 |
+| Output schema bytes | 12288 | 32768 | 49152 | 131072 |
+| Result bytes | 24526 | 65486 | 98254 | 262094 |
+| Framed response bytes | 24576 | 65536 | 98304 | 262144 |
+| Overhead bytes | 24576 | 65536 | 98304 | 262144 |
+| Approximate framed tokens | 6144 | 16384 | 24576 | 65536 |
 
-The wire JSON is the source for the named limits. Approximate tokens are
+`catalog-read` and `catalog-write` implement R and F in the wire JSON. The
+O columns define future planning ceilings for explicitly authorized
+Version 1.0 and extended opt-in compositions. Their owners must supply
+executable bindings before activation. Approximate tokens are
 `ceil(UTF8Bytes / 4)`. Apply this independently to the aggregate frame or
 field, with no addition of separately rounded values. For future transports,
 keep the same effective catalog ceiling for the JSON-RPC message plus the
@@ -262,15 +272,13 @@ contain each name at most once. An unknown combination or one that exceeds
 any effective limit fails its acceptance gate. Per-family limits cannot be
 added to raise the effective ceiling. Keep authorization checks on direct calls.
 
-The measured baseline leaves room for limited schema evolution. The two
-catalog count ceilings allow two additional slots over the measured baseline
-in each class. The remaining frame headroom may be smaller than the cost of
-using those slots. Field caps bound descriptive and schema growth independently
-of the whole frame. Existing candidates fit both historical planning targets.
-Placing all Version 1.0 families into one default view would exceed the
-standard count ceiling. Profile owners can measure a smaller authorized view
-or compact equivalent schemas and text. The ceilings never justify omitting
-required schema constraints or silently trimming tools from an accepted profile.
+Keep the field and framing checks independent. A larger class requires an
+approved composition binding. Runtime, resource and transport limits apply
+in addition. For each authorized change, record the actual tool inventory,
+field and schema totals, result and framed response bytes, revision and
+transport overhead, approximate tokens, and the measured delta and its cause.
+Authorized changes within the bound class update the existing evidence under
+their owner. The earlier reference captures retain their historical meaning.
 
 ## Compact server instructions
 

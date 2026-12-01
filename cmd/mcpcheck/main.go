@@ -58,10 +58,12 @@ var requiredNativeFamilies = []string{
 	"TestMCPConformancePingSTDIO", "TestMCPConformancePingRevisionIsolation",
 	"TestMCPConformancePingRegistryIndependence",
 	"TestMCPConformanceWireEfficiency", "TestMCPConformanceWireEfficiencyGateMutations",
+	"TestNamedRootDiscoveryWire", "TestNamedRootDiscoveryEmptyAndFullPagination",
+	"TestNamedRootTitleValidation", "TestNamedRootDiscoveryAudit", "TestCatalogBudgetClasses",
 	"TestStatelessCandidateWire", "TestStatelessMetadataAndProductionGate",
 }
 
-const nativeTestPattern = "Test(MCPConformance|Stateless|ProtocolRevision|Filesystem.*Wire|ToolsListWire)"
+const nativeTestPattern = "Test(MCPConformance|Stateless|ProtocolRevision|Filesystem.*Wire|ToolsListWire|NamedRoot|CatalogBudgetClasses)"
 const serverPackage = "github.com/thomasweidner/flashgate-mcp/cmd/server"
 
 var nativeSelection = regexp.MustCompile(nativeTestPattern)
@@ -178,11 +180,13 @@ var nativeSubtests = map[string]string{
 		private_error_payload relocated_payload size_increase_with_identical_semantics stale_budget
 		stale_error_budget trailing_whitespace unapproved_optional_composition`,
 	"TestMCPConformanceWireNegatives":               "read-file-encoding",
+	"TestNamedRootDiscoveryAudit":                   "healthy=true healthy=false",
+	"TestNamedRootDiscoveryWire":                    "2025-11-25/write=false 2025-11-25/write=true 2026-07-28/write=false 2026-07-28/write=true",
 	"TestProtocolRevisionWire":                      "server_discover_as_first_request supported_initialize unsupported_proposal_through_initialize",
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "cbdaeeb9c9ef20088681584858cffa970b16db8232f195bf0e4b528c25f825bc"
+const nativeSubtestSourceSHA256 = "7a49b5483d3837a987b3b2118214dee19fe4652c48676736052f18494a93d6b9"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

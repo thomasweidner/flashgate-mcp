@@ -27,6 +27,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 )
 
 var updateMCPSnapshots = flag.Bool("update-mcp-snapshots", false, "explicitly replace reviewed MCP wire snapshots")
@@ -118,7 +119,18 @@ func mcpCompleteCase(operation execution.OperationID, arguments, denied, field s
 }
 
 func mcpToolCases() map[string]mcpToolCase {
+	structured := []protocol.ContentBlock{protocol.NewTextContent("See structuredContent for the result.")}
 	cases := map[string]mcpToolCase{
+		"list_roots": {operations: []mcpOperationCase{
+			mcpReferenceOperation(rootdiscovery.ListOperation, "complete", mcpSuccessCase{
+				arguments: `{"after_root_id":"work"}`, field: "roots", want: []any{}, content: structured,
+			}),
+		}, denied: `{"limit":0}`, readOnly: true, errors: discoveryErrors(false)},
+		"get_root_info": {operations: []mcpOperationCase{
+			mcpReferenceOperation(rootdiscovery.InfoOperation, "complete", mcpSuccessCase{
+				arguments: `{"root_id":"work"}`, field: "root_id", want: "work", content: structured,
+			}),
+		}, denied: `{"root_id":"foreign"}`, readOnly: true, errors: discoveryErrors(true)},
 		"list_directory": {operations: []mcpOperationCase{
 			mcpReferenceOperation(fsapp.ListOperation, "complete", mcpSuccessCase{`{"root_id":"work","path":"."}`, "entries", []any{map[string]any{"name": "seed.txt", "isDir": false, "size": json.Number("4")}}, []protocol.ContentBlock{protocol.NewTextContent("See structuredContent for the result.")}}),
 		}, denied: `{"root_id":"work","path":"../outside"}`, readOnly: true, errors: mcpFilesystemErrors(`{"root_id":"work","path":"."}`, map[string]mcpErrorCase{
@@ -251,7 +263,6 @@ func mcpRegistry(t *testing.T, readOnly bool) (*tools.Registry, string) {
 }
 
 func mcpRegistryWithLimit(t *testing.T, readOnly bool, maxFileBytes int64) (*tools.Registry, string) {
-	t.Helper()
 	return mcpWireRegistry(t, readOnly, maxFileBytes, fs.DefaultLimits(), nil)
 }
 
@@ -261,12 +272,34 @@ func mcpWireRegistry(t *testing.T, readOnly bool, maxFileBytes int64, limits fs.
 	if err := os.WriteFile(filepath.Join(root, "seed.txt"), []byte("seed"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	local := testRootRegistry(t, root, limits)
+	local, profile := testRootProfile(t, root, limits, readOnly)
 	var filesystem fs.FileSystem = local
 	if wrap != nil {
 		filesystem = wrap(local)
 	}
-	return requireToolRegistry(t, filesystem, maxFileBytes, readOnly), root
+	registry := requireToolRegistry(t, filesystem, maxFileBytes, readOnly)
+	app, err := fsapp.NewDirect(local, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := app.CatalogContext(t.Context(), execution.MCP20251125)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range rootdiscovery.Declarations() {
+		bind, err := scope.BindInvocation(rootdiscovery.Route, []execution.OperationKey{spec.Key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		build := tools.NewListRootsTool
+		if spec.Key.Name == rootdiscovery.InfoOperation {
+			build = tools.NewGetRootInfoTool
+		}
+		if err := registry.Register(build(app.RootDiscovery(), bind.Request())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return registry, root
 }
 
 func mcpEffectiveRegistry(t testing.TB, readOnly bool, maxFileBytes int64, limits fs.Limits, version string) (*tools.Registry, *tools.CatalogView, string) {
@@ -428,7 +461,7 @@ func mcpInventory(definitions []protocol.Tool, cases map[string]mcpToolCase, rea
 		if len(test.operations) == 0 || test.denied == "" {
 			return fmt.Errorf("missing executable contract case for %q", definition.Name)
 		}
-		if err := mcpErrorCoverage(test.errors); err != nil {
+		if err := mcpErrorCoverage(test.errors, discoveryTool(definition.Name)); err != nil {
 			return fmt.Errorf("%s: %w", definition.Name, err)
 		}
 	}
@@ -613,7 +646,9 @@ func TestMCPConformanceSnapshots(t *testing.T) {
 					}
 					operationCases[definition.Name] = measured
 					fresh, _, _ := mcpEffectiveRegistry(t, readOnly, wireFileLimit, fs.DefaultLimits(), version)
-					mcpRequireSchemaInstance(t, definition.Name+"/denied/inputSchema", schema.input, []byte(test.denied))
+					if definition.Name != "list_roots" {
+						mcpRequireSchemaInstance(t, definition.Name+"/denied/inputSchema", schema.input, []byte(test.denied))
+					}
 					denied := mcpResult(t, mcpRouter(fresh, version == revision.Stateless), "tools/call", `{"name":"`+definition.Name+`","arguments":`+test.denied+`}`, version)
 					mcpCheckRevisionResult(t, denied, version, false)
 					if decoded, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, denied)); err != nil || !decoded.IsError {

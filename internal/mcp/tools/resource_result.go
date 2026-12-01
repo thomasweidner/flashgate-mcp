@@ -70,6 +70,10 @@ func prepareResult(ctx context.Context, filesystem fs.FileSystem, id config.Root
 	if err != nil {
 		return ToolResult{}, mapFilesystemError(err)
 	}
+	return prepareResultLimit(ctx, limits.Result, result, contract)
+}
+
+func prepareResultLimit(ctx context.Context, limit int64, result ToolResult, contract ResultContract) (ToolResult, error) {
 	wrapped, err := contract.wrap(ctx, result)
 	if err != nil {
 		if err == errToolResultLimit {
@@ -77,8 +81,7 @@ func prepareResult(ctx context.Context, filesystem fs.FileSystem, id config.Root
 		}
 		return ToolResult{}, err
 	}
-	limit := resource.ResultLimit(ctx, limits.Result)
-	if !wrappedResultFits(wrapped, limit) {
+	if !wrappedResultFits(wrapped, resource.ResultLimit(ctx, limit)) {
 		return ToolResult{}, mapFilesystemError(fs.ErrLimitExceeded)
 	}
 	result.prepared = &wrapped

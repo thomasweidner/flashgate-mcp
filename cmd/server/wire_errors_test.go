@@ -51,14 +51,34 @@ func mcpFilesystemErrors(validArguments string, cases map[string]mcpErrorCase) m
 	return cases
 }
 
-func mcpErrorCoverage(cases map[string]mcpErrorCase) error {
+func discoveryTool(name string) bool { return name == "list_roots" || name == "get_root_info" }
+
+func discoveryErrors(detail bool) map[string]mcpErrorCase {
+	cases := map[string]mcpErrorCase{
+		"invalid_arguments":     {reason: "The list denial fixture exercises closed argument admission."},
+		"not_found":             {reason: "A list may be empty and never tests root existence."},
+		"limit_exceeded":        {reason: "The discovery result limit is exercised with a caller-specific response allowance."},
+		"access_denied":         {reason: "Catalog denial is opaque. Required audit failures have separate audit evidence."},
+		"already_exists":        {reason: "Discovery creates no resource."},
+		"unsupported_path_type": {reason: "Discovery accepts root IDs without filesystem paths."},
+		"unsupported_operation": {reason: "Unsupported operations cannot authorize discovery."},
+		"invalid_text_encoding": {reason: "Discovery reads no file contents."},
+	}
+	if detail {
+		cases["invalid_arguments"] = mcpErrorCase{arguments: `{"root_id":"work","fields":["internal"]}`}
+		cases["not_found"] = mcpErrorCase{reason: "The detail denial fixture exercises absent or hidden IDs."}
+	}
+	return cases
+}
+
+func mcpErrorCoverage(cases map[string]mcpErrorCase, rootDiscovery bool) error {
 	for _, category := range mcpAdditionalErrorCategories {
 		test, ok := cases[category]
 		if !ok {
 			return fmt.Errorf("missing error applicability for %s", category)
 		}
 		if test.arguments == "" {
-			if strings.TrimSpace(test.reason) == "" || category == "access_denied" || category == "invalid_arguments" {
+			if strings.TrimSpace(test.reason) == "" || (!rootDiscovery && (category == "access_denied" || category == "invalid_arguments")) {
 				return fmt.Errorf("missing applicable error fixture for %s", category)
 			}
 			if test.setup != nil || test.backendError != nil || test.tightLimits || test.copiedBytes != 0 {

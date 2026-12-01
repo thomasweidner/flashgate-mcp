@@ -38,7 +38,7 @@ func TestProductionToolAuthorization(t *testing.T) {
 	if err := admitProfile(registry); err != nil {
 		t.Fatal(err)
 	}
-	if len(registry.List()) != 8 {
+	if len(registry.List()) != 10 {
 		t.Fatal("missing production registrations")
 	}
 	for _, tool := range registry.List() {

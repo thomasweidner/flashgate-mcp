@@ -39,7 +39,7 @@ func BindAuditing(recorder *audit.Recorder, selected []string, declarations []De
 		for _, declaration := range declarations {
 			key := declaration.Key
 			if selection == string(key.Name) || selection == string(key.Name)+":"+string(key.Variant) ||
-				selection == riskSelection(declaration.Operation.Risk()) {
+				selection == riskSelection(declaration.risk()) {
 				matched, required[key] = true, true
 			}
 		}
@@ -111,7 +111,7 @@ func (a *Auditing) decision(binding *dispatchBinding, request Request, declarati
 		Phase:   audit.Decision, Reason: auditReason(failure, true), Caller: string(request.Caller().ID()), Original: original,
 		Origin: string(request.Caller().Origin()), Policy: string(binding.id), Profile: string(binding.policy.profile.ID()),
 		Operation: string(declaration.Key.Name), Variant: string(declaration.Key.Variant),
-		Risk: uint8(declaration.Operation.Risk()),
+		Risk: uint8(declaration.risk()),
 	}
 	for _, id := range declaration.Operation.Requirement().IDs() {
 		observation.Requirements = append(observation.Requirements, string(id))

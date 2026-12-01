@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	filesystem "github.com/thomasweidner/flashgate-mcp/internal/fs"
@@ -19,6 +20,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
@@ -79,20 +81,28 @@ func declaredAuthorizationWireRoutes(t *testing.T, policy revision.Policy) []mcp
 		registered[name] = keys
 		names = append(names, name)
 	}
+	for _, spec := range rootdiscovery.Declarations() {
+		name := "list_roots"
+		if spec.Key.Name == rootdiscovery.InfoOperation {
+			name = "get_root_info"
+		}
+		registered[name] = []execution.OperationKey{spec.Key}
+		names = append(names, name)
+	}
 	for _, version := range policy.Supported() {
 		view, err := registry.PrepareView(handlers.Context{Context: t.Context(), ProtocolVersion: version})
 		if err != nil {
 			t.Fatal(err)
 		}
 		composition := view.Composition()
-		binding, ok := composition.Route("")
-		if !ok {
-			t.Fatal("production filesystem catalog has no execution route")
-		}
 		if len(view.List()) != len(registered) {
 			t.Fatalf("revision %s has %d tools in the fully granted view, want %d", version, len(view.List()), len(registered))
 		}
 		for _, name := range names {
+			binding, ok := view.Route(name)
+			if !ok {
+				t.Fatalf("production catalog has no execution binding for %s", name)
+			}
 			keys := registered[name]
 			if got := view.OperationKeys(name); !slices.Equal(got, keys) {
 				t.Fatalf("revision %s tool %q has operations %v, want all declarations %v", version, name, got, keys)
@@ -181,6 +191,23 @@ func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire
 		fixture.Cases = append(fixture.Cases, authorizationWireCase(route, wire, name, root, boundary))
 	}
 	add("allow-"+wire.variant, "work", mcptest.AuthorizationAllowed)
+	if discoveryTool(route.Tool) {
+		fixture.Cases = append(fixture.Cases, mcptest.AuthorizationCase{
+			Name: "no-qualifying-operation", Boundary: mcptest.AuthorizationDeniedBeforeDispatch, Outcome: "invalid_params",
+			Exercise: func(t *testing.T) mcptest.AuthorizationObservation {
+				root := t.TempDir()
+				profile := catalogProfileCase{grants: []capability.ID{}, ceiling: capability.RiskHigh}
+				registry := catalogTestRegistry(t, root, profile, string(route.Protocol), catalogRootRights, nil)
+				return observeAuthorizationFixture(t, registry, root, route, wire, json.RawMessage(wire.success.arguments),
+					mcptest.AuthorizationDeniedBeforeDispatch, "invalid_params")
+			},
+		})
+		if route.Operation.Name == rootdiscovery.InfoOperation {
+			fixture.Cases = append(fixture.Cases, runAuthorizationWireCase(route, wire, "hidden-root", "deny-all-alias",
+				mcptest.AuthorizationDeniedAfterDispatch, "not_found", "", nil))
+		}
+		return fixture
+	}
 	fixture.Cases = append(fixture.Cases, rootPolicyWireCases(route, wire)...)
 	for i, scenario := range fixture.Cases {
 		proofs := rootPolicyNativeEvidence(route.Operation, scenario.Name)
@@ -243,6 +270,16 @@ func authorizationWireCases(t *testing.T, route mcptest.AuthorizationRoute, wire
 func authorizationWireObligations(key execution.OperationKey) []mcptest.AuthorizationObligation {
 	pre := mcptest.AuthorizationDeniedBeforeDispatch
 	late := mcptest.AuthorizationDeniedAfterDispatch
+	if key.Name == rootdiscovery.InfoOperation || key.Name == rootdiscovery.ListOperation {
+		obligations := []mcptest.AuthorizationObligation{
+			{Name: "allow-complete", Boundary: mcptest.AuthorizationAllowed, Outcome: "complete"},
+			{Name: "no-qualifying-operation", Boundary: pre, Outcome: "invalid_params"},
+		}
+		if key.Name == rootdiscovery.InfoOperation {
+			obligations = append(obligations, mcptest.AuthorizationObligation{Name: "hidden-root", Boundary: late, Outcome: "not_found"})
+		}
+		return obligations
+	}
 	obligations := map[execution.OperationID][]mcptest.AuthorizationObligation{
 		fsapp.ListOperation:   {{Name: "no-read", Boundary: pre}},
 		fsapp.ReadOperation:   {{Name: "no-read", Boundary: pre}, {Name: "excluded-source", Boundary: late}},
@@ -419,7 +456,7 @@ func authorizationAllowedPoststate(t *testing.T, operation execution.OperationID
 	}
 	want := maps.Clone(before)
 	switch operation {
-	case fsapp.ListOperation, fsapp.ReadOperation, fsapp.StatOperation:
+	case fsapp.ListOperation, fsapp.ReadOperation, fsapp.StatOperation, rootdiscovery.ListOperation, rootdiscovery.InfoOperation:
 	case fsapp.WriteOperation:
 		want[fields.Path] = authorizationDiskEntry{content: fields.Content}
 	case fsapp.MkdirOperation:

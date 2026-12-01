@@ -241,6 +241,7 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 				if tc.writable {
 					want = append(want, "write_file", "create_directory", "delete_path", "copy_path", "move_path")
 				}
+				want = append(want, "list_roots", "get_root_info")
 				if !slices.Equal(names, want) {
 					t.Fatalf("catalog = %v, want %v", names, want)
 				}
@@ -310,6 +311,12 @@ func TestProfileWireRejectsMissingAndOverBudgetBindings(t *testing.T) {
 		{"missing entry case", "missing profile wire case", func(b *activationBudgets, _ *wireSnapshot) { delete(b.Cases, "initialize///entry") }},
 		{"missing call fixture", "missing profile wire case", func(_ *activationBudgets, s *wireSnapshot) { delete(s.Calls["read_file"], "success") }},
 		{"stale revision", "invalid profile wire binding", func(_ *activationBudgets, s *wireSnapshot) { s.Revision = "unknown" }},
+		{"wrong catalog class", "catalog budget class differs", func(b *activationBudgets, _ *wireSnapshot) {
+			key := "tools/list///" + name
+			entry := b.Cases[key]
+			entry.Class = "catalog-write"
+			b.Cases[key] = entry
+		}},
 		{"missing operation inventory", "operation fixture inventory", func(_ *activationBudgets, s *wireSnapshot) { delete(s.OperationCases, "read_file") }},
 		{"stale operation variant", "invalid or duplicate operation fixture", func(_ *activationBudgets, s *wireSnapshot) {
 			s.OperationCases["read_file"][0].Operation = "filesystem.read/stale"

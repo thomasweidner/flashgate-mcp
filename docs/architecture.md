@@ -49,7 +49,7 @@ The current implementation is a layered Go application using MCP JSON-RPC over S
 
 - one authoritative TOML configuration per instance;
 - JSON-RPC validation, routing, initialization, `tools/list`, and `tools/call`;
-- eight filesystem tools;
+- eight filesystem operations and two named-root discovery tools;
 - an immutable registry of [named data roots](configuration.md#named-roots)
   with explicit operands and [effective root access](configuration.md#named-policies);
 - a shared capability catalog for profile grants, root access and reviewed
@@ -335,6 +335,16 @@ Typed command definitions resolve a command ID to a server-approved executable p
 A future synchronous `run_command` remains a wrapper over the Managed Process Engine, not a second engine.
 
 ## Profiles, capabilities, and named roots
+
+The transport-neutral root discovery application reads immutable registry
+snapshots behind the typed dispatcher. Operation declarations identify the
+root operand binding and the applicable discovery fields. The central model
+checks each operation's full capability requirements, risk, actual backend
+support, and all operand roles before qualifying a root. The MCP catalog
+validates the root sources against the actual authorized tool view for its
+revision. Only admitted use contributes flags or capabilities to a summary.
+The current process identity and caller policy are checked through result
+release. See the [BL-352 implementation contract](planning/implementation-contract.md#bl-352-named-root-discovery).
 
 Profiles determine tool exposure and policy composition; server-side authorization remains authoritative.
 

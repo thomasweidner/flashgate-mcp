@@ -281,7 +281,10 @@ Role defaults and the TOML schema remain compatible.
 
 The removed names have no aliases and return generic Invalid params. Refresh
 `tools/list`, replace old calls, and update expected results. Default discovery
-contains three tools. The explicit `write` profile contains eight.
+contains five tools. The explicit `write` profile contains ten. Both
+include `list_roots` and `get_root_info` under derived authorization.
+Existing valid TOML works as written. Root titles are optional display
+metadata for authorized callers.
 
 ## Input and operation semantics
 
@@ -356,7 +359,7 @@ receipts still offer a compact JSON text copy within the 8 KiB compatibility bud
 Read authoritative metadata from `structuredContent`, including
 `exists:false` for a genuinely missing path. Successful calls omit `isError`.
 
-Runtime `outputSchema` is implemented for all eight tools. The catalog's
+Runtime `outputSchema` is implemented for all published tools. The catalog's
 `resultSchema` describes the same domain result, not the entire JSON-RPC or
 MCP wrapper. Version 0.2.0 moves expected failures of registered tools from JSON-RPC
 Invalid params into MCP `result` with `isError:true`. Decode the text JSON

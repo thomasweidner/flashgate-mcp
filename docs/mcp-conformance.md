@@ -119,6 +119,12 @@ profile. Input roots must be closed objects. Output roots describe success
 objects. Error responses follow the separate tool and JSON-RPC error tests.
 Future effective profiles extend the shared matrix under BL-110.
 
+The Read and Write paths bind exact inventory, definitions, outcomes and
+revision-specific wire measurements to the R and F hard classes. The
+named-root cases cover closed inputs and success schemas, protected root
+errors, derived operation eligibility, and compact structured delivery.
+See the [catalog budget contract](planning/efficiency.md#tool-catalog-and-initialization-budgets).
+
 The vendored test compiler pins Draft 2020-12 and rejects other dialect
 declarations. Published schemas omit `$schema`. Reference resolution uses
 the registered schema and embedded standard metaschemas. Missing external

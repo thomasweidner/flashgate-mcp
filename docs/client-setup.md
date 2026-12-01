@@ -62,11 +62,13 @@ Omit `profiles.active` to use `read`. Mutations require a writable
 [profile](configuration.md#profiles) and explicit
 [write access](configuration.md#named-policies) on the selected root.
 
-Read-only discovery returns exactly these three tools, in this order:
+Read-only discovery returns these tools in order:
 
 1. `list_directory`
 2. `read_file`
 3. `get_path_info`
+4. `list_roots`
+5. `get_root_info`
 
 The current mutation names are `write_file`, `create_directory`, `delete_path`,
 `copy_path`, and `move_path`. In read-only mode they are unavailable. Removed
@@ -82,7 +84,7 @@ activating the client entry. Use a strict MCP result decoder: syntactically
 valid JSON and domain fields alone are not sufficient.
 
 After activation, verify initialization, `serverInfo.name=flashgate`, the
-three-tool discovery list, a directory listing, ordinary file reads, names with
+five-tool discovery list, a directory listing, ordinary file reads, names with
 spaces or Unicode characters, and existing and missing path metadata. Verify
 that out-of-root traversal is denied, and use the provided negative tests to
 check every unavailable mutation and removed tool name. Compare root contents

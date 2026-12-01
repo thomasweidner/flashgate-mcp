@@ -144,7 +144,7 @@ func annotationWireScenario(route mcptest.AuthorizationRoute, name string, nativ
 		}
 	}
 	switch name {
-	case "deny-all-exact-id", "risk-denied", "ordinary-source-missing":
+	case "deny-all-exact-id", "risk-denied", "ordinary-source-missing", "hidden-root":
 		return true
 	case "audited-copy", "audit-store-source", "audit-store-target":
 		return route.Protocol != execution.MCP20260728
@@ -214,7 +214,9 @@ func annotationWireRequirements(t *testing.T, routes []mcptest.AuthorizationRout
 					obligation.Outcome = strings.TrimPrefix(obligation.Name, "allow-")
 					allow = allow || obligation.Boundary == mcptest.AuthorizationAllowed
 				case strings.HasPrefix(obligation.Name, "no-"):
-					obligation.Outcome = "access_denied"
+					if obligation.Outcome == "" {
+						obligation.Outcome = "access_denied"
+					}
 					deny = deny || obligation.Boundary == mcptest.AuthorizationDeniedBeforeDispatch
 				case !annotationWireScenario(route, obligation.Name, name == "absent" || name == "conflicting"):
 					continue

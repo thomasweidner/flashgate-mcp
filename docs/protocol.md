@@ -43,7 +43,7 @@ The current server:
 - writes protocol messages only to stdout;
 - uses a typed result contract for every registered tool and transmits file
   text and directory entries once;
-- exposes successful `outputSchema` definitions for the current eight tools;
+- exposes successful `outputSchema` definitions for all admitted tools;
 - exposes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations for every current tool;
 - returns expected registered-tool failures as `isError:true` results with one compact JSON text block containing only `category` and `message`, and no `structuredContent`; request failures, unavailable names, and internal failures remain JSON-RPC errors. See the [error contract](tools.md#machine-readable-tool-errors).
 

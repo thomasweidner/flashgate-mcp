@@ -15,6 +15,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
@@ -99,15 +100,39 @@ func registryForApplication(application *fsapp.Service, maxFileSize int64) (*too
 				return route.build(filesystem).Execute(ctx.Context, arguments)
 			},
 		}
-		for _, revision := range []execution.Protocol{execution.MCP20251125, execution.MCP20260728} {
-			definition.Representations = append(definition.Representations, tools.CatalogRepresentation{
-				Support:  tools.CatalogSupport{Revision: revision, Backend: execution.CurrentProcess, Origin: execution.InheritedSTDIO, Platform: runtime.GOOS},
-				Metadata: metadata, Variants: operationKeys, Outcomes: outcomes,
-			})
-		}
+		definition.Representations = currentRepresentations(metadata, operationKeys, outcomes)
 		definitions = append(definitions, definition)
 	}
+	discovery := application.RootDiscovery()
+	for _, route := range []struct {
+		operation execution.OperationID
+		build     func(*rootdiscovery.Application, execution.Request) tools.Tool
+	}{
+		{rootdiscovery.ListOperation, tools.NewListRootsTool},
+		{rootdiscovery.InfoOperation, tools.NewGetRootInfoTool},
+	} {
+		key := execution.OperationKey{Name: route.operation, Variant: execution.DefaultVariant}
+		definitions = append(definitions, &tools.CatalogTool{
+			Route: rootdiscovery.Route,
+			Handle: func(ctx handlers.Context, invocation execution.CatalogInvocation, arguments json.RawMessage) (tools.ToolResult, error) {
+				return route.build(discovery, invocation.Request()).Execute(ctx.Context, arguments)
+			},
+			Representations: currentRepresentations(route.build(nil, execution.Request{}), []execution.OperationKey{key},
+				[]tools.CatalogOutcome{{Operation: key, Result: "complete"}}),
+		})
+	}
 	return tools.NewCatalog(bind, validateProfileView, definitions...)
+}
+
+func currentRepresentations(metadata tools.Tool, keys []execution.OperationKey, outcomes []tools.CatalogOutcome) []tools.CatalogRepresentation {
+	var representations []tools.CatalogRepresentation
+	for _, revision := range []execution.Protocol{execution.MCP20251125, execution.MCP20260728} {
+		representations = append(representations, tools.CatalogRepresentation{
+			Support:  tools.CatalogSupport{Revision: revision, Backend: execution.CurrentProcess, Origin: execution.InheritedSTDIO, Platform: runtime.GOOS},
+			Metadata: metadata, Variants: keys, Outcomes: outcomes,
+		})
+	}
+	return representations
 }
 
 type filesystemTool func(fs.FileSystem) tools.Tool

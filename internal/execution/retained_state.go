@@ -367,7 +367,7 @@ func (d *Dispatcher[C, R]) DispatchRetaining(ctx context.Context, request Reques
 		return zero, nil, ErrDenied
 	}
 	defer request.unlockRetainedAuthority()
-	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding.operations)
+	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding)
 	if err == nil && declaration.Creates == nil {
 		err = ErrMismatch
 	}
@@ -434,7 +434,7 @@ func (d *Dispatcher[C, R]) DispatchRetained(ctx context.Context, request Request
 		d.auditing.decision(d.binding, request, Declaration{}, nil, ErrInvalidStateReference, nil)
 		return ErrInvalidStateReference
 	}
-	declaration, err := d.authorizer.authorizeAction(ctx, request, command, d.binding.operations)
+	declaration, err := d.authorizer.authorizeAction(ctx, request, command, d.binding)
 	if err != nil {
 		d.auditing.decision(d.binding, request, declaration, nil, err, nil)
 		return ErrStateAccessDenied

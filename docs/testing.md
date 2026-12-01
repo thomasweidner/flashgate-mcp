@@ -627,12 +627,12 @@ On Linux:
 bash scripts/smoke-startup-negative.sh
 ```
 
-The default smoke validates `initialize`, the exact eight-tool `tools/list`,
+The default smoke validates `initialize`, the exact ten-tool `tools/list`,
 `list_directory`, `read_file`, existing and missing path metadata, and
 `move_path` rename behavior. It checks closed envelopes and one text block
 per current tool, exact file text with size-only metadata, a directory text
 summary with structured entries, and compact JSON parity for small metadata.
-The read-only variant verifies the exact three-tool profile and tests generic
+The read-only variant verifies the exact five-tool profile and tests generic
 Invalid params for all five write-capable names. The negative smoke covers
 removed names, request errors, notification silence, and safe traversal denial.
 

@@ -563,6 +563,14 @@ Tool registration reflects effective capability but execution checks remain auth
 
 ### Descriptive metadata and authorization
 
+Named-root discovery exposes only roots for which the caller can use a
+fully authorized, active operation. An administrator may publish a title
+for an eligible root. Titles, schema fields, and backend presence supply
+no rights. A detail lookup gives the same error for valid hidden and
+unknown IDs. Pagination uses only visible IDs for continuation. It does
+not probe cursor existence or report concealed item counts. Root paths,
+exclusions and policy or backend identities remain private.
+
 MCP tool annotations describe behavior for discovery. Tool titles, content
 and resource annotations, and unknown descriptive metadata carry the same
 limited authority regardless of origin, shape or value. FlashGate derives

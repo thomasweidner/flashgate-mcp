@@ -8,7 +8,35 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/benchmark"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/catalogbudget"
 )
+
+func TestCatalogBudgetClasses(t *testing.T) {
+	budgets := loadServerWireBudgets(t)
+	for _, row := range []struct {
+		class                         string
+		count, bytes, schemas, tokens uint64
+	}{
+		{"catalog-read", 16, 24576, 12288, 6144},
+		{"catalog-write", 32, 65536, 32768, 16384},
+	} {
+		budget := budgets.Classes[row.class]
+		want := catalogbudget.Limits{
+			MaxTools: row.count, MaxNameBytes: row.count * 32, MaxTitleBytes: row.count * 64,
+			MaxDescriptionBytes: row.count * 256, MaxInputSchemaBytes: row.schemas, MaxOutputSchemaBytes: row.schemas,
+		}
+		if budget.Catalog == nil || *budget.Catalog != want || budget.MaxResponseBytes != row.bytes ||
+			budget.MaxResultBytes != row.bytes-50 || budget.MaxOverheadBytes != row.bytes ||
+			catalogbudget.ApproxTokens(budget.MaxResponseBytes) != row.tokens {
+			t.Fatalf("%s hard ceilings differ from the accepted contract: %+v", row.class, budget)
+		}
+	}
+	for name := range budgets.Classes {
+		if strings.HasPrefix(name, "catalog-") && name != "catalog-read" && name != "catalog-write" {
+			t.Fatalf("unexpected executable catalog class %s", name)
+		}
+	}
+}
 
 func testCatalogBudgetMutations(t *testing.T) {
 	budgets := loadServerWireBudgets(t)
@@ -84,6 +112,11 @@ func testCatalogLimits(t *testing.T, fixture benchmark.WireFixture, budget bench
 		t.Fatal(err)
 	}
 	wireLimit := budget
+	wireLimit.MaxResultBytes = measurement.Counts.ResultBytes - 1
+	if err := benchmark.CheckWireBudget(measurement, wireLimit, path); err == nil || !strings.Contains(err.Error(), "result bytes") {
+		t.Fatalf("catalog result ceiling: %v", err)
+	}
+	wireLimit = budget
 	wireLimit.MaxResponseBytes = measurement.Counts.ResponseBytes - 1
 	if err := benchmark.CheckWireBudget(measurement, wireLimit, path); err == nil || !strings.Contains(err.Error(), "response bytes") {
 		t.Fatalf("whole frame ceiling: %v", err)

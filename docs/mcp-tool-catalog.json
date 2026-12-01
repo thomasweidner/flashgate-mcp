@@ -501,6 +501,227 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "list_roots",
+      "title": "List Roots",
+      "description": "Lists authorized named roots in root ID order.",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "default": 32
+          },
+          "after_root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "roots": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "root_id": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "read": {
+                  "type": "boolean"
+                },
+                "write": {
+                  "type": "boolean"
+                },
+                "capabilities": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "root_id",
+                "read",
+                "write",
+                "capabilities"
+              ]
+            }
+          },
+          "next_after_root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "roots"
+        ]
+      }
+    },
+    {
+      "name": "get_root_info",
+      "title": "Get Root Info",
+      "description": "Returns authorized uses and selected policy fields for a named root.",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "limits",
+                "file_types",
+                "link_policy"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "root_id"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "write": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "available_fields": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "limits",
+                "file_types",
+                "link_policy"
+              ]
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_file_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_write_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_scan_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_result_size": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_list_entries": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_delete_entries": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "file_types": {
+            "type": "object",
+            "properties": {
+              "allowed_extensions": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "allow_extensionless": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "allowed_extensions",
+              "allow_extensionless"
+            ]
+          },
+          "link_policy": {
+            "type": "object",
+            "properties": {
+              "follow_symlinks": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "follow_symlinks"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "root_id",
+          "read",
+          "write",
+          "capabilities",
+          "available_fields"
+        ]
+      }
     }
   ],
   "commonErrors": [

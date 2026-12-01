@@ -14,10 +14,19 @@ import (
 // Registry binds each configured root ID to its access set and confined
 // backend and checks the instance profile at the domain boundary.
 type Registry struct {
-	ids        []config.RootID
-	entries    map[config.RootID]entry
-	profile    capability.Policy
-	operations fs.Operations
+	ids                              []config.RootID
+	entries                          map[config.RootID]entry
+	profile                          capability.Policy
+	operations                       fs.Operations
+	maxListEntries, maxDeleteEntries int
+}
+
+// Metadata contains only fields that may be used for a public projection.
+// Callers must authorize each field before releasing it.
+type metadata struct {
+	Title          string
+	FileTypes      config.FileTypePolicy
+	FollowSymlinks bool
 }
 
 type entry struct {
@@ -26,6 +35,7 @@ type entry struct {
 	access          capability.Set
 	backend         *fs.LocalFileSystem
 	allowProcessCWD bool
+	metadata        metadata
 }
 
 // New validates and binds every root before returning the registry.
@@ -82,6 +92,7 @@ func newRegistry(cfg config.Config, observe func(config.RootID, string)) (*Regis
 		ids:     make([]config.RootID, 0, len(definitions)),
 		entries: make(map[config.RootID]entry, len(definitions)),
 		profile: profile.Policy(), operations: operations,
+		maxListEntries: files.MaxListEntries(), maxDeleteEntries: files.MaxDeleteEntries(),
 	}
 	for i, def := range definitions {
 		budget, err := resource.NewMeter(def.Limits)
@@ -95,9 +106,26 @@ func newRegistry(cfg config.Config, observe func(config.RootID, string)) (*Regis
 		}
 		registry.entries[def.ID] = entry{
 			access: def.Access, limits: def.Limits, budget: budget, backend: backend, allowProcessCWD: def.AllowProcessCWD,
+			metadata: metadata{Title: def.Title, FileTypes: def.FileTypes, FollowSymlinks: def.FollowSymlinks},
 		}
 	}
 	return registry, nil
+}
+
+func (r *Registry) TitleForRoot(id config.RootID) string {
+	return r.entries[id].metadata.Title
+}
+
+func (r *Registry) FileTypesForRoot(id config.RootID) config.FileTypePolicy {
+	return r.entries[id].metadata.FileTypes
+}
+
+func (r *Registry) FollowSymlinksForRoot(id config.RootID) bool {
+	return r.entries[id].metadata.FollowSymlinks
+}
+
+func (r *Registry) EntryLimits() (list, delete int) {
+	return r.maxListEntries, r.maxDeleteEntries
 }
 
 // LimitsForRoot returns the immutable effective value for an exact root ID.

@@ -19,6 +19,7 @@ default_id = "work"
 path = 'C:\FlashGate\Work'
 
 [files.archive]
+title = "Document archive"
 path = 'D:\Archive'
 ```
 
@@ -30,12 +31,35 @@ contract, subject to the 64 KiB document limit. Every path must be an
 existing absolute directory that passes PathGuard and native protection
 checks. An invalid secondary root prevents startup.
 
-The current MCP tools require an exact configured ID and a relative path for
-each operand, even with one configured root. See the [tool reference](tools.md).
-The configured default ID is a TOML requirement and clients still send the ID
-explicitly. Named-root discovery belongs to BL-352.
+The optional `title` is display text that the administrator explicitly
+publishes to callers authorized for that root. It must be nonempty,
+printable UTF-8 of at most 128 bytes, without surrounding whitespace.
+With an absent title or a title identical to the ID, clients display the ID.
+Filesystem operations still require an exact configured ID and relative path
+for every operand. Clients can discover usable IDs through
+[named-root discovery](tools.md#named-root-discovery).
 The [migration guide](migration.md#flat-toml-and-root-capabilities) covers
 upgrading an existing TOML deployment.
+
+The flat root configuration uses these logical field groups.
+
+| Group | Root configuration or effective values | Public discovery |
+|---|---|---|
+| `identity` | Root ID and `title` | Standard summary |
+| `access` | Per-root `access` | Effective usage and capability IDs |
+| `limits` | Root sizes and effective global entry caps | Optional applicable fields |
+| `file_types` | `allowed_extensions`, `allow_extensionless` | Optional |
+| `link_policy` | `follow_symlinks` | Optional |
+| `exclusions` | `excluded` | Internal |
+| `execution` | `allow_process_cwd` | Internal |
+| `location` | `path` | Internal |
+| `policy` | `policy` reference | Internal |
+| `backend` | Future backend selection | Internal |
+| `cloud_policy` | Future materialization, hydration, and sync policy | BL-345 |
+| `cross_root` | Future directed relationships | BL-376 |
+
+`max_temp_size` is internal until its activating operation owner defines
+and proves a public disclosure contract.
 
 ## Named policies
 
@@ -318,7 +342,11 @@ otherwise bytes. Thus all spellings of 10485760 bytes become `10 MiB`, and
 this formatter. Startup normalizes in memory and never rewrites the file.
 
 Client `read_file.maxBytes` can only tighten the global, root, file and scan
-bounds. A result that cannot fit returns the existing safe `limit_exceeded`
+bounds. `list_roots` applies the smallest effective root result limit among
+the roots returned on the current page. The limit covers the complete MCP
+success result including the continuation, escaping and revision fields.
+An empty page uses the applicable request and transport limits. A result
+that cannot fit returns the existing safe `limit_exceeded`
 error; mandatory error envelopes are outside the success-result budget and
 remain subject to the existing protocol error contract. No partial success
 payload is emitted. Future batch, archive and job owners must additionally
@@ -326,7 +354,8 @@ declare aggregate effects and hard backend enforcement before activation.
 
 ## Profiles
 
-`read` grants `files.read` and exposes the three current read tools. Select
+`read` grants `files.read` and exposes the three filesystem read tools and
+two derived discovery tools. Select
 `write` explicitly to grant `files.read` and `files.write` and expose all
 eight filesystem tools. Root rights govern each call independently of the
 profile's tool exposure. Path and configuration-protection checks also apply.
