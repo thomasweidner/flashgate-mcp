@@ -296,7 +296,7 @@ func serverWireCases(base benchmark.WireIdentity, registry wireCatalog) ([]serve
 		}
 		id := base
 		id.Route, id.Tool, id.Variant, id.Fixture, id.Outcome = "tools/call", name, "error", "denied", "error"
-		id.Contract = "result/invalid_path"
+		id.Contract = denialContract(name)
 		errorCase := serverWireCase{id: id, args: test.denied, want: outcomes["denied"], encode: 2}
 		errorCase.fields = append(revisionWireFields(errorCase.want), wireField(benchmark.WireDomain, "content", "0", "text"))
 		errorCase.copyBytes, err = wireCompatibilityCopyBytes(errorCase.want)
@@ -370,7 +370,7 @@ func wireToolCase(id benchmark.WireIdentity, variant tools.ResultVariant, test m
 		}
 		class := benchmark.WireObject
 		path := []string{"structuredContent"}
-		if reference[0] == '[' {
+		if reference[0] == '[' && id.Tool != "list_roots" {
 			class = benchmark.WireCollection
 			path = append(path, test.field)
 		} else {

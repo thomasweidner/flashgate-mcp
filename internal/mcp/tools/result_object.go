@@ -29,9 +29,15 @@ func (deletePathResult) resultObject()          {}
 func (copyPathResult) resultObject()            {}
 func (movePathResult) resultObject()            {}
 func (listDirectoryResult) resultObject()       {}
+func (rootPageResult) resultObject()            {}
+func (rootInfoResult) resultObject()            {}
 
 func encodeResultObject(ctx context.Context, object resultObject, kind PayloadKind, limit int) (json.RawMessage, error) {
-	_, collection := object.(listDirectoryResult)
+	var collection bool
+	switch object.(type) {
+	case listDirectoryResult, rootPageResult, rootInfoResult:
+		collection = true
+	}
 	if collection != (kind == StructuredPayload) {
 		return nil, errInvalidToolResult
 	}
@@ -72,6 +78,10 @@ func resultObjectFits(object resultObject, limit int) (bool, error) {
 		return resultStringsFit(limit-len(`{"source":,"target":,"moved":}`)-boolSize(value.Moved), value.Source, value.Target), nil
 	case listDirectoryResult:
 		return directoryResultFits(value, limit), nil
+	case rootPageResult:
+		return value.EncodedBytes() > 0 && value.EncodedBytes() <= limit, nil
+	case rootInfoResult:
+		return value.EncodedBytes() > 0 && value.EncodedBytes() <= limit, nil
 	default:
 		return false, errInvalidToolResult
 	}

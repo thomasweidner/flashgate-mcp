@@ -38,6 +38,38 @@
         }
       }
     },
+    "get_root_info": {
+      "denied": {
+        "content": [
+          {
+            "text": "{\"category\":\"not_found\",\"message\":\"filesystem error: not found\"}",
+            "type": "text"
+          }
+        ],
+        "isError": true
+      },
+      "success": {
+        "content": [
+          {
+            "text": "See structuredContent for the result.",
+            "type": "text"
+          }
+        ],
+        "structuredContent": {
+          "available_fields": [
+            "limits",
+            "file_types",
+            "link_policy"
+          ],
+          "capabilities": [
+            "files.read"
+          ],
+          "read": true,
+          "root_id": "work",
+          "write": false
+        }
+      }
+    },
     "list_directory": {
       "denied": {
         "content": [
@@ -63,6 +95,28 @@
               "size": 4
             }
           ]
+        }
+      }
+    },
+    "list_roots": {
+      "denied": {
+        "content": [
+          {
+            "text": "{\"category\":\"invalid_arguments\",\"message\":\"invalid arguments\"}",
+            "type": "text"
+          }
+        ],
+        "isError": true
+      },
+      "success": {
+        "content": [
+          {
+            "text": "See structuredContent for the result.",
+            "type": "text"
+          }
+        ],
+        "structuredContent": {
+          "roots": []
         }
       }
     },
@@ -176,6 +230,150 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
+      "description": "Returns authorized uses and selected policy fields for a named root.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "enum": [
+                "limits",
+                "file_types",
+                "link_policy"
+              ]
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_root_info",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "available_fields": {
+            "items": {
+              "enum": [
+                "limits",
+                "file_types",
+                "link_policy"
+              ]
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "file_types": {
+            "additionalProperties": false,
+            "properties": {
+              "allow_extensionless": {
+                "type": "boolean"
+              },
+              "allowed_extensions": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "allowed_extensions",
+              "allow_extensionless"
+            ],
+            "type": "object"
+          },
+          "limits": {
+            "additionalProperties": false,
+            "properties": {
+              "max_delete_entries": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_file_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_list_entries": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_result_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_scan_size": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_write_size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "link_policy": {
+            "additionalProperties": false,
+            "properties": {
+              "follow_symlinks": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "follow_symlinks"
+            ],
+            "type": "object"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "write": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root_id",
+          "read",
+          "write",
+          "capabilities",
+          "available_fields"
+        ],
+        "type": "object"
+      },
+      "title": "Get Root Info"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
       "description": "Lists files and directories below the selected root.",
       "inputSchema": {
         "additionalProperties": false,
@@ -230,6 +428,83 @@
         "type": "object"
       },
       "title": "List Directory"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists authorized named roots in root ID order.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after_root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "limit": {
+            "default": 32,
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_roots",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "next_after_root_id": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "roots": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "capabilities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "read": {
+                  "type": "boolean"
+                },
+                "root_id": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "write": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "root_id",
+                "read",
+                "write",
+                "capabilities"
+              ],
+              "type": "object"
+            },
+            "maxItems": 256,
+            "type": "array"
+          }
+        },
+        "required": [
+          "roots"
+        ],
+        "type": "object"
+      },
+      "title": "List Roots"
     },
     {
       "annotations": {
@@ -321,10 +596,24 @@
         "resultVariant": "missing"
       }
     ],
+    "get_root_info": [
+      {
+        "fixture": "reference",
+        "operation": "roots.info/default",
+        "resultVariant": "complete"
+      }
+    ],
     "list_directory": [
       {
         "fixture": "reference",
         "operation": "filesystem.list/default",
+        "resultVariant": "complete"
+      }
+    ],
+    "list_roots": [
+      {
+        "fixture": "reference",
+        "operation": "roots.list/default",
         "resultVariant": "complete"
       }
     ],
@@ -531,6 +820,227 @@
           "type": "object"
         },
         "title": "Get Path Info"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Lists authorized named roots in root ID order.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "after_root_id": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "limit": {
+              "default": 32,
+              "maximum": 256,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "list_roots",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "next_after_root_id": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "roots": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "capabilities": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "read": {
+                    "type": "boolean"
+                  },
+                  "root_id": {
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "write": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "root_id",
+                  "read",
+                  "write",
+                  "capabilities"
+                ],
+                "type": "object"
+              },
+              "maxItems": 256,
+              "type": "array"
+            }
+          },
+          "required": [
+            "roots"
+          ],
+          "type": "object"
+        },
+        "title": "List Roots"
+      },
+      {
+        "annotations": {
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false,
+          "readOnlyHint": true
+        },
+        "description": "Returns authorized uses and selected policy fields for a named root.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "fields": {
+              "items": {
+                "enum": [
+                  "limits",
+                  "file_types",
+                  "link_policy"
+                ]
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "root_id": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "root_id"
+          ],
+          "type": "object"
+        },
+        "name": "get_root_info",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "available_fields": {
+              "items": {
+                "enum": [
+                  "limits",
+                  "file_types",
+                  "link_policy"
+                ]
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "capabilities": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "file_types": {
+              "additionalProperties": false,
+              "properties": {
+                "allow_extensionless": {
+                  "type": "boolean"
+                },
+                "allowed_extensions": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "allowed_extensions",
+                "allow_extensionless"
+              ],
+              "type": "object"
+            },
+            "limits": {
+              "additionalProperties": false,
+              "properties": {
+                "max_delete_entries": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_file_size": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_list_entries": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_result_size": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_scan_size": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "max_write_size": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "link_policy": {
+              "additionalProperties": false,
+              "properties": {
+                "follow_symlinks": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "follow_symlinks"
+              ],
+              "type": "object"
+            },
+            "read": {
+              "type": "boolean"
+            },
+            "root_id": {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "write": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "root_id",
+            "read",
+            "write",
+            "capabilities",
+            "available_fields"
+          ],
+          "type": "object"
+        },
+        "title": "Get Root Info"
       }
     ]
   }

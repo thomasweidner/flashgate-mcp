@@ -55,11 +55,62 @@ func (r CatalogRoute) Eligible(key OperationKey) bool {
 		return false
 	}
 	declaration, declared := r.binding.declarations.byKey[key]
-	if !declared || !r.binding.policy.profile.Policy().Allows(declaration.Operation) {
+	return declared && r.binding.operationAdmission(declaration) == nil
+}
+
+// RootSourcesCovered verifies that the full effective transport view and its
+// derived discovery routes agree on the exact rooted operation sources.
+func (c CatalogComposition) RootSourcesCovered(active map[CatalogRoute]map[OperationKey]bool) bool {
+	if c.routes == nil {
 		return false
 	}
-	_, supported := r.binding.operations[key]
-	return supported
+	for _, route := range c.routes.routes {
+		if discovery := route.binding.discovery; discovery != nil && discovery.eligible() {
+			if len(active[route]) == 0 || !discovery.activeSourcesCovered(active) {
+				return false
+			}
+		}
+	}
+	for source, operations := range active {
+		for key := range operations {
+			declaration := source.binding.declarations.byKey[key]
+			if !slices.ContainsFunc(declaration.Operands, rootOperand) || declaration.RootUse.Excluded {
+				continue
+			}
+			if !declaration.RootUse.Discoverable || !c.coversRootSource(source, active) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (c CatalogComposition) coversRootSource(source CatalogRoute, active map[CatalogRoute]map[OperationKey]bool) bool {
+	covered := false
+	for _, route := range c.routes.routes {
+		if derivation := route.binding.discovery; derivation != nil && len(active[route]) != 0 {
+			if !slices.Contains(derivation.sources, source) {
+				return false
+			}
+			covered = true
+		}
+	}
+	return covered
+}
+
+func (b *dispatchBinding) operationAdmission(declaration Declaration) error {
+	policy := b.policy.profile.Policy()
+	if declaration.RootDiscovery {
+		if b.discovery == nil || !b.discovery.eligible() {
+			return ErrDenied
+		}
+	} else if !policy.Allows(declaration.Operation) {
+		return policyDenial{risk: declaration.Operation.Risk() > policy.Ceiling()}
+	}
+	if _, supported := b.operations[declaration.Key]; !supported {
+		return ErrUnsupported
+	}
+	return nil
 }
 
 // CatalogRoutes is built once at trusted composition and reused for each
@@ -74,12 +125,23 @@ func BindCatalogRoutes(routes map[CatalogRouteID]CatalogRoute) (*CatalogRoutes, 
 		return nil, ErrMismatch
 	}
 	bound := &CatalogRoutes{routes: make(map[CatalogRouteID]CatalogRoute, len(routes))}
+	seen := make(map[CatalogRoute]bool, len(routes))
 	for id, route := range routes {
 		if route.binding == nil || (bound.policy != nil && route.binding.policy != bound.policy) {
 			return nil, ErrMismatch
 		}
 		bound.policy = route.binding.policy
 		bound.routes[id] = route
+		seen[route] = true
+	}
+	for _, route := range bound.routes {
+		if route.binding.discovery != nil {
+			for _, source := range route.binding.discovery.sources {
+				if !seen[source] {
+					return nil, ErrMismatch
+				}
+			}
+		}
 	}
 	return bound, nil
 }

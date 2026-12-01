@@ -87,6 +87,8 @@ type dispatchBinding struct {
 	representation RepresentationID
 	operations     map[OperationKey]struct{}
 	auditing       *Auditing
+	roots          RootResource
+	discovery      *RootDerivation
 }
 
 func NewDispatcher[C, R any](policy *PolicyBinding, selected BackendID, routes Routes[C], registrations ...Registration[C, R]) (*Dispatcher[C, R], error) {
@@ -95,6 +97,10 @@ func NewDispatcher[C, R any](policy *PolicyBinding, selected BackendID, routes R
 		return nil, err
 	}
 	for _, declaration := range authorizer.declarations.byKey {
+		if declaration.RootDiscovery != (routes.RootDerivation != nil) ||
+			(routes.RootDerivation != nil && (routes.RootDerivation.policy != policy || routes.RootResource != nil)) {
+			return nil, ErrMismatch
+		}
 		if declaration.DurableIntent && (routes.Audit == nil || !routes.Audit.required[declaration.Key]) {
 			return nil, ErrMismatch
 		}
@@ -127,7 +133,7 @@ func NewDispatcher[C, R any](policy *PolicyBinding, selected BackendID, routes R
 	binding := &dispatchBinding{
 		id: PolicyID(rand.Text()), policy: policy, declarations: authorizer.declarations,
 		backend: backend.ID, representation: backend.Representation, operations: operations,
-		auditing: routes.Audit,
+		auditing: routes.Audit, roots: routes.RootResource, discovery: routes.RootDerivation,
 	}
 	return &Dispatcher[C, R]{
 		authorizer: authorizer, selected: backend, binding: binding,
@@ -162,6 +168,7 @@ type Binding struct {
 	backend   BackendID
 	effective Identity
 	deadline  time.Time
+	discovery *RootDerivation
 }
 
 func (b *Binding) Request() Request                 { return b.request }
@@ -184,6 +191,9 @@ func (b *Binding) Verify(ctx context.Context, backend BackendID, identity Identi
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if b.discovery != nil && !b.request.retainedAuthorityLive() {
+		return ErrMismatch
 	}
 	if !b.deadline.IsZero() && !time.Now().Before(b.deadline) {
 		return context.DeadlineExceeded
@@ -252,7 +262,13 @@ func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, comman
 	if !d.begin(ctx, request) {
 		return zero, ErrMismatch
 	}
-	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding.operations)
+	if d.binding.discovery != nil {
+		if !d.authorizer.accepts(request) || !request.lockRetainedAuthority() {
+			return zero, ErrMismatch
+		}
+		defer request.unlockRetainedAuthority()
+	}
+	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding)
 	if err == nil && declaration.Creates != nil {
 		err = ErrDenied
 	}
@@ -311,7 +327,7 @@ func (d *Dispatcher[C, R]) execute(ctx context.Context, request Request, command
 	binding := &Binding{
 		request: request, profile: d.binding.policy.profile, policyID: d.binding.id,
 		key: declaration.Key, operation: declaration.Operation, resources: resources,
-		backend: backend.ID, effective: backend.Identity, deadline: deadline,
+		backend: backend.ID, effective: backend.Identity, deadline: deadline, discovery: d.binding.discovery,
 	}
 	if err := binding.Verify(ctx, backend.ID, backend.Identity, d.binding.policy.runtime.generation); err != nil {
 		return zero, err

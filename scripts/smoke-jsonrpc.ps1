@@ -198,6 +198,8 @@ try {
         )
     }
 
+    $expectedTools += @("list_roots", "get_root_info")
+
     $separator = [string][char]0
     if (($toolNames -join $separator) -cne ($expectedTools -join $separator)) {
         throw ("Unexpected tool order. Expected: {0}. Actual: {1}" -f ($expectedTools -join ', '), ($toolNames -join ', '))

@@ -1,5 +1,7 @@
 package benchmark
 
+import "github.com/thomasweidner/flashgate-mcp/internal/mcp/catalogbudget"
+
 // Counters use wire and filesystem semantics documented in benchmarks/README.md.
 type Counters struct {
 	RequestBytes  uint64
@@ -13,5 +15,5 @@ type Counters struct {
 }
 
 func approxTokensBytes4(utf8Bytes uint64) uint64 {
-	return utf8Bytes/4 + (utf8Bytes%4+3)/4
+	return catalogbudget.ApproxTokens(utf8Bytes)
 }

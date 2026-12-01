@@ -68,6 +68,8 @@ The current MCP `2025-11-25` tool definitions expose this exact annotation matri
 | `delete_path` | `false` | `true` | `true` | `false` |
 | `copy_path` | `false` | `true` | `false` | `false` |
 | `move_path` | `false` | `true` | `true` | `false` |
+| `list_roots` | `true` | `false` | `true` | `false` |
+| `get_root_info` | `true` | `false` | `true` | `false` |
 
 `write_file` and `copy_path` are not tool-wide idempotent because both accept `overwrite:true`. The matrix is derived from runtime behavior, not CRUD-style name inference. Annotations are discovery metadata only: they never register a tool, grant a capability, alter profile exposure, bypass root/path/security checks, select an execution identity, or authorize an operation.
 
@@ -83,12 +85,15 @@ Each client path is relative to the root specified for that operand. Results may
 
 ## Capability gating
 
-The explicit `write` profile exposes all eight baseline tools. The default `read` profile exposes these three.
+The explicit `write` profile exposes all eight filesystem operations and
+both root discovery tools. The default `read` profile exposes these five.
 
 ```text
 list_directory
 read_file
 get_path_info
+list_roots
+get_root_info
 ```
 
 `write_file`, `create_directory`, `delete_path`, `copy_path`, and `move_path` are write-gated and absent from the read-only registry.

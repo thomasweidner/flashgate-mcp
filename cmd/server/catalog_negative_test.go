@@ -19,6 +19,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
@@ -50,6 +51,9 @@ func catalogExpectedEligibility(t *testing.T, p catalogProfileCase, key executio
 	t.Helper()
 	read, write := capability.FilesRead, capability.FilesWrite
 	switch key.Name {
+	case rootdiscovery.ListOperation, rootdiscovery.InfoOperation:
+		return (slices.Contains(p.grants, read) && p.ceiling >= capability.RiskRead) ||
+			(slices.Contains(p.grants, write) && p.ceiling >= capability.RiskMutation)
 	case fsapp.ListOperation, fsapp.ReadOperation, fsapp.StatOperation:
 		return slices.Contains(p.grants, read)
 	case fsapp.CopyOperation:
@@ -294,6 +298,8 @@ func (p *catalogAcquisitionProbe) record(root config.RootID, relative string) {
 
 func catalogOperandRoles(key execution.OperationKey) []execution.OperandRole {
 	switch key.Name {
+	case rootdiscovery.ListOperation, rootdiscovery.InfoOperation:
+		return nil
 	case fsapp.CopyOperation, fsapp.MoveOperation:
 		return []execution.OperandRole{execution.Source, execution.Target}
 	default:
@@ -317,7 +323,7 @@ func observeCatalogAuthorization(t *testing.T, registry *tools.Registry, root st
 		t.Fatal(err)
 	}
 	denied := boundary == mcptest.AuthorizationDeniedBeforeDispatch
-	if denied && len(probe.events) != 0 {
+	if (denied || discoveryTool(route.Tool)) && len(probe.events) != 0 {
 		t.Fatalf("denied catalog call acquired native root handles: %v", probe.events)
 	}
 	for _, role := range catalogOperandRoles(route.Operation) {

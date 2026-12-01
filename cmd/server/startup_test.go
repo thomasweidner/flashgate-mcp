@@ -455,7 +455,7 @@ func TestRunWithIOUsesExplicitNamedRoots(t *testing.T) {
 			Tools []json.RawMessage
 		}
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &catalog); err != nil || len(catalog.Result.Tools) != 8 {
+	if err := json.Unmarshal([]byte(lines[1]), &catalog); err != nil || len(catalog.Result.Tools) != 10 {
 		t.Fatalf("multiple roots changed the MCP catalog: %v", err)
 	}
 	if !strings.Contains(lines[2], "work payload") || !strings.Contains(lines[5], "archive payload") {

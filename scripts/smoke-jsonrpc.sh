@@ -139,6 +139,8 @@ if sys.argv[4] != "true":
         "move_path",
     ])
 
+expected_tools.extend(["list_roots", "get_root_info"])
+
 for expected_tool in expected_tools:
     if expected_tool not in tool_names:
         raise SystemExit(

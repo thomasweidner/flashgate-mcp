@@ -325,11 +325,13 @@ tools in its connector controls.
 
 A successful connection completes MCP `initialize`, reports
 `serverInfo.name=flashgate` and negotiated revision `2025-11-25`, and lets the
-client discover exactly these three tools in read-only mode, in order:
+client discover five tools in read-only mode, in order:
 
 1. `list_directory`
 2. `read_file`
 3. `get_path_info`
+4. `list_roots`
+5. `get_root_info`
 
 A client may display a server prefix on tool names. If write tools appear,
 check that the selected TOML uses the `read` profile and reload the client.
@@ -348,6 +350,7 @@ The corresponding current tool calls are:
 
 | Tool | Arguments | Check |
 |---|---|---|
+| `list_roots` | `{}` | `roots` contains the IDs this caller can use. |
 | `list_directory` | `{"root_id":"work","path":"."}` | `entries` lists policy-visible names relative to the root. |
 | `get_path_info` | `{"root_id":"work","path":"hello.txt"}` | `exists:true`, filename, type, and size match your file. |
 | `read_file` | `{"root_id":"work","path":"hello.txt","maxBytes":4096}` | `content[0].text` matches the file and `structuredContent.size` reports bytes. |
@@ -373,7 +376,8 @@ in the [tool reference](docs/tools.md).
 - **Server-side confinement:** relative tool paths pass lexical and effective
   containment checks. Traversal, absolute tool paths, and out-of-root resolution
   are rejected. Tools use the central filesystem abstraction and path guard.
-- **Read access by default.** The `read` profile admits three tools. Select
+- **Read access by default.** The `read` profile admits the three filesystem
+  read tools and the two root discovery tools. Select
   `profiles.active = "write"` explicitly to enable the writable catalog, and
   grant [write access](docs/configuration.md#named-policies) on each intended root.
 - **Restrictive path policy:** the examples deny hidden files, UNC paths,
@@ -410,6 +414,8 @@ The available filesystem tools are:
 | `delete_path` | Delete a file/directory; nonempty directories require `recursive:true`. | No |
 | `copy_path` | Copy a file; directory copy is unsupported. | No |
 | `move_path` | Move/rename on the same volume; no cross-volume copy/delete fallback. | No |
+| `list_roots` | Page through the caller's authorized named roots. | Yes |
+| `get_root_info` | Show effective use and selected public policy fields for an authorized root. | Yes |
 
 All tools remain subject to path policies and resource limits. See
 [tools](docs/tools.md), the [machine-readable catalog](docs/mcp-tool-catalog.json),

@@ -237,6 +237,82 @@ func TestProductionMetadataAuditAdmission(t *testing.T) {
 	}
 }
 
+func TestNamedRootDiscoveryAudit(t *testing.T) {
+	const hidden = "concealed_root"
+	const title = "concealed display title"
+	for _, healthy := range []bool{true, false} {
+		t.Run(fmt.Sprintf("healthy=%t", healthy), func(t *testing.T) {
+			root := t.TempDir()
+			source := filepath.Join(root, "flashgate_config.toml")
+			store := filepath.Join(root, "audit")
+			if !healthy {
+				testconfig.Write(t, store, []byte("unavailable store"))
+			}
+			settings := hidden + ".path = " + quotedConfigPath(t, root) + "\n" +
+				hidden + ".title = '" + title + "'\n" + hidden + ".access = []\n" +
+				"[audit]\nfailure_policy = 'audit_required'\nrequired_operations = ['roots.info','roots.list']\n"
+			testconfig.Write(t, source, []byte(configDocument(t, root, settings)))
+			deps := defaultBootstrapDependencies(source)
+			cfg, err := deps.loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			domain, err := deps.newRoots(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, lifecycle, err := createRuntimeToolRegistry(domain, cfg, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lifecycle.stop()
+			if err := admitProfile(registry); err != nil {
+				t.Fatal(err)
+			}
+			lifecycle.start()
+			router := mcpRouter(registry, false)
+			for _, tool := range []string{"list_roots", "get_root_info"} {
+				args := "{}"
+				if tool == "get_root_info" {
+					args = `{"root_id":"work"}`
+				}
+				result := discoveryCall(t, router, protocol.ProtocolVersion, tool, args)
+				if !healthy {
+					discoveryError(t, result, "access_denied")
+				} else if result["structuredContent"] == nil {
+					t.Fatal("authorized discovery response was withheld")
+				}
+			}
+			result := discoveryCall(t, router, protocol.ProtocolVersion, "get_root_info", fmt.Sprintf(`{"root_id":%q}`, hidden))
+			if !healthy {
+				discoveryError(t, result, "access_denied")
+				return
+			}
+			discoveryError(t, result, "not_found")
+			lifecycle.stop()
+			events := readWireAudit(t, store, hidden, title)
+			correlated := map[string][]string{}
+			for _, event := range events {
+				if event.Operation != "roots.info" && event.Operation != "roots.list" {
+					continue
+				}
+				if len(event.Operands) != 0 || event.Risk != 1 || string(event.Request) == "" {
+					t.Fatalf("unsafe or unbound audit event: %+v", event)
+				}
+				correlated[string(event.Request)] = append(correlated[string(event.Request)], event.Phase)
+			}
+			if len(correlated) != 3 {
+				t.Fatalf("expected three separate request correlations, got %d", len(correlated))
+			}
+			for _, phases := range correlated {
+				if !slices.Equal(phases, []string{"decision", "intent", "outcome"}) {
+					t.Fatalf("incomplete audit correlation: %v", phases)
+				}
+			}
+		})
+	}
+}
+
 func TestProductionAuthorizationAudit(t *testing.T) {
 	const target = "protected-fixture.txt"
 	const payload = "authorization-audit-sentinel"

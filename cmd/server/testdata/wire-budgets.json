@@ -342,6 +342,31 @@
       "group": "all",
       "contract": "structured/inline/complete/16777216/0"
     },
+    "tools/call/list_roots/complete/reference": {
+      "class": "root-discovery-page",
+      "group": "all",
+      "contract": "structured/inline/complete/524288/0"
+    },
+    "tools/call/list_roots/error/denied": {
+      "class": "error",
+      "group": "all",
+      "contract": "result/invalid_arguments"
+    },
+    "tools/call/get_root_info/complete/reference": {
+      "class": "root-discovery-info",
+      "group": "all",
+      "contract": "structured/inline/complete/131072/0"
+    },
+    "tools/call/get_root_info/error/denied": {
+      "class": "error",
+      "group": "all",
+      "contract": "result/not_found"
+    },
+    "tools/call/get_root_info/error/invalid_arguments": {
+      "class": "error",
+      "group": "all",
+      "contract": "result/invalid_arguments"
+    },
     "tools/call/list_directory/complete/500-entries": {
       "class": "collection-large",
       "group": "all",
@@ -504,29 +529,29 @@
       "max_instructions_bytes": 0
     },
     "catalog-write": {
-      "max_response_bytes": 7500,
-      "max_result_bytes": 7450,
-      "max_overhead_bytes": 7500,
+      "max_response_bytes": 65536,
+      "max_result_bytes": 65486,
+      "max_overhead_bytes": 65536,
       "catalog": {
-        "max_tools": 10,
-        "max_name_bytes": 192,
-        "max_title_bytes": 256,
-        "max_description_bytes": 900,
-        "max_input_schema_bytes": 3200,
-        "max_output_schema_bytes": 2150
+        "max_tools": 32,
+        "max_name_bytes": 1024,
+        "max_title_bytes": 2048,
+        "max_description_bytes": 8192,
+        "max_input_schema_bytes": 32768,
+        "max_output_schema_bytes": 32768
       }
     },
     "catalog-read": {
-      "max_response_bytes": 3200,
-      "max_result_bytes": 3150,
-      "max_overhead_bytes": 3200,
+      "max_response_bytes": 24576,
+      "max_result_bytes": 24526,
+      "max_overhead_bytes": 24576,
       "catalog": {
-        "max_tools": 5,
-        "max_name_bytes": 64,
-        "max_title_bytes": 64,
-        "max_description_bytes": 320,
-        "max_input_schema_bytes": 1024,
-        "max_output_schema_bytes": 1050
+        "max_tools": 16,
+        "max_name_bytes": 512,
+        "max_title_bytes": 1024,
+        "max_description_bytes": 4096,
+        "max_input_schema_bytes": 12288,
+        "max_output_schema_bytes": 12288
       }
     },
     "metadata": {
@@ -550,6 +575,20 @@
       "max_overhead_bytes": 350,
       "max_amplification_milli": 11000,
       "max_token_cost_milli": 2800
+    },
+    "root-discovery-page": {
+      "max_response_bytes": 524480,
+      "max_result_bytes": 524400,
+      "max_overhead_bytes": 384,
+      "max_amplification_milli": 25000,
+      "max_token_cost_milli": 6250
+    },
+    "root-discovery-info": {
+      "max_response_bytes": 131264,
+      "max_result_bytes": 131184,
+      "max_overhead_bytes": 384,
+      "max_amplification_milli": 6000,
+      "max_token_cost_milli": 1500
     },
     "collection-large": {
       "max_response_bytes": 25000,

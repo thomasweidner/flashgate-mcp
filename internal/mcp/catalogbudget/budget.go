@@ -15,6 +15,11 @@ type Limits struct {
 	MaxOutputSchemaBytes uint64 `json:"max_output_schema_bytes"`
 }
 
+// ApproxTokens reports ceil(UTF-8 bytes / 4) without using a model tokenizer.
+func ApproxTokens(utf8Bytes uint64) uint64 {
+	return utf8Bytes/4 + (utf8Bytes%4+3)/4
+}
+
 // Check validates the actual serialized catalog using the same limits at
 // startup and in executable conformance tests.
 func Check(raw json.RawMessage, limit Limits) (Limits, error) {

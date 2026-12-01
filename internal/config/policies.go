@@ -65,6 +65,15 @@ func (s settings) resolveRootDefinitions(catalog capability.Catalog) ([]RootDefi
 
 	roots := make([]RootDefinition, 0, len(s.Files.Roots))
 	for id, root := range s.Files.Roots {
+		var title string
+		if root.Title != nil {
+			if !validRootTitle(*root.Title) {
+				return nil, NewError(CategoryInvalidConfig, errors.New("invalid root title"))
+			}
+			if *root.Title != string(id) {
+				title = *root.Title
+			}
+		}
 		access, err := root.resolveAccess(catalog, policies)
 		if err != nil {
 			return nil, NewError(CategoryInvalidConfig, err)
@@ -107,7 +116,7 @@ func (s settings) resolveRootDefinitions(catalog capability.Catalog) ([]RootDefi
 				cwd = policy.AllowProcessCWD
 			}
 		}
-		roots = append(roots, RootDefinition{ID: id, Path: filepath.Clean(root.Path), Access: access, Limits: limits, FileTypes: types,
+		roots = append(roots, RootDefinition{ID: id, Title: title, Path: filepath.Clean(root.Path), Access: access, Limits: limits, FileTypes: types,
 			Excluded: excluded, FollowSymlinks: follow != nil && *follow, AllowProcessCWD: cwd != nil && *cwd})
 	}
 	slices.SortFunc(roots, func(a, b RootDefinition) int {

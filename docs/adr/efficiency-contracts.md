@@ -93,6 +93,12 @@ binds budgets to exact executable paths and caps the entire effective
 composition. Later public wire producers extend the existing wire gate under
 their own backlog owner.
 
+BL-352 separates long-term capacity from exact regression evidence. R and F
+have executable limits and exact startup/compliance bindings. The 1.0 and
+extended O classes define capacity for future authorized compositions.
+Each activating owner measures the full catalog, records the delta and
+retains the independent schema, authorization and wire checks.
+
 Search pages, trees, process output, and media use the same single-transmission
 rule as the current filesystem payloads. Paged and resource delivery, jobs,
 notifications, and streaming are separate mechanisms owned by their feature

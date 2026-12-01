@@ -39,17 +39,28 @@ type Declaration struct {
 	DurableIntent bool
 	Creates       *StateContract
 	Uses          *StateAction
+	RootUse       RootUse
+	RootDiscovery bool
+}
+
+func (d Declaration) risk() capability.Risk {
+	if d.RootDiscovery {
+		return capability.RiskRead
+	}
+	return d.Operation.Risk()
 }
 
 // Routes derives a declaration key and resource bindings from a typed command.
 // Key is a pure selection. Resolve may consult the trusted policy snapshot.
 type Routes[C any] struct {
-	Audit        *Auditing
-	Declarations []Declaration
-	Shared       *Declarations
-	Key          func(C) OperationKey
-	Resolve      func(context.Context, C) ([]Resource, error)
-	ResolveState func(context.Context, C, StateScope) ([]Resource, error)
+	Audit          *Auditing
+	Declarations   []Declaration
+	Shared         *Declarations
+	Key            func(C) OperationKey
+	Resolve        func(context.Context, C) ([]Resource, error)
+	ResolveState   func(context.Context, C, StateScope) ([]Resource, error)
+	RootResource   RootResource
+	RootDerivation *RootDerivation
 }
 
 // OperationKeys returns the declarations known to this composition. Backend
@@ -103,14 +114,21 @@ func BindDeclarations(catalog capability.Catalog, definitions ...Declaration) (*
 			}
 			operands[i] = operand.Requirement
 		}
-		if !declaration.validStateRoute() {
+		if !declaration.validStateRoute() || !declaration.RootUse.valid(declaration.Operands) {
 			return nil, ErrMismatch
 		}
-		operation, err := catalog.CombineOperation(declaration.Operation, operands...)
-		if err != nil {
-			return nil, ErrMismatch
+		if declaration.RootDiscovery {
+			if len(operands) != 0 || declaration.Operation.Risk() != 0 || declaration.RootUse != (RootUse{}) ||
+				declaration.Creates != nil || declaration.Uses != nil {
+				return nil, ErrMismatch
+			}
+		} else {
+			operation, err := catalog.CombineOperation(declaration.Operation, operands...)
+			if err != nil {
+				return nil, ErrMismatch
+			}
+			declaration.Operation = operation
 		}
-		declaration.Operation = operation
 		declaration.Operands = slices.Clone(declaration.Operands)
 		declarations.byKey[declaration.Key] = declaration
 		declarations.keys = append(declarations.keys, declaration.Key)
@@ -153,8 +171,8 @@ func (p *PolicyBinding) accepts(request Request) bool {
 		request.correlation != 0 && request.Caller().ID() != "" && request.Caller().Origin() != ""
 }
 
-func (a authorizer[C]) authorize(ctx context.Context, request Request, command C, support map[OperationKey]struct{}) (Declaration, []BoundResource, error) {
-	declaration, err := a.authorizeAction(ctx, request, command, support)
+func (a authorizer[C]) authorize(ctx context.Context, request Request, command C, binding *dispatchBinding) (Declaration, []BoundResource, error) {
+	declaration, err := a.authorizeAction(ctx, request, command, binding)
 	if err != nil {
 		return declaration, nil, err
 	}
@@ -169,7 +187,7 @@ func (a authorizer[C]) authorize(ctx context.Context, request Request, command C
 	return declaration, bound, err
 }
 
-func (a authorizer[C]) authorizeAction(ctx context.Context, request Request, command C, support map[OperationKey]struct{}) (Declaration, error) {
+func (a authorizer[C]) authorizeAction(ctx context.Context, request Request, command C, binding *dispatchBinding) (Declaration, error) {
 	if ctx == nil || !a.accepts(request) {
 		return Declaration{}, ErrMismatch
 	}
@@ -183,14 +201,12 @@ func (a authorizer[C]) authorizeAction(ctx context.Context, request Request, com
 	if request.invocation != nil && !(CatalogInvocation{request}).Allows(declaration.Key) {
 		return Declaration{}, ErrDenied
 	}
-	policy := a.policy.profile.Policy()
-	if !policy.Allows(declaration.Operation) {
-		return declaration, policyDenial{risk: declaration.Operation.Risk() > policy.Ceiling()}
-	}
-	if _, supported := support[declaration.Key]; !supported {
-		return declaration, ErrUnsupported
-	}
-	return declaration, nil
+	return declaration, binding.operationAdmission(declaration)
+}
+
+func operandAllowed(requirement OperandRequirement, resource Resource) bool {
+	return resource.Kind == requirement.Kind && resource.Role == requirement.Role && resource.ID != "" &&
+		requirement.Requirement.SatisfiedBy(resource.Access)
 }
 
 func authorizeOperands(declaration Declaration, resources []Resource) ([]BoundResource, error) {
@@ -200,8 +216,7 @@ func authorizeOperands(declaration Declaration, resources []Resource) ([]BoundRe
 	bound := make([]BoundResource, len(resources))
 	for i, resource := range resources {
 		operand := declaration.Operands[i]
-		if resource.Kind != operand.Kind || resource.Role != operand.Role || resource.ID == "" ||
-			!operand.Requirement.SatisfiedBy(resource.Access) {
+		if !operandAllowed(operand, resource) {
 			return nil, ErrDenied
 		}
 		bound[i] = BoundResource{Resource: resource, Requirement: operand.Requirement}

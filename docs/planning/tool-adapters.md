@@ -15,7 +15,7 @@ FlashGate expands host functionality only when the result remains consistent wit
 - optional adapters add implementation capability, not authorization authority;
 - no mandatory interpreter runtime, remote listener, implicit elevation, or arbitrary plugin loading.
 
-The current eight filesystem tools remain the implemented baseline until their respective owners change runtime behavior. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog's sprint sequence and Post-1.0 workstream table determine release placement independently of owner status.
+The implemented baseline has eight filesystem operations and two named-root discovery tools. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog's sprint sequence and Post-1.0 workstream table determine release placement independently of owner status.
 
 ## 2. Public naming contract
 
@@ -255,7 +255,14 @@ Public tools:
 
 Purpose: let an agent discover root IDs and the bounded properties it needs without depending on deprecated MCP Roots or on absolute host paths.
 
-Default fields are compact and may include root ID, safe label, read/write availability, and a compact capability summary. Optional `fields` can request relevant limits, allowed file types, or other policy-visible properties. Absolute host paths, raw ACLs, principal internals, and backend implementation details are not returned by default.
+Standard fields are the exact root ID, optional administrator-published
+title, effective read and write availability, and applicable capability IDs.
+`get_root_info` advertises the caller's available groups and projects only
+requested, applicable fields in `limits`, `file_types`, and `link_policy`.
+`list_roots` uses exclusive, stateless ID pagination and returns only the
+standard fields. Host paths, exclusions, policy identity, and backend details
+are private. The [tool reference](../tools.md#named-root-discovery) defines
+the public result.
 
 <a id="52-path-metadata--bl-043-bl-345-bl-351-bl-359"></a>
 
@@ -870,7 +877,7 @@ narrower gate. All planned platform availability remains subject to proof.
 
 | Family | Public names | Owner | Milestone / state | Eligible capability / class | Adapter acceptance |
 |---|---|---|---|---|---|
-| Root and command discovery | `list_roots`, `get_root_info` | BL-352 | 1.0 / PLANNED | Named-root read / R | [Acceptance](#bl-220-context-and-policy) |
+| Named-root discovery | `list_roots`, `get_root_info` | BL-352 | 1.0 / IMPLEMENTED | Named-root read / R, F | [Acceptance](#bl-220-context-and-policy) |
 | Root and command discovery | `list_commands`, `get_command_info` | BL-353 | 1.0 / PLANNED | Authorized typed-command discovery / O | [Acceptance](#bl-220-managed-execution) |
 | Path/filesystem | `get_path_info` | BL-002 | 1.0 / IMPLEMENTED | Filesystem read / R | — |
 | Path/filesystem | `copy_path`, `move_path`, `delete_path` | BL-002 | 1.0 / IMPLEMENTED | Filesystem write / F | — |
@@ -1308,6 +1315,10 @@ For a root-relevant route, bind the owning backlog row to the applicable
 Require executed controls for exact root and operand roles, identity and
 limits, and native effects and results. For protected operands and retained
 delivery, include the applicable presence-equivalence and revalidation cases.
+Record the individual [BL-352 disposition](implementation-contract.md#bl-352-named-root-discovery).
+Prove any discovery delta using the same operation, backend and caller
+binding. Future catalog owners measure their exact composition within its
+[bound class](efficiency.md#tool-catalog-and-initialization-budgets).
 
 Use the shared [BL-213 result contract](implementation-contract.md#bl-213-tool-result-contract).
 Each registered variant needs an executable wire fixture and a matching

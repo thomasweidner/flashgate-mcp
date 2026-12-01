@@ -1461,17 +1461,53 @@ Before advertisement or activation, the responsible owner must:
    revision costs. Test missing or stale bindings, oversize output, unsupported
    compositions and capability denials as applicable. Keep planned fixtures
    separate from executable production and candidate-policy paths.
-4. Show that all activated combinations fit. If they do not, reduce safe
+4. Record the measured delta from the prior comparable composition and its
+   cause. Show that all activated combinations fit. If they do not, reduce safe
    representational overhead or narrow the authorized composition under the
    owning contract. A change to an accepted ceiling requires an explicit
    decision backed by measurements and compatibility evidence.
 
 New functions consume the accepted BL-215 contract and extend their fixtures,
 budgets and tests under their own backlog owner. This does not reopen BL-215.
+Authorized feature growth within its existing hard class updates exact
+regression evidence under the feature owner. Reject unknown compositions and
+class substitutions before activation.
 BL-103/110 own effective composition, BL-216 owns instructions, BL-219 owns
 fingerprints and cache behavior, and BL-256 owns comprehensive CI and runtime
 enforcement. These are successor consumers, not prerequisites for the current
 executable budget gate.
+
+## BL-352 named-root discovery
+
+The transport-neutral application reads validated root snapshots through the
+central execution binding. A qualifying declaration binds its exact supported
+operation, complete functional and risk requirements, operand roles and
+resource relationship, and the fields that operation makes relevant. Tool
+admission requires at least one independently eligible operation. Root
+disclosure requires that operation's complete resource admission. Discovery
+routes do not qualify themselves, and client metadata supplies no rights.
+Every active rooted operation declares a qualifying rooted relationship or
+an explicit exclusion. The effective catalog must include every eligible
+qualifying operation used by discovery, and each active qualifying route
+must be bound to the discovery source set. Activation rejects omissions in
+either direction. Qualification is independent of file read and write
+availability. Those flags require the corresponding admitted root rights.
+
+The existing named root registry, dispatch and catalog composition, audit
+correlation, result envelopes, and closed schemas remain the retrofit targets.
+The [public field groups](tool-adapters.md#51-named-root-discovery) use effective
+settings. Root IDs and available fields are caller-bound. Authorized write
+operations can qualify without a separate read operation.
+The list result retains the strictest limit among its actual page members
+through the full MCP success result. Apply existing request and transport
+limits as well.
+
+Each later owner that introduces or changes rooted operations, rights,
+effective policies, limits, support, or protected metadata records an
+individual BL-352 disposition. Any public delta requires field-specific
+authorization, support and bounds, negative disclosure tests, and executable
+catalog and wire evidence. Affected activation bindings reject missing or
+inconsistent evidence, and later owners maintain their own changes.
 
 ## BL-372 release-oriented product versioning
 
@@ -1572,7 +1608,8 @@ bindings fail closed. Direct calls need no prior discovery.
 
 **Public contracts.** Preserve current tool names, order, schemas, results,
 generic unresolved-tool errors and the exact production revision. Preserve
-the three-tool read and eight-tool write views for their measured profiles.
+the independently measured read and write views. BL-352 adds its two
+derived discovery tools to those same profiles and proves their delta.
 Deduplicate references to the same canonical registration and reject distinct
 definitions sharing a public name. Catalog readers cannot alter definitions
 or replace handlers. No root-grant aggregation, global profile switch, second

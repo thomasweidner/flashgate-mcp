@@ -33,6 +33,13 @@ the intended release date. Publication evidence is separate.
 
 ### Added
 
+- Discover authorized named roots with `list_roots` and `get_root_info`.
+  Root summaries include effective read and write use, optional configured
+  titles, and capability IDs. Root details can include selected effective
+  limits, file-type restrictions, and link policy.
+- Bind the exact Read and Write catalogs to independently checked schema and
+  wire evidence within long-term catalog capacity limits.
+
 - Add an internal execution-state binding for future retained operations.
   It preserves originating scope and uses current authorization before later
   effects or disclosure. No retained tool or transport is enabled.

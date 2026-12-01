@@ -1,6 +1,6 @@
 # Filesystem MCP tools
 
-The explicit `write` profile exposes eight filesystem tools in this order:
+The explicit `write` profile exposes these ten tools in order:
 
 ```text
 list_directory
@@ -11,9 +11,13 @@ create_directory
 delete_path
 copy_path
 move_path
+list_roots
+get_root_info
 ```
 
-The read-only profile exposes only `list_directory`, `read_file`, and `get_path_info`. Write-capable tools are not registered in read-only mode, and calls to unavailable or unknown names return generic JSON-RPC Invalid params.
+The default `read` profile exposes `list_directory`, `read_file`,
+`get_path_info`, `list_roots`, and `get_root_info` in order. Calls to
+unavailable or unknown tools return generic JSON-RPC Invalid params.
 
 The default `read` profile requires an existing absolute data directory
 under a root ID such as `work`.
@@ -39,6 +43,45 @@ each operand in addition to the applicable profile grants and risk ceiling.
 Copy and move require matching root IDs. An insufficient root grant yields
 `access_denied` before any filesystem operation. Tool exposure still follows
 the active profile.
+
+## Named-root discovery
+
+Use `list_roots` to discover exact IDs usable under the current effective
+profile. Calls use a closed object. The optional integer `limit` defaults to
+32 and accepts 1 through 256. Set `after_root_id` to the last returned
+`next_after_root_id` to continue. The cursor is an exclusive lexicographic
+position. Each page uses current authorization. An authorized list can be
+empty, and continuation is present only when another visible root follows.
+The smallest effective result limit among the returned roots governs the
+complete MCP result. Hidden roots and roots outside the page do not count
+toward that limit. A result that cannot fit yields `limit_exceeded`.
+
+Each list item contains `root_id`, optional `title`, `read`, `write`, and
+the authorized root capability IDs in `capabilities`. Individual operations
+also check their own operands, paths, policy and limits. A write-only root
+can appear with `read: false` and `write: true`.
+
+Use `get_root_info` with an exact `root_id`. Its standard result adds
+`available_fields` to the summary. Optional `fields` selects distinct
+names from `limits`, `file_types`, and `link_policy`. A group is available
+when at least one authorized supported operation makes one of its fields
+applicable. Requests for unavailable fields leave them out. An unknown
+group, duplicate group or malformed argument yields `invalid_arguments`.
+A valid unknown or hidden ID yields the same `not_found` error.
+
+- `limits` includes applicable `max_file_size`, `max_write_size`,
+  `max_scan_size`, `max_result_size`, `max_list_entries`, and
+  `max_delete_entries`. Sizes are exact integer bytes. Entry counts
+  describe the applicable global limits on those operations.
+- `file_types` includes `allowed_extensions` and `allow_extensionless`.
+  The extension list is `null` for unrestricted suffixes, `[]` when no
+  suffixed names are allowed, or an array of allowed suffixes.
+- `link_policy` includes effective `follow_symlinks`. Native link and
+  reparse-point checks apply independently to the concrete operand.
+
+The tools project metadata from validated snapshots. Bounds that prevent a
+safe complete response return `limit_exceeded`. Host paths, exclusions,
+internal policy and backend identities, and hidden roots remain private.
 
 ## Link and native effect semantics
 
@@ -141,7 +184,7 @@ Larger metadata objects within the result limit receive the same fixed text
 summary as structured collections.
 
 `tools/list` exposes an `outputSchema` for each registered tool. The `read`
-profile has three schemas and `write` has eight. Each schema describes the
+profile has five schemas and `write` has ten. Each schema describes the
 successful domain object in `structuredContent`. A contract test matches
 the runtime schemas to catalog `resultSchema`. Expected tool failures follow
 the machine-readable error contract below.
@@ -382,7 +425,8 @@ The success `outputSchema` describes `structuredContent`. Missing
 
 ## Version 1.0 target contract direction
 
-The sections above describe the current eight-tool implementation. Version 1.0 expands the catalog only through capability profiles and retains a compact safe read-only default.
+Version 1.0 expands the current catalog through the effective authorization
+and catalog bindings and retains a compact safe read-only default.
 
 Planned contract changes include:
 

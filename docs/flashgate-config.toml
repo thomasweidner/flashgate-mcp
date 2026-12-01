@@ -18,6 +18,8 @@ max_delete_entries = 1000
 
 [files.work]
 path = ""
+# Optional display text published to callers with authorized root use.
+# title = "Work documents"
 # Missing access at both levels defaults to ["files.read"]. Use [] to deny all.
 # Set access = ["files.read", "files.write"] here or reference the example policy below.
 # policy = "workspace"

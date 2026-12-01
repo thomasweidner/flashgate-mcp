@@ -204,7 +204,11 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 	if err := check(catalogCase, "", snapshot.ToolsList); err != nil {
 		return err
 	}
-	catalog := budgets.Classes[budgets.Cases[catalogCase].Class]
+	expectedClass := "catalog-" + profile
+	if budgets.Cases[catalogCase].Class != expectedClass {
+		return errors.New("catalog budget class differs from the effective profile")
+	}
+	catalog := budgets.Classes[expectedClass]
 	if catalog.Catalog == nil {
 		return errors.New("missing catalog field limits")
 	}
@@ -213,8 +217,7 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 		return err
 	}
 	const catalogFraming = len("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":}\n")
-	const readCatalogPlanningTokens = 750
-	if profile == "read" && (compactList.Len()+catalogFraming+3)/4 > readCatalogPlanningTokens {
+	if catalogbudget.ApproxTokens(uint64(compactList.Len()+catalogFraming)) > catalogbudget.ApproxTokens(catalog.MaxResponse) {
 		return errors.New("read catalog exceeds the framed token planning ceiling")
 	}
 	if _, err := catalogbudget.Check(compactList.Bytes(), *catalog.Catalog); err != nil {
@@ -261,11 +264,22 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 		if len(outcomes) != references+1 {
 			return fmt.Errorf("incomplete profile result fixtures for %s", name)
 		}
-		if err := check("tools/call/"+name+"/error/denied", "result/invalid_path", outcomes["denied"]); err != nil {
+		if err := check("tools/call/"+name+"/error/denied", denialContract(name), outcomes["denied"]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func denialContract(name string) string {
+	switch name {
+	case "list_roots":
+		return "result/invalid_arguments"
+	case "get_root_info":
+		return "result/not_found"
+	default:
+		return "result/invalid_path"
+	}
 }
 
 func wireResultOutcome(index int, variant string) string {
