@@ -33,12 +33,18 @@ The completed `BL-260 -> BL-245 -> BL-203` chain established production-server
 coverage and canonical product versioning. Completed BL-372 assigns versions
 during release preparation. BL-255 completed hosted Windows/Linux x64/ARM64
 candidate validation, independent review, and exact-byte local promotion in
-PR #303 on 2026-10-11. BL-262 established the supply-chain evidence foundation.
+PR #303 on 2026-10-11, using the
+[x64-hosted workflow coverage](build-metadata.md#continuous-validation).
+BL-262 established the supply-chain evidence foundation.
 BL-363 implemented persistent public pre-1.0 GitHub prereleases of those
 verified bytes with `prerelease=true`, a separate explicit publication
 boundary, and no publication-time rebuild.
 BL-364 established five-asset distribution. The stable Version 1.0 gate and
 publication remain exclusively with BL-263.
+
+[BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+is the next ARM64 work in SPR-048. It provides shared native CI and release
+validation before BL-242 and BL-263.
 
 <a id="mcp-revision-migration-sequence-spr-048-and-spr-053"></a>
 

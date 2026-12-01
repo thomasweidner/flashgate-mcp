@@ -1567,7 +1567,8 @@ creates no universal tool requirement or new hard prerequisites.
 | System information — BL-062, BL-153–BL-158 | Expose only scoped, explicitly released facts through domain and OS adapters; filter environment and identity data, bound results, and retain Post-1.0 network/administrative decisions outside Version 1.0. |
 | Runtime and service modes — BL-221–BL-232, BL-234–BL-238, BL-240–BL-244, BL-341, BL-370 | Keep one core behind direct STDIO and local proxy/service transports. Consume BL-233's validated configuration per runtime role. BL-236 owns backend-neutral dispatch. Variant A service account is the Version 1.0 backend; unsupported user-worker selection fails closed. Preserve host ownership and stdout purity. |
 | Release, artifacts, and validation — BL-203–BL-204, BL-215–BL-216, BL-241–BL-263, BL-305–BL-315, BL-363, BL-364, BL-366, BL-367, BL-369 | Reuse root `VERSION`, BL-245 changelog/tag semantics, BL-248 verification and current CI gates. BL-255 builds/verifies candidates, then promotes the exact bytes locally with immutable identity and no additional remote publication. BL-262 supplies evidence/rollback controls. BL-363 consumes verified candidates and evidence for explicit persistent public pre-1.0 GitHub prereleases with `prerelease=true`, exact version/source/artifact identity, no publication-time rebuild or silent asset replacement, minimal separate release-write permissions, and remote readback. Finalize release-relevant source and dated changelog notes before public candidate freeze. BL-263 separately requires stable Version 1.0 traceability/gate closure and reuses the publication foundation; prerelease success never passes that gate. Retrofit the tag-gated build/validation path, transient Actions-artifact handoff and public download guidance. BL-364 owns the accepted five-asset distribution target for all releases including v0.3.0: four original archives and shared SHA256SUMS, preserving complete verification and required temporary evidence within regular Actions retention. Release-unassigned BL-366 owns SBOM security management; release-unassigned BL-367 owns GitHub-native signed attestations. Neither blocks a release or is implicitly implemented here; see the task bindings below. |
-| Response and benchmark quality — BL-172–BL-173, BL-177–BL-179, BL-205, BL-317–BL-323, BL-325–BL-329, BL-331 | Reuse current benchmark schemas, deterministic workflow/corpus controls, host/platform evidence, and documentation gates. Strengthen checks at their existing owners without weakening result, supply-chain, platform, or public documentation truth; no benchmark result itself authorizes product behavior. |
+| Response and benchmark quality — BL-172–BL-173, BL-177–BL-179, BL-205, BL-317–BL-323, BL-325–BL-329 | Reuse current benchmark schemas, deterministic workflow/corpus controls, host/platform evidence, and documentation gates. Strengthen checks at their existing owners without weakening result, supply-chain, platform, or public documentation truth; no benchmark result itself authorizes product behavior. |
+| Platform claims and native release validation — BL-331, BL-384 | BL-331 applies the existing metadata, verification and test authorities to distinguish current ARM64 cross-build evidence from planned native evidence. BL-384 retrofits the existing CI and release paths and supplies evidence for the same contracts. See the [BL-384 binding](#bl-384-native-arm64-ci-and-release-validation). |
 | Accepted Post-1.0 capabilities — Post-1.0 workstream BLs in BACKLOG.md | Inherit the same context, root, authorization, domain, state, result, adapter, and validation contracts. A later milestone does not relax them or imply current implementation. Detailed names and adapter boundaries live in [tool adapters](tool-adapters.md). |
 | Documentation navigation tooling — BL-368 | Independent release-unassigned development tooling, outside the product runtime and release-security owners. Reuse completed documentation validation and extend its local/read-only CI consumers under the [BL-368 binding](#bl-368-documentation-navigation); no hard dependency on BL-365 or release obligation. |
 
@@ -1931,6 +1932,10 @@ Show a release summary, version/commit/artifact IDs, platform and MCP coverage,
 quality/security/SBOM/advisory/reproducibility/performance findings, outstanding
 exceptions, differentiated pass/fail/not-run/not-applicable/unverified states,
 links to real producer evidence and its retention, and the actual decision owner.
+When BL-384 evidence is available, show the host and target and the actual
+build, static, archive, native CLI, native functional, native security and
+performance outcomes separately. Attribute a native pass only to executed,
+matching native evidence. Keep BL-367 attestation results separate.
 The report never invents PASS on absent or expired evidence, silently overrides
 BL-366 informational findings, creates its own vulnerability/SBOM/conformance
 engine, or grants release authority. Use deterministic redacted bounded rendering
@@ -2241,6 +2246,67 @@ must appear in the predecessor and one concrete successor acceptance scope.
 The Version 1.0 `BL-263` gate requires no ownerless architecture requirement
 or unresolved retrofit obligation in its release scope except an explicit,
 approved waiver recorded by that release gate.
+
+## BL-384 native ARM64 CI and release validation
+
+**Architecture role and prerequisites.** BL-384 owns the common native
+platform CI and release-validation lane in SPR-048 after BL-331. It consumes
+the [platform policy](../adr/product-metadata.md#target-architectures),
+[evidence contract](../artifact-verification.md#validation-and-evidence)
+and [test requirements](../testing.md#native-platform-validation).
+Reuse BL-220 native adapter policy and its owner acceptance, BL-110/111
+effective catalog and invocation validation, and BL-352 discovery coverage.
+Use BL-159/160/161/166/171/236/239 controls and executable evidence wherever
+applicable. New tool, backend and runtime-mode owners extend that shared lane
+and retain their own feature and support acceptance.
+
+**Native CI and retrofit.** Establish regular native Windows x64, Windows
+ARM64, Linux x64 and Linux ARM64 CI on GitHub-hosted runners. Verify the
+capability and actual architecture of `windows-11-arm` and `ubuntu-24.04-arm`
+and the supported toolchain at implementation. Bind the runner, host OS and
+architecture, target OS and architecture, and relevant tool identities.
+Generalize x64-specific package, runner and workflow selections as needed
+while preserving x64 gates. Reuse existing validation entry points and tests
+for all four platforms. Keep development independent of dedicated ARM64
+hardware, mandatory local emulation and additional local ARM64 infrastructure.
+Run applicable unit, integration, MCP, security, lifecycle, coverage and
+other platform gates. Check the selected Go toolchain's race-detector support
+for each target. Preserve applicable resource and performance gates. Distinguish
+missing evidence, unexecuted or inapplicable checks and failures. Missing
+mandatory evidence blocks acceptance.
+
+**Native release retrofit.** Extend the existing candidate and release
+orchestration and archive verifier consumers. Address the current Linux
+ARM64 archive CLI skip so the release path obtains explicit native CLI
+evidence from the actual candidate. Keep BL-248 verification, BL-255 version,
+source and exact original byte identity, BL-262 supply-chain evidence,
+BL-363/364 publication and distribution, and BL-372 versioning. Retain the
+four existing archives and SHA256SUMS, one release pipeline, one publisher
+and the cross-build path. Evaluate native builds and cross-build followed by
+native validation against actual suitability, reproducibility and
+maintainability. On matching native hosts, verify the artifacts intended for
+release and bind evidence to version, source commit, host and target
+platforms, and artifact identity. Publish only the already verified original
+bytes under the existing explicit authorization boundary.
+
+**Audit, catalog and security.** Preserve existing audit, effective catalog,
+discovery, authorization and security behavior and their regression gates.
+Verify applicable allow/deny, native-effect, disclosure, retained-state and
+audit cases through the real routes. The common validation retrofit grants
+no rights and introduces no productive operation or tool variant.
+
+**Consumers and closure.** BL-242 reuses the platform lane for shipped modes
+and BL-263 consumes the release-bound evidence. BL-369 can aggregate the
+actual platform results by check type and retains its release-unassigned
+status. BL-367 attestations have separate authenticity semantics and stay
+release-unassigned. Apply the [Stable promotion criteria](../adr/product-metadata.md#stable-promotion)
+independently to Windows ARM64 and Linux ARM64. CI implementation supplies
+infrastructure. Stable requires the first fully qualified release for the
+platform and its independent acceptance. Use the existing release and closure
+contracts. If technical delivery closes before that release, record the
+remaining release or promotion obligation in the closing row and the concrete
+responsible owner before closing. Release publication needs its own explicit
+authorization.
 
 ## BL-262 task binding
 

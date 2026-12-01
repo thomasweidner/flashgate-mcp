@@ -30,6 +30,14 @@ remains separate.
 BL-213/214/215 result, measurement and catalog contracts with response-size
 regressions. BL-220 can proceed independently.
 
+[BL-384](implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+is the next ARM64 work after BL-331 in SPR-048. It provides shared native
+platform CI and release-candidate evidence ahead of BL-242 mode validation and
+the BL-263 release gate in SPR-061. Windows and Linux ARM64 qualify separately
+under the [platform promotion policy](../adr/product-metadata.md#stable-promotion).
+A fully qualified pre-1.0 release can establish platform maturity while
+BL-263 retains the separate stable Version 1.0 acceptance and publication.
+
 SPR-053 establishes the configuration, root and profile, context,
 authorization, effective catalog, audit, and state-binding contracts.
 The retained-state foundation adds internal admission. Activating owners
@@ -428,6 +436,11 @@ disclosure or mutation effects to passing direct or indirect
 [protection evidence](../testing.md#configuration-protection-acceptance)
 and its canonical owner. Reconcile security, operator guidance, and release
 traceability with the shipped behavior.
+
+Consume BL-384's shared native CI and exact-candidate evidence and apply the
+platform promotion criteria to each platform for which Stable is claimed.
+BL-369 reporting and BL-367 attestations retain their release-unassigned
+status and separate evidence contracts.
 
 1. all tasks assigned to Version 1.0 by the sprint sequence are `Completed` or have a documented explicit waiver approved in the release record, and [architecture traceability](architecture-traceability.md) has no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved release waiver;
 2. all remaining Post-1.0 tasks are outside Version 1.0, and release-unassigned BL-366/367/368/369 have no release-blocking obligation;
