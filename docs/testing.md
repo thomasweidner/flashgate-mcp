@@ -404,6 +404,13 @@ all six human work-item statuses and the separate Post-1.0 placement table.
 Run it for backlog, sprint, or release-scope changes; its status checks do not
 alter technical result, review, authorization, artifact, or protocol states.
 
+BL-173 exercises policy placement and required sections, rendered links
+including the archive-safe README link, and canonical consumer acceptance.
+The [documentation gate](documentation-quality-gate.md#coverage-and-rules)
+includes positive and negative fixtures and accepts unchanged obligations
+when a consumer's work-item status advances. Private reporting activation and
+stable release evidence require their own operational verification.
+
 Before committing, run:
 
 ```bash

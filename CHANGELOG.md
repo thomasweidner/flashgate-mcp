@@ -12,6 +12,9 @@ the intended release date. Publication evidence is separate.
 
 ### Security
 
+- Publish the FlashGate security policy with confidential vulnerability
+  reporting, coordinated disclosure, and release-based security support. Check
+  its documentation and downstream acceptance through the documentation gate.
 - Extend effective catalog regression tests with independent grant, risk and
   backend support expectations. Check direct denials after earlier discovery,
   exact-root policy, isolated views, and the executable coverage required for

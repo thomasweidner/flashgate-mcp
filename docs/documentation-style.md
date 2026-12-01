@@ -51,6 +51,7 @@ The explicit conventional-name exceptions are:
 
 - `README.md` at repository or directory entry points;
 - root `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, and `BACKLOG.md`;
+- root `SECURITY.md` for the public security policy;
 - root `THIRD-PARTY-NOTICES.md` and `LICENSE`.
 
 This rule applies to maintained documentation, not to technical source-code
@@ -66,6 +67,13 @@ The documentation entry point identifies user guidance, reference material,
 architecture decisions, contributor guidance, and accepted planning separately.
 Use one canonical location for each contract and link to it instead of copying
 requirements into multiple competing authorities.
+
+The [public security policy](../SECURITY.md) owns private reporting, disclosure
+and support. The [technical security model](security.md) owns product security
+boundaries. The [release scope](planning/release-scope.md#version-10-release-gate)
+owns stable release acceptance. The README distributed in release archives
+links to the public policy at its absolute GitHub URL so the link works when
+the README is extracted on its own.
 
 Use capability, requirement and interface names in public headings and links.
 Describe dependencies as the technical conditions a consumer needs. Identify

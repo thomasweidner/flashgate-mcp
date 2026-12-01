@@ -11,6 +11,27 @@ plans own their respective designs. The [architecture traceability matrix](archi
 records prerequisites, retrofit targets and closure evidence. Every backlog
 row inherits this contract and its applicable technical family.
 
+### BL-173 public security policy
+
+The [public policy](../../SECURITY.md) covers official FlashGate functionality
+including later extensions. Tool, backend, transport and protocol owners keep
+their technical admission, confidentiality and negative-test obligations with
+the applicable existing authorities. Policy coverage requires no per-tool
+registration. BL-173 reuses BL-166 redaction and local-trust rules for what
+reporters share and applies no catalog integration or runtime changes.
+
+The existing documentation gate checks canonical placement, required sections,
+rendered links, the absolute link in archived README files and the specific
+BL-173 obligations in canonical consumer rows. BL-170, BL-177 through BL-180,
+BL-187, BL-243, BL-306 and BL-313 own their respective documentation and
+governance dispositions. BL-315 owns later closure-evidence checks, BL-368
+owns navigation preservation and BL-369 consumes applicable release evidence.
+BL-263 alone implements and activates the reusable stable release check,
+with positive and negative tests bound to the exact candidate and release
+state. See [release acceptance](release-scope.md#version-10-release-gate).
+
+### Technical readiness
+
 Before implementation, the owning backlog item must resolve and record, directly or by
 precise links to its family and traceability rows:
 

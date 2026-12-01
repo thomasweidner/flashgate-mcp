@@ -45,6 +45,8 @@ var referenceDefinition = regexp.MustCompile(`(?m)^ {0,3}\[([^\[\]]+)\]:[ \t]*(?
 var linkBlockStart = regexp.MustCompile(`^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|\||<!--)`)
 var linkListStart = regexp.MustCompile(`^ {0,3}([-+*]|[0-9]{1,9}[.)])(?: {1,4}|$)`)
 var linkQuotePrefix = regexp.MustCompile(`^ {0,3}> ?`)
+var navigationListMarker = regexp.MustCompile(`^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])([ \t]+|$)`)
+var navigationHTMLTag = regexp.MustCompile(`^<(/?)([a-zA-Z][a-zA-Z0-9-]*)(?:[ \t/>]|$)`)
 var explicitAnchor = regexp.MustCompile(`(?i)<a\s+(?:id|name)=["']([^"']+)["'][^>]*>`)
 var htmlTag = regexp.MustCompile(`<[^>]*>`)
 var words = regexp.MustCompile(`[\p{L}]+`)
@@ -189,6 +191,7 @@ func checkRepository(root string) (r report) {
 	r.DocumentPaths = checked.DocumentPaths
 	r.LocalLinkCount = checked.LocalLinkCount
 	r.Findings = append(r.Findings, checked.Findings...)
+	r.Findings = append(r.Findings, checkPublicSecurityPolicy(documents)...)
 	return r
 }
 
@@ -256,6 +259,9 @@ func checkDocuments(documents map[string]string, inventory map[string]bool) (r r
 
 func validName(name string) bool {
 	base := path.Base(name)
+	if strings.EqualFold(name, securityPolicyPath) {
+		return name == securityPolicyPath
+	}
 	if base == "README.md" {
 		return true
 	}
@@ -528,14 +534,48 @@ func linkEnd(s string, definition bool) (int, bool) {
 }
 
 type linkCheck struct {
-	value        string
-	missingLabel bool
+	value         string
+	missingLabel  bool
+	nonNavigation bool
+	enclosedBy    *imageLabel
 }
 
 type linkReference struct {
-	line     int
-	label    string
-	explicit bool
+	line       int
+	label      string
+	explicit   bool
+	image      bool
+	enclosedBy *imageLabel
+}
+
+// Image labels can contain link syntax, but their contents render as alt text.
+// Reference images may resolve only after the remaining blocks are scanned.
+type imageLabel struct {
+	parent    *imageLabel
+	inline    bool
+	reference string
+}
+
+func imageLabelContains(label *imageLabel, definitions map[string]string, resolved map[*imageLabel]bool) bool {
+	var pending []*imageLabel
+	isAlt := false
+	for label != nil {
+		if known, ok := resolved[label]; ok {
+			isAlt = known
+			break
+		}
+		pending = append(pending, label)
+		_, referenceImage := definitions[label.reference]
+		if label.inline || label.reference != "" && referenceImage {
+			isAlt = true
+			break
+		}
+		label = label.parent
+	}
+	for _, current := range pending {
+		resolved[current] = isAlt
+	}
+	return isAlt
 }
 
 func referenceKey(label string) string {
@@ -607,8 +647,14 @@ func listInterruptsLinkParagraph(line string, outsideItem bool) bool {
 }
 
 func documentLinks(lines []string) map[int][]linkCheck {
+	return documentLinksWithDefinitions(lines, map[string]string{}, false)
+}
+
+func documentLinksWithDefinitions(lines []string, definitions map[string]string, navigationOnly bool) map[int][]linkCheck {
+	if navigationOnly {
+		lines = maskPolicyComments(strings.Join(navigationProse(lines), "\n"))
+	}
 	checks := map[int][]linkCheck{}
-	definitions := map[string]string{}
 	var references []linkReference
 	quoteDepth := make([]int, len(lines))
 	for i := range lines {
@@ -646,21 +692,203 @@ func documentLinks(lines []string) map[int][]linkCheck {
 		}
 		block := strings.Join(lines[first:end], "\n")
 		if strings.ContainsRune(block, '[') {
-			references = scanLinkBlock(block, lines[first:end], first, checks, definitions, references)
+			references = scanLinkBlock(block, lines[first:end], first, checks, definitions, references, navigationOnly)
 		}
 		first = end
 	}
 	for _, ref := range references {
 		if target, ok := definitions[referenceKey(ref.label)]; ok {
-			checks[ref.line] = append(checks[ref.line], linkCheck{value: target})
+			checks[ref.line] = append(checks[ref.line], linkCheck{value: target, nonNavigation: ref.image, enclosedBy: ref.enclosedBy})
 		} else if ref.explicit {
 			checks[ref.line] = append(checks[ref.line], linkCheck{value: ref.label, missingLabel: true})
+		}
+	}
+	if navigationOnly {
+		resolved := map[*imageLabel]bool{}
+		for _, lineLinks := range checks {
+			for i := range lineLinks {
+				link := &lineLinks[i]
+				link.nonNavigation = link.nonNavigation || imageLabelContains(link.enclosedBy, definitions, resolved)
+			}
 		}
 	}
 	return checks
 }
 
-func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkCheck, definitions map[string]string, references []linkReference) []linkReference {
+// navigationProse gives the policy checker a positive set of lines to scan.
+// It supports prose, Markdown headings and table rows at root, in explicitly
+// prefixed quotes, and in a simple list item. Unknown nested list-item blocks
+// stay out of the projection until their containing item ends.
+func navigationProse(lines []string) []string {
+	prose := make([]string, len(lines))
+	itemIndent, quoteDepth := 0, 0
+	paragraph := false
+	var literal navigationLiteral
+	for i, raw := range lines {
+		line := strings.TrimSuffix(raw, "\r")
+		if literal.kind != "" {
+			// A deeper-looking prefix inside a literal is data. Only remove
+			// the prefixes of the container that opened the block.
+			content, quotes := navigationQuoteContent(line, quoteDepth)
+			width := markdownIndentWidth(content, 0)
+			blank := strings.TrimSpace(content) == ""
+			if quotes == quoteDepth && (blank || width >= itemIndent) {
+				if !blank && itemIndent != 0 {
+					content = relativeNavigationIndent(content, width-itemIndent)
+				}
+				if literal.consumes(content) {
+					continue
+				}
+			} else {
+				literal, paragraph = navigationLiteral{}, false
+			}
+		}
+		content, quotes := navigationQuoteContent(line, -1)
+		indent := markdownIndentWidth(content, 0)
+		blank := strings.TrimSpace(content) == ""
+		if quotes != quoteDepth || !blank && indent < itemIndent {
+			itemIndent, quoteDepth = 0, quotes
+			literal, paragraph = navigationLiteral{}, false
+		}
+		if !blank && itemIndent != 0 {
+			content = relativeNavigationIndent(content, indent-itemIndent)
+		}
+		if blank {
+			paragraph = false
+			continue
+		}
+		if marker := navigationListMarker.FindStringSubmatchIndex(content); marker != nil {
+			if itemIndent != 0 {
+				literal = navigationLiteral{kind: "unknown"}
+				continue
+			}
+			markerEnd := marker[2]
+			tail := content[markerEnd:]
+			padding := markdownIndentWidth(tail, markerEnd)
+			used := padding
+			if used == 0 || used > 4 {
+				used = 1
+			}
+			itemIndent, paragraph = markerEnd+used, false
+			content = relativeNavigationIndent(tail, max(0, padding-used))
+			if linkQuotePrefix.MatchString(content) || navigationListMarker.MatchString(content) {
+				literal = navigationLiteral{kind: "unknown"}
+				continue
+			}
+		}
+		if markdownIndentWidth(content, 0) >= 4 {
+			if !paragraph {
+				literal = navigationLiteral{kind: "indented"}
+				continue
+			}
+		} else if block, found := navigationLiteralStart(strings.TrimLeft(content, " \t")); found {
+			literal, paragraph = block, false
+			continue
+		}
+		// Literal blocks are replaced by blank boundaries. Leave the admitted
+		// source intact for the shared link and reference scanner.
+		prose[i] = raw
+		paragraph = !linkBlockStart.MatchString(content)
+	}
+	return prose
+}
+
+func navigationQuoteContent(line string, limit int) (string, int) {
+	depth := 0
+	for limit < 0 || depth < limit {
+		prefix := linkQuotePrefix.FindStringIndex(line)
+		if prefix == nil {
+			break
+		}
+		depth++
+		line = line[prefix[1]:]
+	}
+	return line, depth
+}
+
+func relativeNavigationIndent(line string, width int) string {
+	return strings.Repeat(" ", width) + strings.TrimLeft(line, " \t")
+}
+
+type navigationLiteral struct {
+	kind string
+	stop string
+}
+
+func navigationLiteralStart(line string) (navigationLiteral, bool) {
+	if len(line) > 0 && (line[0] == '~' || line[0] == '`') {
+		marker := line[:1]
+		width := len(line) - len(strings.TrimLeft(line, marker))
+		if width >= 3 {
+			return navigationLiteral{kind: "fence", stop: line[:width]}, true
+		}
+	}
+	for _, delimiters := range [][2]string{{"<!--", "-->"}, {"<?", "?>"}, {"<![CDATA[", "]]>"}, {"<!", ">"}} {
+		if strings.HasPrefix(line, delimiters[0]) {
+			return navigationHTMLLiteral(line, delimiters[1]), true
+		}
+	}
+	if tag := navigationHTMLTag.FindStringSubmatch(line); tag != nil {
+		name := strings.ToLower(tag[2])
+		if tag[1] == "" && (name == "pre" || name == "script" || name == "style" || name == "textarea") {
+			return navigationHTMLLiteral(line, "</"+name+">"), true
+		}
+		// HTML-led blocks are outside the proof subset until a blank.
+		return navigationLiteral{kind: "html"}, true
+	}
+	return navigationLiteral{}, false
+}
+
+func navigationHTMLLiteral(line, stop string) navigationLiteral {
+	if strings.Contains(strings.ToLower(line), strings.ToLower(stop)) {
+		return navigationLiteral{}
+	}
+	return navigationLiteral{kind: "html", stop: stop}
+}
+
+func (block *navigationLiteral) consumes(line string) bool {
+	blank := strings.TrimSpace(line) == ""
+	switch block.kind {
+	case "unknown":
+		return true
+	case "indented":
+		if blank || markdownIndentWidth(line, 0) >= 4 {
+			return true
+		}
+	case "fence":
+		if markdownIndentWidth(line, 0) < 4 {
+			closing := strings.TrimLeft(line, " \t")
+			if rest, ok := strings.CutPrefix(closing, block.stop); ok && strings.TrimSpace(strings.TrimLeft(rest, block.stop[:1])) == "" {
+				*block = navigationLiteral{}
+			}
+		}
+		return true
+	case "html":
+		if block.stop == "" && blank || block.stop != "" && strings.Contains(strings.ToLower(line), strings.ToLower(block.stop)) {
+			*block = navigationLiteral{}
+		}
+		return true
+	}
+	*block = navigationLiteral{}
+	return false
+}
+
+func markdownIndentWidth(line string, start int) int {
+	width := start
+	for _, char := range line {
+		switch char {
+		case ' ':
+			width++
+		case '\t':
+			width += 4 - width%4
+		default:
+			return width - start
+		}
+	}
+	return width - start
+}
+
+func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkCheck, definitions map[string]string, references []linkReference, navigationOnly bool) []linkReference {
 	block := maskLinkCode(raw)
 	destinations := destinationIndex{source: raw}
 	starts := make([]int, len(lines))
@@ -668,9 +896,9 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 		starts[i] = starts[i-1] + len(lines[i-1]) + 1
 	}
 	sourceLine := func(offset int) int { return first + sort.SearchInts(starts, offset+1) - 1 }
-	addLink := func(offset int, target string) {
+	addLink := func(offset int, target string, nonNavigation bool, enclosedBy *imageLabel) {
 		line := sourceLine(offset)
-		checks[line] = append(checks[line], linkCheck{value: target})
+		checks[line] = append(checks[line], linkCheck{value: target, nonNavigation: nonNavigation, enclosedBy: enclosedBy})
 	}
 
 	// Collect definition targets and skip their syntax during inline scanning.
@@ -680,6 +908,10 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 		if m[0] < previousEnd {
 			continue
 		}
+		if navigationOnly && strings.TrimSpace(raw[previousEnd:m[0]]) != "" {
+			// A reference definition cannot interrupt paragraph text.
+			break
+		}
 		target, targetEnd, ok := destinations.at(m[1])
 		if !ok {
 			continue
@@ -688,16 +920,21 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 		if !ok {
 			continue
 		}
-		definitions[referenceKey(raw[m[2]:m[3]])] = target
+		key := referenceKey(raw[m[2]:m[3]])
+		if _, defined := definitions[key]; !defined {
+			definitions[key] = target
+		}
 		previousEnd = targetEnd + suffix
 		definitionEnds[m[0]] = previousEnd
-		addLink(m[2]-1, target)
+		addLink(m[2]-1, target, true, nil)
 	}
 
 	type bracket struct {
-		offset    int
-		hasNested bool
-		image     bool
+		offset     int
+		hasNested  bool
+		image      bool
+		alt        *imageLabel
+		enclosedBy *imageLabel
 	}
 	var opens []bracket
 	inactive := 0
@@ -714,10 +951,21 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 				i++
 			}
 		case '[':
+			var enclosedBy *imageLabel
 			if len(opens) != 0 {
-				opens[len(opens)-1].hasNested = true
+				parent := &opens[len(opens)-1]
+				parent.hasNested = true
+				enclosedBy = parent.enclosedBy
+				if parent.alt != nil {
+					enclosedBy = parent.alt
+				}
 			}
-			opens = append(opens, bracket{offset: i, image: i > 0 && block[i-1] == '!'})
+			image := i > 0 && block[i-1] == '!' && !isBackslashEscaped(block, i-1)
+			open := bracket{offset: i, image: image, enclosedBy: enclosedBy}
+			if navigationOnly && image {
+				open.alt = &imageLabel{parent: enclosedBy}
+			}
+			opens = append(opens, open)
 		case ']':
 			depth := len(opens)
 			if depth == 0 {
@@ -737,10 +985,13 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 				target, targetEnd, ok := destinations.at(len(raw) - len(dest))
 				if ok {
 					if suffix, closed := linkEnd(raw[targetEnd:], false); closed {
-						addLink(open.offset, target)
+						if open.alt != nil {
+							open.alt.inline = true
+						}
+						addLink(open.offset, target, open.image, open.enclosedBy)
 						i = targetEnd + suffix - 1
 						// A link can contain an image but not another link.
-						if !open.image {
+						if !open.image && open.enclosedBy == nil {
 							inactive = len(opens)
 						}
 					}
@@ -761,7 +1012,10 @@ func scanLinkBlock(raw string, lines []string, first int, checks map[int][]linkC
 				}
 			}
 			if !open.hasNested {
-				references = append(references, linkReference{line: sourceLine(open.offset), label: label, explicit: explicit})
+				if open.alt != nil {
+					open.alt.reference = referenceKey(label)
+				}
+				references = append(references, linkReference{line: sourceLine(open.offset), label: label, explicit: explicit, image: open.image, enclosedBy: open.enclosedBy})
 			}
 		}
 	}

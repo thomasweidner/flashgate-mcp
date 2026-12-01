@@ -13,7 +13,8 @@ Start with the root [README](../README.md) for the current product baseline.
 | [Structured audit](audit-lifecycle.md) | Correlation, protected storage, failure modes, and later consumer semantics. |
 | [Tools](tools.md) | Current discovery, arguments, and tool behavior. |
 | [Protocol](protocol.md) | Implemented MCP revision, JSON-RPC, initialization, and result contracts. |
-| [Security](security.md) | Root, path, policy, disclosure, and resource boundaries. |
+| [Public security policy](../SECURITY.md) | Private vulnerability reporting, coordinated disclosure, and supported releases. |
+| [Security model](security.md) | Technical root, path, authorization, audit, and resource boundaries. |
 | [Migration](migration.md) | Compatibility guidance for early names, root configuration, and result envelopes. |
 | [Changelog](../CHANGELOG.md) | The single narrative release-notes source. |
 

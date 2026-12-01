@@ -46,6 +46,10 @@ FlashGate is a native, local-first MCP server optimized for low latency, low tok
 
 ## Security requirements
 
+Use the [public security policy](SECURITY.md) for private vulnerability
+reporting and coordinated disclosure. Keep suspected vulnerability details out
+of public issues and pull requests while they are being assessed.
+
 Every change must preserve or strengthen:
 
 - fail-closed root configuration;
@@ -101,9 +105,10 @@ applicable migration notes. From 1.0 onward, apply SemVer major/minor/patch
 rules. See [build metadata](docs/build-metadata.md#product-versioning-policy) for the
 freeze procedure and maintenance-line rules.
 
-Planned public pre-1.0 GitHub prereleases belong to BL-363, after BL-255
-candidate verification/local promotion and BL-262 evidence; stable Version 1.0
-publication remains BL-263. Ordinary `0.x.y` stays unsuffixed: `0.4.0` uses
+Public pre-1.0 GitHub prerelease publication uses the completed BL-363 path
+after BL-255 candidate verification and local promotion with BL-262 evidence.
+Stable Version 1.0 publication remains BL-263 and includes verification of
+the public security policy. Ordinary `0.x.y` stays unsuffixed: `0.4.0` uses
 VERSION `0.4.0`, tag `v0.4.0`, artifact version `0.4.0`, and GitHub
 `prerelease=true`. This publication flag does not change SemVer identity.
 Only an intentionally separate candidate version uses a suffix such as
