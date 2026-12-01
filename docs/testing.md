@@ -1380,8 +1380,9 @@ malformed notes, reused tags, and mismatched source. Git Bash on Windows and
 native Bash on Linux each run the workflow regression.
 The candidate workflow must run the existing BL-248 platform
 verifier, independent second build, `releaseaudit compare`, and leak scan for
-every target before producing a record. The hosted Windows/Linux x64/ARM64 run and independent review completed
-BL-255 in PR #303, with documented closure on 2026-10-11. Each new candidate
+every target before producing a record. The four targets ran on Windows and
+Linux x64 hosts. This run and independent review completed BL-255 in PR #303,
+with documented closure on 2026-10-11. Each new candidate
 identity still needs its own valid four-target verification evidence; historical
 completion does not verify later bytes. Local promotion performs no build or
 remote write.
@@ -1514,12 +1515,40 @@ independent review under their [bindings](planning/implementation-contract.md#re
   verification and excess permissions. No permanent keys, long-term credentials
   or extra release-download asset. No activation or permission change in this plan.
 
+#### Native platform validation
+
+Regular hosted product CI runs natively on Windows x64 and Linux x64. Its
+coverage and other applicable product gates remain in force. The
+[metadata, candidate and tagged build jobs](build-metadata.md#continuous-validation)
+also target ARM64, using x64 hosts for cross-build and static verification.
+The [verification contract](artifact-verification.md#validation-and-evidence)
+defines which results those jobs can establish.
+
+[BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+owns the planned native Windows ARM64 and Linux ARM64 CI and release checks.
+Reuse the common validation entry points on matching native hosts. Run
+applicable unit, integration, MCP, security, coverage, race and lifecycle
+checks for the shipped tools, backends and modes. Preserve the existing
+90% product-code coverage requirement and the applicable resource and
+performance gates. Verify actual race-detector support against the selected
+Go toolchain on each target. Record unavailable instruments and applicability
+explicitly and preserve the gates of other platforms.
+
+Each later tool, backend or runtime-mode owner extends the shared validation
+for its own support claims, including applicable native functional and security
+tests through the real product entry points. Run resource and performance
+checks against the applicable host and workload requirements. BL-242 consumes
+the shared platform infrastructure for shipped modes. BL-263 consumes
+release-bound platform evidence at the Version 1.0 gate. Platform maturity
+follows the [promotion criteria](adr/product-metadata.md#stable-promotion).
+
 #### Existing and Version 1.0 artifact gates
 
-- artifact version/help/platform/name checks;
-- compact and verbose CLI identity checks;
-- Windows x64/ARM64 `VERSIONINFO`, PE architecture, icon, and Explorer property checks;
-- Linux x64 native and ARM64 cross-build Go/VCS, ELF-header, ELF-note, and Go build-ID checks;
+- native compact version, verbose version and help on matching hosts where
+  execution is enabled;
+- static Windows x64 and ARM64 PE architecture, `VERSIONINFO` and icon checks;
+- static Linux x64 and ARM64 Go/VCS, ELF-header, ELF-note and Go build-ID checks;
+- separate operator confirmation of Windows Explorer properties and icon;
 - exact ZIP/TAR.GZ inventory and SHA-256 verification;
 - repeated byte-for-byte binary and archive reproducibility checks;
 - host-path, username, hostname, and credential-shaped-value leak checks;

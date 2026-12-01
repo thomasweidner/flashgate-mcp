@@ -404,27 +404,48 @@ from this packaging scope.
 
 ### Target architectures
 
-The following table defines validation targets, not evidence that native ARM64
-runs have already taken place. Current x64 validation can cross-build and
-statically inspect ARM64 artifacts; only execution on an ARM64 host qualifies
-as native validation. See [artifact verification](../artifact-verification.md)
-for the current acceptance distinction.
+This table defines the current platform maturity and the corresponding native
+validation target. See [hosted build and workflow coverage](../build-metadata.md#continuous-validation)
+and the [evidence contract](../artifact-verification.md#validation-and-evidence)
+for the checks currently implemented.
 
-| Go target | Public artifact | Native validation target | Initial status |
+| Go target | Public artifact | Native validation target | Current status |
 |---|---|---|---|
-| `windows/amd64` | `windows_x64` | Windows x64 runner | Stable |
-| `linux/amd64` | `linux_x64` | Ubuntu x64 runner | Stable |
-| `windows/arm64` | `windows_arm64` | Windows ARM64 runner | Preview |
-| `linux/arm64` | `linux_arm64` | Ubuntu ARM64 runner | Preview |
+| `windows/amd64` | `windows_x64` | Windows x64, implemented | Stable |
+| `linux/amd64` | `linux_x64` | Linux x64, implemented | Stable |
+| `windows/arm64` | `windows_arm64` | Windows ARM64, planned | Preview |
+| `linux/arm64` | `linux_arm64` | Linux ARM64, planned | Preview |
 
-ARM64 artifacts may be cross-compiled without local ARM hardware. A successful
-cross-build alone is not native validation. Use suitable ARM64 runners for
-native ARM64 tests.
+Hosted Windows and Linux x64 jobs cross-build and statically inspect the
+corresponding ARM64 binaries. [BL-384](../planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+owns native CI and native release validation. Native support requires an
+available, supported runner and a toolchain suitable for the operating system,
+architecture and delivered features. Cross-build remains available without
+local ARM hardware. Add other architectures only for a concrete need and a
+defined native-validation strategy. Reassess cross-compilation if cgo or native
+libraries are introduced.
 
-Promote ARM64 to Stable only after repeated successful release cycles and
-stable runner availability. Add other architectures only for a concrete need,
-with a separate native-validation strategy. Reassess cross-compilation if cgo
-or native libraries are introduced later.
+#### Stable promotion
+
+The first release that passes all applicable native and release requirements
+for a platform is sufficient for Stable promotion. Evaluate Windows ARM64
+and Linux ARM64 independently. A pre-1.0 release can qualify a platform.
+Platform maturity and product SemVer are separate, as is the
+[stable Version 1.0 release gate](../planning/release-scope.md#version-10-release-gate).
+
+Apply quality requirements equivalent to x64 for the concrete shipped scope.
+Require suitable native runners and toolchains, successful builds, and passing
+applicable unit, integration, MCP and security tests. Apply the existing coverage,
+race, lifecycle and other technical gates and the applicable resource and
+performance requirements. Verify the complete artifacts and validate the
+exact release-candidate bytes natively. Record any unavailable test instrument
+with its applicability and effect on acceptance, preserving the gates for
+other platforms. Resolve all blocking findings and obtain independent review
+and release acceptance before claiming Stable for that platform.
+
+Stable records that the shipped scope met its applicable quality and release
+requirements. Defects can still be found after release. Both ARM64 targets
+remain Preview until individually qualified.
 
 ### Test matrix
 
@@ -448,4 +469,6 @@ or native libraries are introduced later.
 Primary owner: `BL-246`. Shared supporting scope: `BL-247`.
 Distribution amendment and retrofit owner: `BL-364`; original metadata owners
 remain completed history.
+ARM64 validation contract: `BL-331`. Native ARM64 CI and release validation:
+[`BL-384`](../planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation).
 <!-- FP-DECISION-TECHNICAL-IMPLEMENTATION:END -->

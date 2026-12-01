@@ -62,6 +62,9 @@ the intended release date. Publication evidence is separate.
 
 ### Changed
 
+- Clarify ARM64 Preview coverage and the evidence required for native
+  validation and platform promotion.
+
 - Derive private Windows and native Linux leak markers during local metadata
   validation. Use the shared artifact scanner for binaries, archives and
   checksums, with redacted reports and fail-closed context handling.

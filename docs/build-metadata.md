@@ -286,23 +286,25 @@ checksum verification and extraction.
 
 ## Continuous validation
 
-`.github/workflows/metadata-regression.yml` validates Windows and Linux for x64
-and ARM64. Every matrix binary is built independently twice, compared
-byte-for-byte and leak-scanned before its first build and JSON audit report are
-uploaded. The existing CI workflow continues to run formatting, vet, unit
-tests, coverage, lint, and JSON-RPC smoke tests.
+The hosted Windows and Linux jobs use x64 `windows-latest` and `ubuntu-latest`
+runners. Metadata regression and the candidate and tagged build matrices target
+`windows/amd64`, `windows/arm64`, `linux/amd64` and `linux/arm64`. Each
+matrix job builds for its host OS. Its x64 target is native and its ARM64
+target is cross-built and statically inspected. Matching x64 binaries can
+exercise the bounded CLI checks under the
+[artifact verification contract](artifact-verification.md#verification-layers).
 
-`.github/workflows/release-build.yml` builds and validates tagged release
-archives with canonical source values. Before any upload, each matrix path
-performs build 1, metadata and archive validation, build 2, binary/archive/
-checksum/inventory reproducibility comparison, and a release-content leak
-scan. Machine-readable reproducibility and leak reports are uploaded with the
-validated archive and checksum.
+| Workflow | Current work and evidence |
+|---|---|
+| [Product CI](../.github/workflows/ci.yml) | Native Windows and Linux x64 product validation including unit tests, coverage and JSON-RPC smokes, plus workflow, formatting, vet and lint checks. See [testing](testing.md#native-platform-validation). |
+| [Metadata regression](../.github/workflows/metadata-regression.yml) | Builds standalone binaries twice, verifies metadata, compares binary bytes and leak-scans them. Uploads standalone binaries and JSON audit reports as temporary Actions evidence. |
+| [Current-version candidate](../.github/workflows/current-version-candidate.yml) | An unchanged VERSION on a PR uses the development changelog path. A valid release freeze enables the four-target matrix, archive and binary verification, independent second builds, reproducibility and leak checks, and an assembled candidate manifest and supply-chain evidence. See [candidate evidence](artifact-verification.md#current-validation-evidence). |
+| [Tagged release build](../.github/workflows/release-build.yml) | Validates the exact tag and source, then builds and validates the archives. Each target compares binary, archive, checksum and inventory reproducibility across two builds and leak-scans release content. It uploads validated archives, checksums and audit reports as temporary Actions artifacts. |
 
-This current workflow has `contents: read` and uploads temporary Actions
-artifacts; it is not a persistent public publisher. BL-363 must retrofit the
-verified-candidate handoff to a separate explicit publication path without
-expanding build/verification rights or rebuilding at publication time.
+Archive verification belongs to the candidate and tagged release build
+paths. The tagged build uses `contents: read`. Persistent public prereleases
+use the separate [publication workflow](prerelease-publication.md) and its
+verified-byte handoff.
 
 The [controlled Windows-to-WSL metadata gate](testing.md#windows-to-wsl-metadata-and-leak-validation)
 uses the same scanner on native-built binaries, archive members and checksum

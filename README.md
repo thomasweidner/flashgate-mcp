@@ -57,9 +57,10 @@ the leading `v` (for example, `0.3.0`).
 
 GitHub-generated **Source code** downloads are separate source archives.
 There are no individual public `.sha256` files or extra public manifest/SBOM
-assets. ARM64 archives are available, but cross-build/static verification does
-not establish native execution on an ARM64 host; see the
-[architecture validation targets](docs/adr/product-metadata.md#target-architectures).
+assets. Windows and Linux x64 are Stable platform targets. The ARM64 archives
+are Preview and currently receive x64-hosted cross-build and static checks.
+See the [platform policy](docs/adr/product-metadata.md#target-architectures)
+and [workflow coverage](docs/build-metadata.md#continuous-validation).
 
 Verify the **archive bytes before extraction or execution**. SHA-256 checks
 that the archive matches the reference hash you use. A checksum downloaded
@@ -117,6 +118,9 @@ You need a matching verified binary and a local MCP client that can launch a
 STDIO server. The server itself needs no Node.js/npm runtime, interpreter,
 network listener, WSL, or administrator session. Building from source has
 [separate developer requirements](#development-testing-and-contributing).
+
+Choose an archive and run the quickstart on a host with the matching operating
+system and architecture.
 
 Each archive contains one versioned directory with the binary, `LICENSE`,
 `README.md`, and `THIRD-PARTY-NOTICES.md`. Extract to a user-writable location
@@ -181,8 +185,8 @@ Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.3.0`
 and CLI help. Any error stops the block before later checks; a partial extraction
 must not be reused. The block adds no cleanup or permission command: inspect any
 remaining output and choose a different absent destination before retrying.
-For ARM64, use the ARM64 archive
-and versioned directory instead. No installer or service registration is needed.
+On Windows ARM64, use the ARM64 archive and versioned directory. No installer
+or service registration is needed.
 
 For this v0.3.0 executable, use the [v0.3.0 startup instructions](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 To inspect full build identity, add `--version --verbose`. Version/help modes
@@ -217,8 +221,8 @@ Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.3.0`
 and CLI help. Extraction or binary failure aborts the subshell, with no later
 binary call or success message. Partial output is retained for inspection;
 choose a different absent destination before retrying. No cleanup or permission
-command is run. For ARM64, use its archive and directory. The extracted binary
-needs execute permission on a filesystem that
+command is run. On Linux ARM64, use the ARM64 archive and versioned directory.
+The extracted binary needs execute permission on a filesystem that
 allows execution; see [client setup](docs/client-setup.md#stdio-launch-contract).
 
 For this v0.3.0 executable, use the [v0.3.0 startup instructions](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).

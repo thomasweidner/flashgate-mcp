@@ -45,28 +45,59 @@ commit, and source time resolved by the controlled build or workflow. A passed
 release version can only assert equality with `VERSION`. Public `x64` maps to Go
 `amd64`; public `arm64` maps to Go `arm64`.
 
+## Validation and evidence
+
+Record the host operating system and architecture separately from the target
+operating system and architecture. Bind evidence to the exact source and
+version and, where a binary or archive is the subject, to its verified
+identity. Native execution requires matching host and target operating systems
+and architectures without emulation. Record the runner and relevant toolchain
+for native CI and release evidence.
+
+| Check | Evidence it supplies |
+|---|---|
+| Build | The recorded inputs and toolchain produced a binary for the declared target. A cross-build records the differing host and target. |
+| Static verification | Inspection establishes properties of the binary such as PE or ELF machine type, embedded metadata, provenance and resources without launching it. |
+| Artifact verification | The exact archive meets the package, checksum, extraction and applicable binary verification requirements. Reproducibility and leak reports establish the properties they check. |
+| Native CLI validation | Bounded compact and verbose version output and help from the identified binary on a matching native host. |
+| Native functional validation | Applicable unit, integration and MCP checks on a native host establish behavior for the tested tools, backends and runtime modes. |
+| Native security validation | Applicable authorization, isolation, disclosure, lifecycle and native-effect regressions establish the security properties they exercise on that platform. |
+| Performance validation | Measurements from the bound host, workload and toolchain establish results against the applicable resource and performance requirements. |
+
+Report each check independently. Keep missing evidence, an unexecuted check,
+a justified inapplicable check, and a failure distinct. Missing mandatory
+evidence prevents acceptance. A successful build, archive check or CLI
+invocation supplies only its own evidence. Supply-chain reports and signed
+attestations establish their stated integrity, provenance or authenticity
+properties. Functional and security results come from their respective tests.
+See [platform test requirements](testing.md#native-platform-validation)
+and the [platform promotion policy](adr/product-metadata.md#stable-promotion).
+
 ## Verification layers
 
 | Layer | Canonical implementation | Contract |
 |---|---|---|
 | Windows binary | `scripts/Test-WindowsMetadata.ps1`, `scripts/VerifierProcess.ps1`, `cmd/versionmanifest`, `cmd/iconverify` | PE x64/ARM64 machine type, `VERSIONINFO`, canonical product fields, embedded build manifest, icon identity, Go target, and bounded compact/verbose/help execution only after all static checks pass and the target matches the actual Windows OS architecture |
 | Linux binary | `scripts/Test-LinuxMetadata.sh`, `scripts/verifier-process.sh`, `scripts/bounded-process-runner.py`, `cmd/versionmanifest` | ELF x64/ARM64 machine type, static linkage, Go build ID, Go/VCS provenance, canonical build manifest, and bounded compact/verbose/help execution only after all static checks pass and the target matches the intrinsic `uname -m` host architecture |
+| Release package | `scripts/Test-ReleaseArtifact.ps1`, `scripts/test-release-artifact.sh`, `cmd/releaseaudit` | exact ZIP/TAR.GZ names and inventory, regular-file entry types, checksum match, controlled extraction, and rejection of traversal, links, special entries, duplicates, missing files, or unexpected files |
+| Reproducibility and leaks | `cmd/releaseaudit compare`, `scan`, and `scan-file` | two-build binary/archive/checksum/inventory identity plus machine-readable host-path, credential-pattern, private-key, and caller-supplied forbidden-value findings |
+| Orchestration | [Build and workflow coverage](build-metadata.md#continuous-validation) and the controlled native Linux validation driver | deterministic evidence and aggregated nonzero failure status, with metadata regression focused on standalone binaries and the candidate and release paths verifying archives |
 
 Both binary verifiers check the common version and help usage lines. For
 TOML-enabled binaries they also require the explicit configuration argument,
 the default file, and the root requirement in help. Previously issued
 environment-based binaries retain their original help verification contract.
-| Release package | `scripts/Test-ReleaseArtifact.ps1`, `scripts/test-release-artifact.sh`, `cmd/releaseaudit` | exact ZIP/TAR.GZ names and inventory, regular-file entry types, checksum match, controlled extraction, and rejection of traversal, links, special entries, duplicates, missing files, or unexpected files |
-| Reproducibility and leaks | `cmd/releaseaudit compare`, `scan`, and `scan-file` | two-build binary/archive/checksum/inventory identity plus machine-readable host-path, credential-pattern, private-key, and caller-supplied forbidden-value findings |
-| Orchestration | `.github/workflows/metadata-regression.yml`, `.github/workflows/release-build.yml`, and the controlled native Linux validation driver | Windows and Linux x64/ARM64 build and static validation; native execution on matching x64 hosts; deterministic reports and aggregated nonzero failure status |
 
-The verifier, rather than its caller, determines whether execution is native.
-Windows uses the actual OS architecture, not the PowerShell process
-architecture. Linux normalizes the controlled `uname -m` result. Nonmatching
-targets are automatically `SKIPPED`; `--skip-execution` is only an additional
-Linux restriction and can never enable a cross-built target. ARM64 artifacts
-remain cross-built and statically inspected on current x64 runners; native
-ARM64 execution is not claimed by the current runner model.
+The verifier determines native eligibility. Windows uses the actual OS
+architecture even when the PowerShell process has a different architecture.
+Linux normalizes the controlled `uname -m` result. Nonmatching targets are
+automatically `SKIPPED`. Linux `--skip-execution` can only restrict eligible
+execution further. The current Linux archive validator passes that option for
+every ARM64 target, including on a matching host. A standalone Linux metadata
+check can run an ARM64 binary after successful static checks on a matching
+native host when execution is enabled. Current x64-hosted ARM64 evidence
+covers cross-build and static inspection and, in archive workflows, package
+verification.
 
 Every child process has a deterministic execution timeout and separate bounded
 stdout and stderr capture. Both streams are drained concurrently. Windows uses
@@ -258,11 +289,10 @@ public publication. The initial hosted four-target candidate run passed for BL-2
 before its 2026-10-11 merge. Future candidate identities still require hosted
 Windows/Linux evidence; local tests do not substitute for it.
 
-Validate each applicable binary and archive against the current build identity.
-Record native execution separately from cross-build and static inspection; a
-cross-built ARM64 binary is not evidence of native ARM64 validation. Keep
-run-specific results and independent review records as external evidence, not
-as a second current task queue in this document.
+Validate each applicable binary and archive against the current build identity
+and record the individual results under the
+[evidence contract](#validation-and-evidence). Keep run-specific results and
+independent review records outside the maintained documentation.
 
 Generated binaries, archives, extracted trees, and validation reports are not
 repository source. The authoritative task status remains in `BACKLOG.md`.
