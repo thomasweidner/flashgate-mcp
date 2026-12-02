@@ -62,7 +62,7 @@ func (p *nativePath) matches(parent, entry os.FileInfo) error {
 	}
 	return nil
 }
-func (p *nativePath) open(flags int, mode os.FileMode) (*os.File, error) {
+func (p *nativePath) open(flags int, mode os.FileMode, completion *IOCompletion) (*os.File, error) {
 	if flags&os.O_TRUNC != 0 || flags&os.O_CREATE != 0 && flags&os.O_EXCL == 0 {
 		return nil, os.ErrPermission
 	}
@@ -70,6 +70,7 @@ func (p *nativePath) open(flags int, mode os.FileMode) (*os.File, error) {
 	// itself. The handle check rejects it before content I/O or truncation;
 	// a racing leaf link is never followed, even under an allowing policy.
 	file, err := p.parent.OpenFile(p.name, flags|syscall.FILE_FLAG_OPEN_REPARSE_POINT, mode)
+	observeCreate(completion, flags, err)
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +79,16 @@ func (p *nativePath) open(flags int, mode os.FileMode) (*os.File, error) {
 	kind, kindErr := syscall.GetFileType(h)
 	err = syscall.GetFileInformationByHandle(h, &info)
 	if err != nil || kindErr != nil || kind != syscall.FILE_TYPE_DISK || info.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		_ = file.Close()
-		return nil, os.ErrPermission
+		failure := os.ErrPermission
+		if completion != nil && flags&os.O_WRONLY != 0 {
+			completion.uncertain = completion.Created == IOApplied
+			observeClose(file.Close(), &completion.DestinationClose, &failure)
+		} else if completion != nil {
+			observeClose(file.Close(), &completion.SourceClose, &failure)
+		} else {
+			_ = file.Close()
+		}
+		return nil, failure
 	}
 	return file, nil
 }

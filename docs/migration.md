@@ -5,6 +5,17 @@ FlashGate builds. Follow the current [tool reference](tools.md),
 [protocol reference](protocol.md), and [changelog](../CHANGELOG.md) when
 updating an integration. Internal task renumbering is not a product migration.
 
+## Filesystem completion results
+
+Copy and write use the same tool names, request arguments and success
+schemas. Some interrupted or failed transfers that previously appeared
+successful or produced generic internal errors now return a classified
+tool error. Error parsers should accept the optional `effect` field
+in the existing JSON text block. Older errors may omit it. Confirm the
+target through authorized means before choosing a follow-up when the result
+reports `PARTIAL`, `UNCERTAIN` or `result_unavailable`.
+See the [tool error contract](tools.md#machine-readable-tool-errors).
+
 ## Default audit on upgrade
 
 Existing trusted TOML files can be used unchanged. The server opens its

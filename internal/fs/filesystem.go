@@ -1,8 +1,10 @@
 package fs
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 
@@ -150,6 +152,24 @@ type LocalFileSystem struct {
 	// boundary. Production constructors leave this unset; it grants no rights.
 	beforeNative   func(string)
 	acquiredNative func(string)
+	beforeTransfer func(string, io.Writer) io.Writer
+	afterClose     func(string) error
+	afterEffect    func(string) error
+}
+
+type observedIOFixtureKey struct{}
+
+// Only an observed backend in an in-process test can consume this private,
+// request-local binding. The production registry installs no observer.
+func (f *LocalFileSystem) withObservedIOFixture(ctx context.Context) *LocalFileSystem {
+	if f.acquiredNative != nil {
+		if configure, ok := ctx.Value(observedIOFixtureKey{}).(func(*LocalFileSystem)); ok {
+			observed := *f
+			configure(&observed)
+			return &observed
+		}
+	}
+	return f
 }
 
 // WithNativeAcquisitionObserver returns a backend with the same root policy and

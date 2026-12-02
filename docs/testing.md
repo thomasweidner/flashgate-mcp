@@ -555,6 +555,29 @@ See [scan rules and supported encodings](artifact-verification.md#portable-host-
 
 ## Test Strategy
 
+The BL-378 completion matrix runs on Windows and native Linux. Transfer
+fixtures cover empty, exact and multi-block extents, early EOF, no
+progress, bytes with a failing read or write, close failure and detectable
+source changes. Check create and overwrite independently against the native
+destination. Verify cancellation before mutation, during bounded work, and
+after a confirmed effect with unavailable result. The existing policy and
+MCP matrices cover independent operand rights, protected presence and
+absence, audit-intent denial, receipt admission and unchanged success
+schemas. Inspect the error and audit projections independently of the
+filesystem outcome. The documentation gate checks that applicable future
+owners carry explicit BL-378 acceptance in the backlog.
+
+`TestNativeIOFaultReceipts` sends real JSON-RPC calls through the filesystem
+application, dispatch, audit store and MCP server on both platforms. It
+checks the destination independently of the receipt. Native test seams
+cover early EOF, short write, a write error with bytes, uncertain create and
+truncate results, close failure, cancellation and release failure. Denied
+source access and insufficient receipt space exercise the same wire and
+audit path before mutation. The production catalog cancellation tests
+check preauthorization cancellation and deadline expiry. The dispatcher
+test independently checks cancellation between authorization and backend
+dispatch.
+
 ### Unit Tests
 
 Unit tests are required for:

@@ -80,6 +80,41 @@ func fixtureRoutes(declaration Declaration, resources ...Resource) Routes[probe]
 	}
 }
 
+func TestCancellationBetweenAuthorizationAndBackend(t *testing.T) {
+	profile := profileFixture(t, "active='read'\n")
+	_, session, _ := sessionFixture(t, nil)
+	policy, request := fixturePolicy(t, session, profile)
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.ID("files.read"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	routes := fixtureRoutes(declaration)
+	resolved := false
+	routes.Resolve = func(context.Context, probe) ([]Resource, error) {
+		resolved = true
+		cancel()
+		return nil, nil
+	}
+	dispatched := false
+	registration := Registration[probe, string]{
+		ID: CurrentProcess, Identity: Identity{Account: "effective", Binding: "native"},
+		Operations:      []OperationKey{declaration.Key},
+		TrackCompletion: func(probe) bool { return true },
+		Backend: probeBackend(func(context.Context, Invocation[probe]) (Completion[string], error) {
+			dispatched = true
+			return Completion[string]{}, nil
+		}),
+	}
+	dispatcher, err := NewDispatcher(policy, CurrentProcess, routes, registration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var completion *CompletionFailure[string]
+	result, err := dispatcher.Dispatch(ctx, request, probe{}, nil)
+	if !resolved || dispatched || result != "" || !errors.Is(err, context.Canceled) || errors.As(err, &completion) {
+		t.Fatalf("pre-dispatch cancellation lost its binding: resolved=%t dispatched=%t error=%v", resolved, dispatched, err)
+	}
+}
+
 func TestCallerSnapshotAndRequestBinding(t *testing.T) {
 	if _, err := NewRuntime(" "); !errors.Is(err, ErrMismatch) {
 		t.Fatal("runtime accepted a missing generation", err)

@@ -49,13 +49,16 @@ type command struct {
 }
 
 type result struct {
-	entries                 []fs.Entry
-	content                 []byte
-	info                    fs.Metadata
-	missing                 bool
-	created                 bool
-	readBytes, writtenBytes *uint64
+	entries   []fs.Entry
+	content   []byte
+	info      fs.Metadata
+	missing   bool
+	created   bool
+	readBytes *uint64
+	io        fs.IOCompletion
 }
+
+func tracksIOCompletion(c command) bool { return c.name == copyPath || c.name == writeFile }
 
 type requestedResource struct {
 	operand

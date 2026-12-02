@@ -2,13 +2,16 @@ package fsapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
@@ -153,6 +156,80 @@ func TestDeniedReceiptAndCanceledRequestHaveNoEffect(t *testing.T) {
 	}
 }
 
+func TestCanceledReleasePreservesCompletedEffect(t *testing.T) {
+	r, profile, dir := directFixture(t, "write")
+	sink := &ioAuditSink{}
+	recorder, err := audit.NewRecorder(audit.Limits{
+		EventBytes: 4096, QueueEvents: 16, QueueBytes: 32768, BatchEvents: 8, BatchBytes: 16384,
+		FlushInterval: time.Millisecond, Shutdown: time.Second, IntentTimeout: time.Second,
+	}, "io-test", [32]byte{1}, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Start()
+	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+	service, err := NewAuditedDirect(r, profile, "io-release", recorder, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = execution.ObserveOperations(ctx, func(key execution.OperationKey) {
+		if key.Name == WriteOperation {
+			cancel()
+		}
+	})
+	f, err := service.ForRequest(ctx, execution.MCP20251125)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = f.Write(fs.Operand{RootID: "work", Path: "finished.txt"}, []byte("completed"), false)
+	var failure *fs.IOFailure
+	if !errors.Is(err, context.Canceled) || !errors.As(err, &failure) ||
+		failure.Effect != fs.IOComplete || !failure.ResultUnavailable {
+		t.Fatalf("release failure: %+v %v", failure, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "finished.txt"))
+	if err != nil || string(data) != "completed" {
+		t.Fatalf("native outcome: %q %v", data, err)
+	}
+	if err := recorder.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var finished bool
+	for _, line := range sink.lines {
+		var event struct {
+			Phase    audit.Phase
+			Reason   audit.Reason
+			Counters audit.Counters
+		}
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Phase == audit.Outcome {
+			outcome := event.Counters.IO
+			finished = event.Reason == audit.Completed && outcome != nil &&
+				outcome.Effect == audit.IOComplete && outcome.ReleaseReason == audit.Cancelled &&
+				event.Counters.WrittenBytes != nil && *event.Counters.WrittenBytes == 9
+		}
+	}
+	if !finished {
+		t.Fatal("audit did not retain the completed mutation and the independent release failure")
+	}
+}
+
+type ioAuditSink struct{ lines [][]byte }
+
+func (s *ioAuditSink) Append(_ context.Context, data [][]byte, _ bool) error {
+	for _, line := range data {
+		s.lines = append(s.lines, append([]byte(nil), line...))
+	}
+	return nil
+}
+
+func (*ioAuditSink) Maintain(context.Context) error { return nil }
+func (*ioAuditSink) Close() error                   { return nil }
+
 type simulatedBackend func(context.Context, execution.Invocation[command]) (execution.Completion[result], error)
 
 func (f simulatedBackend) Execute(ctx context.Context, call execution.Invocation[command]) (execution.Completion[result], error) {
@@ -202,7 +279,7 @@ func TestTypedReadParityAndMismatchedOperands(t *testing.T) {
 		if !local.matches(bind, call.Command()) {
 			return execution.Completion[result]{}, execution.ErrMismatch
 		}
-		data, err := local.execute(call.Command(), nil)
+		data, err := local.execute(ctx, call.Command(), nil)
 		return execution.Complete(bind, data), err
 	})}
 	read := command{name: readFile, path: operand{"work", "ordinary.txt"}, maxBytes: 4096}

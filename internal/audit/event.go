@@ -75,10 +75,51 @@ type Operand struct {
 }
 
 type Counters struct {
-	RequestedBytes uint64  `json:"requested_bytes,omitempty"`
-	ReadBytes      *uint64 `json:"read_bytes,omitempty"`
-	WrittenBytes   *uint64 `json:"written_bytes,omitempty"`
-	Entries        uint64  `json:"entries,omitempty"`
+	RequestedBytes uint64     `json:"requested_bytes,omitempty"`
+	ReadBytes      *uint64    `json:"read_bytes,omitempty"`
+	WrittenBytes   *uint64    `json:"written_bytes,omitempty"`
+	Entries        uint64     `json:"entries,omitempty"`
+	IO             *IOOutcome `json:"io,omitempty"`
+}
+
+const IOComplete = "COMPLETE"
+
+// IOOutcome is an aggregate at the native completion boundary. Values are
+// checked against the closed audit vocabulary before storage.
+type IOOutcome struct {
+	Effect           string  `json:"effect"`
+	Cause            string  `json:"cause,omitempty"`
+	ReleaseReason    Reason  `json:"release_reason,omitempty"`
+	ExpectedBytes    *uint64 `json:"expected_bytes,omitempty"`
+	Created          string  `json:"created,omitempty"`
+	Truncated        string  `json:"truncated,omitempty"`
+	SourceClose      string  `json:"source_close,omitempty"`
+	DestinationClose string  `json:"destination_close,omitempty"`
+}
+
+func (o *IOOutcome) valid() bool {
+	switch o.Effect {
+	case IOComplete, "NO_EFFECT", "PARTIAL", "UNCERTAIN":
+	default:
+		return false
+	}
+	switch o.Cause {
+	case "", "incomplete_transfer", "source_changed", "read_failed", "write_failed",
+		"open_failed", "truncate_failed", "finalization_failed", "cancelled", "timed_out", "rejected":
+	default:
+		return false
+	}
+	if o.ReleaseReason != "" && (o.Effect != IOComplete || !checkedReason(o.ReleaseReason)) {
+		return false
+	}
+	for _, step := range []string{o.Created, o.Truncated, o.SourceClose, o.DestinationClose} {
+		switch step {
+		case "", "applied", "not_applied", "indeterminate":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // Observation is supplied by a trusted core integration. Set Operands only
@@ -227,6 +268,9 @@ func project(observation Observation, id EventID, at time.Time, key []byte) (eve
 		observation.Parent != "" && (!validEventID(observation.Parent) || observation.Parent == id) ||
 		observation.Original != nil && (!reference(*observation.Original) || *observation.Original == observation.Request) ||
 		len(observation.Operands) > 8 || len(observation.Requirements) > 16 || observation.Risk > 3 {
+		return event{}, ErrInvalidEvent
+	}
+	if observation.Counters.IO != nil && (observation.Phase != Outcome || !observation.Counters.IO.valid()) {
 		return event{}, ErrInvalidEvent
 	}
 	e := event{

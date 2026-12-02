@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -195,18 +196,21 @@ func (f *LocalFileSystem) checkOpened(file *os.File, expected effectPath, mutati
 }
 
 // checkDestination also covers newly created destinations before content is written.
-func (f *LocalFileSystem) checkDestination(file *os.File, target effectPath) error {
-	if target.info == nil {
-		var err error
-		target.info, err = file.Stat()
-		if err != nil {
-			return security.ErrConfigurationAccess
-		}
+func (f *LocalFileSystem) checkDestination(file *os.File, target effectPath) (os.FileInfo, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return nil, security.ErrConfigurationAccess
 	}
-	return f.checkOpened(file, target, true)
+	if target.info == nil {
+		target.info = info
+	}
+	if !sameEffectInfo(target.info, info) {
+		return nil, security.ErrConfigurationAccess
+	}
+	return info, f.recheckEffect(target, true)
 }
 
-func (f *LocalFileSystem) openDestination(target effectPath, mode os.FileMode, beforeEffect func() error, sourceChecks ...func() error) (*os.File, error) {
+func (f *LocalFileSystem) openDestination(ctx context.Context, target effectPath, mode os.FileMode, completion *IOCompletion, beforeEffect func() error, sourceChecks ...func() error) (*os.File, error) {
 	if err := f.checkFileType(target, true); err != nil {
 		return nil, err
 	}
@@ -225,14 +229,22 @@ func (f *LocalFileSystem) openDestination(target effectPath, mode os.FileMode, b
 		if err := f.recheckEffect(target, true); err != nil {
 			return nil, err
 		}
-		file, err := f.openNative(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode, sourceChecks...)
+		file, err := f.openNativeIO(ctx, target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode, completion, sourceChecks...)
+		if err == nil && f.afterEffect != nil {
+			if nativeErr := f.afterEffect("create"); nativeErr != nil {
+				completion.Created = IOIndeterminate
+				err = checkedIOError(nativeErr, IOOpenFailed)
+				f.finalizeIO(file, "destination", &completion.DestinationClose, &err)
+				return nil, err
+			}
+		}
 		if errors.Is(err, os.ErrExist) {
 			return nil, ErrFileExists
 		}
 		return file, err
 	}
 
-	file, err := f.openNative(target, os.O_WRONLY, 0)
+	file, err := f.openNativeIO(ctx, target, os.O_WRONLY, 0, completion)
 	if err != nil {
 		return nil, err
 	}
@@ -254,10 +266,22 @@ func (f *LocalFileSystem) openDestination(target effectPath, mode os.FileMode, b
 		err = f.checkOpened(file, target, true)
 	}
 	if err == nil {
-		err = file.Truncate(0)
+		err = ctx.Err()
+	}
+	if err == nil {
+		nativeErr := file.Truncate(0)
+		if nativeErr == nil && f.afterEffect != nil {
+			nativeErr = f.afterEffect("truncate")
+		}
+		if nativeErr != nil {
+			completion.Truncated = IOIndeterminate
+			err = checkedIOError(nativeErr, IOTruncateFailed)
+		} else {
+			completion.Truncated = IOApplied
+		}
 	}
 	if err != nil {
-		_ = file.Close()
+		f.finalizeIO(file, "destination", &completion.DestinationClose, &err)
 		return nil, err
 	}
 	return file, nil

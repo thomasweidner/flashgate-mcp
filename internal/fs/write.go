@@ -1,7 +1,7 @@
 package fs
 
 import (
-	"io"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,58 +17,77 @@ func (f *LocalFileSystem) Write(path string, content []byte, overwrite bool, adm
 
 // WriteMeasured also returns the byte count actually reported by native I/O.
 func (f *LocalFileSystem) WriteMeasured(path string, content []byte, overwrite bool, admission ...func() error) (*uint64, error) {
+	completion, err := f.WriteIO(context.Background(), path, content, overwrite, admission...)
+	return completion.WrittenBytes, err
+}
+
+func (f *LocalFileSystem) WriteIO(ctx context.Context, path string, content []byte, overwrite bool, admission ...func() error) (completion IOCompletion, failure error) {
+	f = f.withObservedIOFixture(ctx)
+	defer completion.finish(false, &failure)
 	f.effects.Lock()
 	defer f.effects.Unlock()
+	if err := ctx.Err(); err != nil {
+		return completion, err
+	}
 	if err := f.validateFileOperandSpelling(path); err != nil {
-		return nil, err
+		return completion, err
 	}
 
 	safePath, err := f.guard.ResolveForCreate(path)
 	if err != nil {
-		return nil, err
+		return completion, err
 	}
 
 	if int64(len(content)) > min(f.limits.MaxFileSize, f.limits.MaxWriteSize) {
-		return nil, ErrLimitExceeded
+		return completion, ErrLimitExceeded
 	}
 
 	target, err := f.inspectEffect(safePath.String(), true)
 	if err != nil {
-		return nil, err
+		return completion, err
 	}
 	if err := f.checkOperandName(path, target, true); err != nil {
-		return nil, err
+		return completion, err
 	}
 	if info := target.info; info != nil {
 		if info.IsDir() {
-			return nil, ErrPathIsDirectory
+			return completion, ErrPathIsDirectory
 		}
 
 		if !overwrite {
-			return nil, ErrFileExists
+			return completion, ErrFileExists
 		}
 	}
 
-	file, err := f.openDestination(target, 0o600, func() error { return admitEffect(admission) })
+	completion.ExpectedBytes = new(uint64(len(content)))
+	file, err := f.openDestination(ctx, target, 0o600, &completion, func() error { return admitEffect(admission) })
 	if err != nil {
-		return nil, err
+		return completion, err
 	}
-	defer file.Close()
+	defer f.finalizeIO(file, "destination", &completion.DestinationClose, &failure)
 
-	if err := f.checkDestination(file, target); err != nil {
-		return nil, err
+	if _, err := f.checkDestination(file, target); err != nil {
+		completion.uncertain = true
+		return completion, err
 	}
-	written, err := file.Write(content)
-	observed := uint64(written)
+	if err := writeContentIO(ctx, f.transferWriter("write_transfer", file), content, &completion); err != nil {
+		return completion, err
+	}
+	err = f.verifyWritten(file, target, &completion)
+	return completion, err
+}
+
+func (f *LocalFileSystem) verifyWritten(file *os.File, target effectPath, completion *IOCompletion) error {
+	info, err := f.checkDestination(file, target)
 	if err != nil {
-		return &observed, err
+		completion.uncertain = true
+		return err
 	}
-
-	if written != len(content) {
-		return &observed, io.ErrShortWrite
+	if uint64(info.Size()) != *completion.ExpectedBytes {
+		completion.uncertain = true
+		return IOFinalizeFailed
 	}
-
-	return &observed, nil
+	return nil
 }
 
 func (f *LocalFileSystem) mkdirProtected(path string, admission []func() error) (bool, error) {

@@ -1,0 +1,354 @@
+package fs_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
+	"github.com/thomasweidner/flashgate-mcp/internal/config"
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
+	localfs "github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
+	"github.com/thomasweidner/flashgate-mcp/internal/roots"
+	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
+)
+
+const (
+	faultCanary  = "private-native-failure-diagnostic"
+	dataCanary   = "private-fixture-content"
+	targetBefore = "previous destination"
+)
+
+type writeFault func([]byte) (int, error)
+
+func (w writeFault) Write(p []byte) (int, error) { return w(p) }
+
+type ioCase struct {
+	name, category, effect  string
+	copy, overwrite, absent bool
+	wantData                string
+	read, written           *uint64
+	create, truncate, close string
+	release                 audit.Reason
+}
+
+func TestNativeIOFaultReceipts(t *testing.T) {
+	const oneBlock = 32 * 1024
+	for _, tt := range []ioCase{
+		{name: "early EOF", category: "incomplete_transfer", effect: "PARTIAL", copy: true,
+			wantData: dataCanary[:3], read: new(uint64(3)), written: new(uint64(3)), create: "applied", close: "applied"},
+		{name: "short write", category: "incomplete_transfer", effect: "PARTIAL",
+			wantData: dataCanary[:3], written: new(uint64(3)), create: "applied", close: "applied"},
+		{name: "partial write error", category: "write_failed", effect: "PARTIAL", overwrite: true,
+			wantData: dataCanary[:3], written: new(uint64(3)), truncate: "applied", close: "applied"},
+		{name: "ambiguous create", category: "open_failed", effect: "UNCERTAIN", create: "indeterminate", close: "applied"},
+		{name: "ambiguous truncate", category: "truncate_failed", effect: "UNCERTAIN", overwrite: true,
+			truncate: "indeterminate", close: "applied"},
+		{name: "close failure", category: "finalization_failed", effect: "UNCERTAIN",
+			wantData: dataCanary, written: new(uint64(len(dataCanary))), create: "applied", close: "indeterminate"},
+		{name: "cancel before truncate", category: "cancelled", effect: "NO_EFFECT", overwrite: true,
+			wantData: targetBefore, close: "applied"},
+		{name: "cancel during write", category: "cancelled", effect: "PARTIAL",
+			wantData: strings.Repeat("x", oneBlock), written: new(uint64(oneBlock)), create: "applied", close: "applied"},
+		{name: "cancel release", category: "result_unavailable", effect: "COMPLETE",
+			wantData: dataCanary, written: new(uint64(len(dataCanary))), create: "applied", close: "applied", release: audit.Cancelled},
+		{name: "read grant denied", category: "access_denied", copy: true, absent: true},
+		{name: "receipt budget", category: "limit_exceeded", absent: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runNativeFault(t, tt)
+		})
+	}
+}
+
+func runNativeFault(t *testing.T, tt ioCase) {
+	t.Helper()
+	root := t.TempDir()
+	settings := filepath.Join(root, "settings.toml")
+	source, destination := filepath.Join(root, "source.txt"), filepath.Join(root, "target.txt")
+	testconfig.Write(t, source, []byte(dataCanary))
+	if tt.overwrite {
+		testconfig.Write(t, destination, []byte(targetBefore))
+	}
+	rights := "['files.read', 'files.write']"
+	if tt.name == "read grant denied" {
+		rights = "['files.write']"
+	}
+	testconfig.Write(t, settings, []byte("[files]\ndefault_id='work'\nwork.path="+strconv.Quote(root)+
+		"\nwork.access="+rights+"\n[profiles]\nactive='write'\n"+
+		"[audit]\nfailure_policy='audit_required'\nrequired_operations=['filesystem.copy','filesystem.write']\nrequired_intent_timeout='5 s'\n"))
+	cfg, err := config.Load(config.Source{Role: config.Direct, Path: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acquisitions := 0
+	registry, err := roots.NewWithNativeAcquisitionObserver(cfg, func(config.RootID, string) { acquisitions++ })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := cfg.Audit()
+	sink, err := audit.NewFileStore(a.Path, a.Binding, a.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder, err := audit.NewRecorder(a.Recorder, "native-io-fault", a.PrincipalKey, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Start()
+	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+	app, err := fsapp.NewAuditedDirect(registry, cfg.Profile(), "native-io-fault", recorder, a.RequiredOperations)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = bindNativeFault(t, tt, ctx, cancel, source)
+	payload := dataCanary
+	if tt.name == "cancel during write" {
+		payload = strings.Repeat("x", len(tt.wantData)+1)
+	}
+	operation := fsapp.WriteOperation
+	build := func(f localfs.FileSystem) tools.Tool { return tools.NewWriteFileTool(f) }
+	arguments := map[string]any{"root_id": "work", "path": "target.txt", "content": payload, "overwrite": tt.overwrite}
+	if tt.copy {
+		operation = fsapp.CopyOperation
+		build = func(f localfs.FileSystem) tools.Tool { return tools.NewCopyPathTool(f) }
+		arguments = map[string]any{"source_root_id": "work", "target_root_id": "work", "source": "source.txt",
+			"target": "target.txt", "overwrite": tt.overwrite}
+	}
+	limit := int64(1024)
+	if tt.name == "receipt budget" {
+		// 171 bytes fit the legacy limit refusal, including JSON-RPC and LF.
+		// The possible I/O error envelope requires a larger allowance.
+		limit = 180
+	}
+	response := callNativeIO(t, ctx, app, build, arguments, limit)
+	var wire struct {
+		Result json.RawMessage
+		Error  *json.RawMessage
+	}
+	if err := json.Unmarshal(response, &wire); err != nil || wire.Error != nil {
+		t.Fatalf("unexpected JSON-RPC response: %s (%v)", response, err)
+	}
+	got, err := mcptest.DecodeCallToolResult(wire.Result)
+	if err != nil || !got.IsError {
+		t.Fatalf("expected safe MCP error: %s (%v)", wire.Result, err)
+	}
+	receipt := got.TextContent.(map[string]any)
+	effect, _ := receipt["effect"].(string)
+	if receipt["category"] != tt.category || effect != tt.effect {
+		t.Fatalf("unexpected wire error: %v", receipt)
+	}
+	checkFaultRedaction(t, response, root)
+	actual, err := os.ReadFile(destination)
+	if tt.absent {
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected destination after refusal (%d bytes, %v)", len(actual), err)
+		}
+	} else if err != nil || string(actual) != tt.wantData {
+		t.Fatalf("unexpected destination length %d, want %d (%v)", len(actual), len(tt.wantData), err)
+	}
+	if tt.name == "read grant denied" && acquisitions != 0 {
+		t.Fatal("denied copy acquired native objects")
+	}
+	if err := recorder.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkFaultAudit(t, tt, a.Path, root, string(operation), len(payload))
+}
+
+func bindNativeFault(t *testing.T, tt ioCase, ctx context.Context, cancel context.CancelFunc, source string) context.Context {
+	t.Helper()
+	if tt.name == "cancel release" {
+		ctx = execution.ObserveOperations(ctx, func(execution.OperationKey) { cancel() })
+	}
+	nativeFault := errors.New(faultCanary)
+	return localfs.BindObservedIOFixture(ctx, func(stage string) {
+		if tt.name == "cancel before truncate" && stage == "truncate" {
+			cancel()
+		}
+	}, func(_ string, target io.Writer) io.Writer {
+		switch tt.name {
+		case "early EOF":
+			if err := os.Truncate(source, 3); err != nil {
+				t.Fatal(err)
+			}
+		case "short write", "partial write error":
+			return writeFault(func(data []byte) (int, error) {
+				n, err := target.Write(data[:3])
+				if err == nil && tt.name == "partial write error" {
+					err = nativeFault
+				}
+				return n, err
+			})
+		case "cancel during write":
+			return writeFault(func(data []byte) (int, error) {
+				n, err := target.Write(data)
+				cancel()
+				return n, err
+			})
+		}
+		return target
+	}, func(role string) error {
+		if tt.name == "close failure" && role == "destination" {
+			return nativeFault
+		}
+		return nil
+	}, func(stage string) error {
+		if tt.name == "ambiguous "+stage {
+			return nativeFault
+		}
+		return nil
+	})
+}
+
+func callNativeIO(t *testing.T, ctx context.Context, app *fsapp.Service, build func(localfs.FileSystem) tools.Tool,
+	arguments map[string]any, limit int64,
+) []byte {
+	t.Helper()
+	registry := tools.NewRegistry()
+	tool := build(nil)
+	if err := registry.RegisterBound(tool, func(ctx handlers.Context, raw json.RawMessage) (tools.ToolResult, error) {
+		f, err := app.ForRequest(ctx.Context, execution.Protocol(ctx.ProtocolVersion))
+		if err != nil {
+			return tools.ToolResult{}, err
+		}
+		return build(f).Execute(ctx.Context, raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	registry.Seal()
+	r := router.New()
+	r.Register(tools.NewCallHandler(registry))
+	request, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": tool.Name(), "arguments": arguments},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response bytes.Buffer
+	if err := server.NewWithOptions(bytes.NewReader(append(request, '\n')), &response, r,
+		server.Options{MaxResponseBytes: limit}).Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if int64(response.Len()) > limit || bytes.Count(response.Bytes(), []byte{'\n'}) != 1 {
+		t.Fatalf("response crossed framing or byte allowance (%d bytes, limit %d)", response.Len(), limit)
+	}
+	return response.Bytes()
+}
+
+type faultAuditEvent struct {
+	ID, Parent, Caller, Effective, Backend, Operation string
+	Request                                           audit.Reference `json:"correlation"`
+	Phase                                             audit.Phase
+	Reason                                            audit.Reason
+	Counters                                          audit.Counters
+}
+
+func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expected int) {
+	t.Helper()
+	var events []faultAuditEvent
+	err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".jsonl" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		checkFaultRedaction(t, data, root)
+		for _, line := range bytes.Split(bytes.TrimSpace(data), []byte{'\n'}) {
+			var event faultAuditEvent
+			if err := json.Unmarshal(line, &event); err != nil {
+				return err
+			}
+			if event.Operation == operation {
+				events = append(events, event)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tt.name == "read grant denied" {
+		if len(events) != 1 || events[0].Phase != audit.Decision || events[0].Reason != audit.RootDenied || events[0].Counters.IO != nil {
+			t.Fatal("root denial recorded unexpected effect evidence")
+		}
+		return
+	}
+	if len(events) == 0 {
+		t.Fatal("native invocation has no audit decision")
+	}
+	first := events[0]
+	if first.Phase != audit.Decision || first.Reason != audit.Allowed || first.Caller == "" || first.Request.Request == 0 {
+		t.Fatal("missing bound authorization decision")
+	}
+	end := events[len(events)-1]
+	if tt.name == "receipt budget" {
+		if len(events) != 2 || end.Phase != audit.Outcome || end.Parent != first.ID ||
+			end.Counters.IO == nil || end.Counters.IO.Effect != "NO_EFFECT" ||
+			end.Counters.IO.Created != "" || end.Counters.WrittenBytes != nil {
+			t.Fatal("receipt denial reached effect intent or recorded a mutation")
+		}
+		return
+	}
+	if len(events) != 3 {
+		t.Fatalf("expected decision, intent and outcome, got %d events", len(events))
+	}
+	intent := events[1]
+	if intent.Phase != audit.Intent || intent.Parent != first.ID || intent.Request != first.Request ||
+		end.Phase != audit.Outcome || end.Parent != intent.ID || end.Request != first.Request ||
+		end.Backend != string(execution.CurrentProcess) || end.Caller != first.Caller || end.Effective == "" {
+		t.Fatal("native result lost request, authorization or backend correlation")
+	}
+	observation := end.Counters.IO
+	wantCause := tt.category
+	if tt.release != "" {
+		wantCause = ""
+	}
+	if observation == nil || observation.Effect != tt.effect || observation.Created != tt.create ||
+		observation.Truncated != tt.truncate || observation.DestinationClose != tt.close ||
+		observation.Cause != wantCause || observation.ReleaseReason != tt.release ||
+		observation.ExpectedBytes == nil || *observation.ExpectedBytes != uint64(expected) ||
+		!equalObservation(end.Counters.ReadBytes, tt.read) || !equalObservation(end.Counters.WrittenBytes, tt.written) {
+		t.Fatalf("unexpected I/O observation: %+v", observation)
+	}
+	if tt.copy && observation.SourceClose != "applied" {
+		t.Fatal("copy lost the source close result")
+	}
+}
+
+func equalObservation(actual, expected *uint64) bool {
+	if actual == nil || expected == nil {
+		return actual == expected
+	}
+	return *actual == *expected
+}
+
+func checkFaultRedaction(t *testing.T, bytes []byte, root string) {
+	t.Helper()
+	for _, sensitive := range []string{faultCanary, dataCanary, root, filepath.ToSlash(root), strings.ReplaceAll(root, "\\", "\\\\")} {
+		if strings.Contains(string(bytes), sensitive) {
+			t.Fatal("raw fault, protected path or payload crossed the projection")
+		}
+	}
+}

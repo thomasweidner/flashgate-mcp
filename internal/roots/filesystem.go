@@ -1,6 +1,10 @@
 package roots
 
-import "github.com/thomasweidner/flashgate-mcp/internal/fs"
+import (
+	"context"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+)
 
 var _ fs.FileSystem = (*Registry)(nil)
 
@@ -48,11 +52,16 @@ func (r *Registry) Write(path fs.Operand, content []byte, overwrite bool) error 
 }
 
 func (r *Registry) WriteMeasured(path fs.Operand, content []byte, overwrite bool) (*uint64, error) {
+	completion, err := r.WriteIO(context.Background(), path, content, overwrite)
+	return completion.WrittenBytes, err
+}
+
+func (r *Registry) WriteIO(ctx context.Context, path fs.Operand, content []byte, overwrite bool) (fs.IOCompletion, error) {
 	backend, err := r.backendFor(path.RootID, fs.WriteOperation)
 	if err != nil {
-		return nil, err
+		return fs.IOCompletion{Effect: fs.IONoEffect, Cause: fs.IORejected}, err
 	}
-	return backend.WriteMeasured(path.Path, content, overwrite, path.AdmitEffect)
+	return backend.WriteIO(ctx, path.Path, content, overwrite, path.AdmitEffect)
 }
 
 func (r *Registry) Mkdir(path fs.Operand) (bool, error) {
@@ -85,11 +94,16 @@ func (r *Registry) Copy(source, target fs.Operand, overwrite bool) error {
 }
 
 func (r *Registry) CopyMeasured(source, target fs.Operand, overwrite bool) (fs.CopyCounts, error) {
+	completion, err := r.CopyIO(context.Background(), source, target, overwrite)
+	return fs.CopyCounts{Read: completion.ReadBytes, Written: completion.WrittenBytes}, err
+}
+
+func (r *Registry) CopyIO(ctx context.Context, source, target fs.Operand, overwrite bool) (fs.IOCompletion, error) {
 	backend, err := r.pairBackend(source, target, fs.CopyOperation)
 	if err != nil {
-		return fs.CopyCounts{}, err
+		return fs.IOCompletion{Effect: fs.IONoEffect, Cause: fs.IORejected}, err
 	}
-	return backend.CopyMeasured(source.Path, target.Path, overwrite, target.AdmitEffect)
+	return backend.CopyIO(ctx, source.Path, target.Path, overwrite, target.AdmitEffect)
 }
 
 func (r *Registry) pairBackend(source, target fs.Operand, action fs.Operation) (*fs.LocalFileSystem, error) {

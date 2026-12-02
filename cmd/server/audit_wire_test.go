@@ -580,11 +580,15 @@ func assertRootPolicyCopyAudit(t *testing.T, route mcptest.AuthorizationRoute, e
 		return
 	}
 	intent := events[2]
+	ioOutcome := outcome.Counters.IO
 	operands[0].Relative, operands[1].Relative = source, target
 	if intent.Parent != decision.ID || outcome.Parent != intent.ID || intent.Backend != string(route.Backend) ||
 		intent.Effective == "" || !bytes.Equal(decision.Request, intent.Request) || !slices.Equal(intent.Operands, operands) ||
 		outcome.Reason != audit.Completed || outcome.Counters.ReadBytes == nil || *outcome.Counters.ReadBytes != size ||
-		outcome.Counters.WrittenBytes == nil || *outcome.Counters.WrittenBytes != size {
+		outcome.Counters.WrittenBytes == nil || *outcome.Counters.WrittenBytes != size ||
+		ioOutcome == nil || ioOutcome.Effect != audit.IOComplete || ioOutcome.ReleaseReason != audit.Completed ||
+		ioOutcome.ExpectedBytes == nil || *ioOutcome.ExpectedBytes != size || ioOutcome.SourceClose != "applied" ||
+		ioOutcome.DestinationClose != "applied" {
 		t.Fatal("copy audit did not bind the executed operands, backend and measured bytes")
 	}
 }

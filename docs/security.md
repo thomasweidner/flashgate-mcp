@@ -161,6 +161,20 @@ There is no directory-removal or copy/delete fallback.
 
 Directory copy is currently unsupported by design.
 
+Copy requires source read and destination write authority. It rechecks the
+already-bound source at the native effect and completion boundaries. A change
+to the observed identity, size or modification metadata blocks a success
+receipt. Write-side completion checks use metadata from the bound write
+handle under the existing policy. Independent target content verification
+still requires its own read authority.
+
+The copy and write contract detects early termination and relevant close
+failures. An interruption after create or truncate can leave a changed target.
+The [effect result](tools.md#machine-readable-tool-errors) describes what was
+observed. Concurrent changes with indistinguishable metadata remain possible.
+Finalization releases the handles even on cancellation. These operations
+provide no snapshot, atomic replacement or storage durability guarantee.
+
 ## Symlinks
 
 PathGuard rejects symlink-based escapes where an existing path, or the nearest existing parent for a create target, resolves outside the configured root.

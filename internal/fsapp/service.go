@@ -75,7 +75,7 @@ func newDirect(registry *roots.Registry, profile config.EffectiveProfile, genera
 	dispatcher, err := execution.NewDispatcher(policy, execution.CurrentProcess, routes,
 		execution.Registration[command, result]{
 			ID: execution.CurrentProcess, Identity: identity, Backend: backend, Operations: routes.OperationKeys(),
-			Counters: auditCounters,
+			Counters: auditCounters, TrackCompletion: tracksIOCompletion,
 		})
 	if err != nil {
 		return nil, err
@@ -99,10 +99,21 @@ func auditCounters(c command, value result) audit.Counters {
 		return audit.Counters{RequestedBytes: uint64(max(0, c.maxBytes)), ReadBytes: value.readBytes}
 	case listDirectory:
 		return audit.Counters{Entries: uint64(len(value.entries))}
-	case writeFile:
-		return audit.Counters{RequestedBytes: uint64(len(c.content)), WrittenBytes: value.writtenBytes}
-	case copyPath:
-		return audit.Counters{ReadBytes: value.readBytes, WrittenBytes: value.writtenBytes}
+	case writeFile, copyPath:
+		if value.io.Effect != "" {
+			expected := value.io.ExpectedBytes
+			if c.name == copyPath && value.io.ReadBytes == nil {
+				expected = nil
+			}
+			return audit.Counters{
+				RequestedBytes: uint64(len(c.content)), ReadBytes: value.io.ReadBytes, WrittenBytes: value.io.WrittenBytes,
+				IO: &audit.IOOutcome{
+					Effect: string(value.io.Effect), Cause: string(value.io.Cause), ExpectedBytes: expected,
+					Created: string(value.io.Created), Truncated: string(value.io.Truncated),
+					SourceClose: string(value.io.SourceClose), DestinationClose: string(value.io.DestinationClose),
+				},
+			}
+		}
 	case makeDirectory:
 		if value.created {
 			return audit.Counters{Entries: 1}
@@ -210,8 +221,22 @@ type filesystem struct {
 
 func (f filesystem) dispatch(c command, admission func() error) (result, error) {
 	value, err := f.service.dispatcher.Dispatch(f.ctx, f.request, c, admission)
+	var effect fs.IOEffect
+	var observed *execution.CompletionFailure[result]
+	if errors.As(err, &observed) {
+		value, bound := observed.Observation()
+		err = observed.Unwrap()
+		if bound {
+			effect = value.io.Effect
+		} else if errors.Is(err, execution.ErrMismatch) {
+			effect = fs.IOUncertain
+		}
+	}
 	if errors.Is(err, execution.ErrDenied) {
 		err = fs.ErrRootAccessDenied
+	}
+	if effect != "" {
+		return result{}, fs.NewIOFailure(effect, effect == fs.IOComplete, err)
 	}
 	return value, err
 }

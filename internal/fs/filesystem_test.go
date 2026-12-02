@@ -77,7 +77,7 @@ func TestConfigurationEffectRecheckRejectsIdentityAndParentDrift(t *testing.T) {
 	if err := os.Link(source, path); err != nil {
 		t.Fatal(err)
 	}
-	if file, err := f.openDestination(expected, 0o600, nil); !errors.Is(err, security.ErrConfigurationAccess) {
+	if file, err := f.openDestination(t.Context(), expected, 0o600, &IOCompletion{}, nil); !errors.Is(err, security.ErrConfigurationAccess) {
 		if file != nil {
 			_ = file.Close()
 		}
@@ -354,7 +354,7 @@ func TestConfigurationCopyPreEffectDenialPreservesDestination(t *testing.T) {
 			t.Fatal(err)
 		}
 		checks := 0
-		file, err := f.openDestination(operand, 0o600, func() error {
+		file, err := f.openDestination(t.Context(), operand, 0o600, &IOCompletion{}, func() error {
 			checks++
 			return security.ErrConfigurationAccess
 		})

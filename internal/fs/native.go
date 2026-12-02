@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -84,6 +85,10 @@ func (f *LocalFileSystem) interceptNative(stage string) {
 }
 
 func (f *LocalFileSystem) openNative(expected effectPath, flag int, mode os.FileMode, checks ...func() error) (*os.File, error) {
+	return f.openNativeIO(context.Background(), expected, flag, mode, nil, checks...)
+}
+
+func (f *LocalFileSystem) openNativeIO(ctx context.Context, expected effectPath, flag int, mode os.FileMode, completion *IOCompletion, checks ...func() error) (*os.File, error) {
 	bound, err := f.bindNative(expected.path, false)
 	if err != nil {
 		return nil, err
@@ -103,7 +108,14 @@ func (f *LocalFileSystem) openNative(expected effectPath, flag int, mode os.File
 	if err := bound.matches(expected.parent, expected.info); err != nil {
 		return nil, err
 	}
-	return bound.open(flag, mode)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	file, err := bound.open(flag, mode, completion)
+	if err != nil && completion != nil && !errors.Is(err, os.ErrExist) {
+		err = checkedIOError(err, IOOpenFailed)
+	}
+	return file, err
 }
 
 func (f *LocalFileSystem) removeNative(expected effectPath) error {
