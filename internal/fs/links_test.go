@@ -532,7 +532,7 @@ func TestNativeOpenRefusesPrematureTruncation(t *testing.T) {
 	}
 	defer bound.close()
 	for _, flags := range []int{os.O_WRONLY | os.O_TRUNC, os.O_WRONLY | os.O_CREATE} {
-		file, err := bound.open(flags, 0600)
+		file, err := bound.open(flags, 0600, nil)
 		if file != nil {
 			_ = file.Close()
 		}

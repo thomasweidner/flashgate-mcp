@@ -107,19 +107,19 @@ defines each owner's measurable acceptance and release placement.
   Update the affected protocol/error documentation and fixtures. No new
   transport or second parser policy.
 - **BL-378.** The filesystem domain and service retrofit
-  `internal/fs` copy, write and effect handling and `internal/fsapp`'s
-  result boundary, extending normalized MCP errors and BL-166 actual-effect
-  projection. Use the current named-root, native guards, mutation receipt and
-  reconciliation rules. Prove read/write accounting, completion and
-  independently authorized effects in the native matrix. Extend BL-171 with
-  metadata-varied admitted and denied copy/write effects and audit/receipt
-  checks. BL-050 targeted edits and BL-055 append consume the shared
-  completion and receipt semantics through their existing write path.
-  Their own native checks cover observed write bytes, finalization failures,
-  confirmed partial effects and uncertain completion, with no new hard edge
-  for reuse. Document any externally visible receipt changes. BL-376's
-  future cross-root publication stays separately gated. Keep the shared
-  write and copy implementation and its existing transaction boundaries.
+  copy, write, native effects and finalization through the existing registry,
+  application service and BL-236 result binding. Classify `COMPLETE`,
+  `NO_EFFECT`, `PARTIAL` and `UNCERTAIN` from observed evidence and keep
+  I/O causes and release independent. BL-166 projects bounded observations.
+  The MCP adapter projects safe error categories and an optional effect,
+  while preserving public success schemas and admission before mutation.
+  Bind the same trusts, named roots, native identities, operand policies,
+  effect coordination and resource limits. Prove the contract in Windows and
+  native Linux tests, with independent denied operands and varied BL-171
+  annotations. Reuse adds no hard predecessor. Each affected owner binds
+  its own operation, native, wire or audit evidence and extra success or
+  failure conditions in the canonical backlog. BL-376 retains its own
+  staging, verification and cross-root publication acceptance.
 - **BL-379.** Extend the system-domain and native adapter boundary in the
   [system plan](tool-adapters.md#bl-220-system-and-platform) with bounded
   demand-driven sampling. BL-153 supplies the common system observation

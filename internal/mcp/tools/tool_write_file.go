@@ -102,7 +102,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, rawArguments json.RawMessag
 	result, admit := mutationResult(ctx, t.filesystem, path.RootID, NewToolResult(defaultVariant, writeFileResult{
 		Path: path.Path, Size: int64(len(content)), Written: true,
 	}), t.ResultContract())
-	path.AdmitEffect = admit
+	path.AdmitEffect = admitIOResult(ctx, admit)
 
 	if err := t.filesystem.Write(path, content, overwrite); err != nil {
 		return ToolResult{}, mapFilesystemError(err)

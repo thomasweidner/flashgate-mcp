@@ -109,8 +109,10 @@ Expected argument and domain failures of registered tools use the
 The adapter uses a separate typed execution error and central result
 constructor. The filesystem core remains MCP-independent. Error results omit
 `structuredContent`; success `outputSchema` never describes failures.
-Request failures and unavailable names remain JSON-RPC errors; unclassified
-I/O and internal causes become generic Internal error.
+Bound copy and write failures can include the closed filesystem effect
+independently of the error category and result availability. Request failures
+and unavailable names remain JSON-RPC errors. Unclassified internal causes
+become generic Internal error.
 
 ## Compatibility
 

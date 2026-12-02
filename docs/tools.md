@@ -395,8 +395,9 @@ scratch data; future owners must consume the same reservation contract.
 
 Registered tools return expected argument and domain failures as MCP
 `CallToolResult` with `isError:true`, exactly one text block, and no
-`structuredContent`. Text is compact deterministic JSON containing only
-`category` and a safe `message`, for example:
+`structuredContent`. Text is compact deterministic JSON with `category`
+and a safe `message`. Copy and write may add a closed `effect` value when
+the operation reached the bound filesystem execution path.
 
 ```json
 {"content":[{"type":"text","text":"{\"category\":\"invalid_path\",\"message\":\"filesystem error: invalid path\"}"}],"isError":true}
@@ -404,9 +405,30 @@ Registered tools return expected argument and domain failures as MCP
 
 Active categories are `invalid_arguments`, `invalid_path`, `not_found`,
 `already_exists`, `access_denied`, `unsupported_path_type`,
-`unsupported_operation`, `invalid_text_encoding`, and `limit_exceeded`. The future vocabulary reserves
-`unsupported_capability`, `content_not_local`, `indeterminate`, `canceled`,
-and `deadline_exceeded`; their domain functions are not implemented.
+`unsupported_operation`, `invalid_text_encoding`, and `limit_exceeded`.
+Copy and write may report `incomplete_transfer`, `source_changed`,
+`read_failed`, `write_failed`, `open_failed`, `truncate_failed`,
+`finalization_failed`, `cancelled`, `timed_out`, `effect_uncertain` or
+`result_unavailable`. Future capability and cloud-content classifications
+include `unsupported_capability` and `content_not_local`.
+
+| Effect | Meaning |
+|---|---|
+| `COMPLETE` | Required native completion checks passed. An error receipt with this effect means the success result became unavailable. |
+| `NO_EFFECT` | The operation caused no mutation and the backend has evidence for that conclusion. |
+| `PARTIAL` | The operation caused a confirmed but incomplete mutation. This includes some failures after creating or truncating a file with zero payload bytes. |
+| `UNCERTAIN` | The backend cannot determine the relevant effect or prove completion. |
+
+Error receipts omit native counts and paths. Pre-effect policy and admission
+errors keep their established fields. A missing effect field gives no
+filesystem postcondition. The adapter checks the global wire allowance for
+the bounded failure receipt before a possible effect, alongside the exact
+success receipt and its applicable root cap.
+
+Cancellation and deadline expiry use `cancelled` and `timed_out` even
+when the request ends before native dispatch. Before a bound effect
+observation exists, the response omits `effect`. A later release failure
+preserves a confirmed `COMPLETE` outcome as `result_unavailable`.
 
 Missing, invalid or unknown root IDs produce `invalid_arguments`. Copy and
 move across distinct configured root IDs produce `unsupported_operation`.
@@ -414,7 +436,7 @@ move across distinct configured root IDs produce `unsupported_operation`.
 Malformed requests and outer `tools/call` params remain JSON-RPC errors.
 Unknown, removed, and profile-hidden tool names share generic Invalid params
 (`-32602`, `invalid params`). After registry resolution, expected failures use
-the MCP result above. Unclassified I/O, internal, panic, and serialization
+the MCP result above. Unclassified internal, panic, and serialization
 failures use generic JSON-RPC Internal error (`-32603`, `internal error`).
 No public `io_error`, raw OS cause, host root, provider identity, or diagnostic
 fields are included. Error responses contain either a JSON-RPC `error` or an

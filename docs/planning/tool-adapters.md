@@ -1407,7 +1407,7 @@ contract.
 | Owners | Existing boundary | Evidence before exposure |
 |---|---|---|
 | BL-377 | Protocol validation, transport framing, exact revision and error writer | Native revision and wire fixtures and limits for each supported route, with no new transport, catalog entry or runtime dependency |
-| BL-378, BL-050/052/053/055/059/060/063/346/376 | Filesystem adapter, typed write/copy/readback and effect projection | Current source and destination authorization, observed write or append bytes, checked native finalization and consistent partial and uncertain receipts |
+| BL-378 and its [consumer groups](architecture-traceability.md#completed-foundation-consumer-acceptance) | Filesystem adapter, typed write/copy/readback and effect projection | Current source and destination authorization, independent byte and finalization observations, and consistent effect and release receipts in the owning backlog acceptance |
 | BL-379 | BL-236 observation through the existing system and process adapters, with BL-239 for delayed or retained data | Portable bounded samples, native process identity and PID-reuse protection, separate process and root rights where applicable, and redacted release after current authorization |
 | BL-380 | Local CLI and existing runtime/configuration inspection | Explicit read-only mode, native unsupported-backend and config negatives, redacted output, no MCP discovery or system activation |
 | BL-381 | Protocol resource adapter and current filesystem application read | Separate live-file identity and policy from generated results. Require bounded authorized discovery if offered, current native authorization at retrieval, BL-219 cache invalidation and actual client compatibility |

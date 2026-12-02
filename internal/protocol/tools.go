@@ -88,13 +88,20 @@ func NewCallToolErrorResult(category, message string) (CallToolResult, error) {
 
 // NewCallToolErrorResultContext observes the normalized error encoding in tests.
 func NewCallToolErrorResultContext(ctx context.Context, category, message string) (CallToolResult, error) {
+	return NewCallToolEffectErrorResultContext(ctx, category, message, "")
+}
+
+// NewCallToolEffectErrorResultContext includes the bounded effect observation
+// alongside the cause in the existing single-block error receipt.
+func NewCallToolEffectErrorResultContext(ctx context.Context, category, message, effect string) (CallToolResult, error) {
 	if strings.TrimSpace(category) == "" || strings.TrimSpace(message) == "" {
 		return CallToolResult{}, errors.New("tool error category and message are required")
 	}
 	payload := struct {
 		Category string `json:"category"`
 		Message  string `json:"message"`
-	}{category, message}
+		Effect   string `json:"effect,omitempty"`
+	}{category, message, effect}
 	encoded, err := wiretrace.Marshal(ctx, &payload)
 	if err != nil {
 		return CallToolResult{}, err

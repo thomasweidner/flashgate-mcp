@@ -192,6 +192,9 @@ func checkRepository(root string) (r report) {
 	r.LocalLinkCount = checked.LocalLinkCount
 	r.Findings = append(r.Findings, checked.Findings...)
 	r.Findings = append(r.Findings, checkPublicSecurityPolicy(documents)...)
+	if trace, present := documents[ioTraceability]; present || strings.Contains(documents["BACKLOG.md"], ioAcceptance) {
+		r.Findings = append(r.Findings, checkIOCompletionAcceptance(trace, documents["BACKLOG.md"])...)
+	}
 	return r
 }
 

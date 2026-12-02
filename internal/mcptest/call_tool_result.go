@@ -126,8 +126,25 @@ func decodeCallToolResult(raw json.RawMessage, checkParts func([]json.RawMessage
 		payload := textContent.(map[string]any)
 		category, categoryOK := payload["category"].(string)
 		message, messageOK := payload["message"].(string)
-		if len(payload) != 2 || !categoryOK || !messageOK || strings.TrimSpace(category) == "" || strings.TrimSpace(message) == "" {
-			return DecodedCallToolResult{}, errors.New("tool error requires category and message only")
+		if !categoryOK || !messageOK || strings.TrimSpace(category) == "" || strings.TrimSpace(message) == "" {
+			return DecodedCallToolResult{}, errors.New("tool error requires category and message")
+		}
+		if raw, present := payload["effect"]; present {
+			effect, ok := raw.(string)
+			if !ok || len(payload) != 3 {
+				return DecodedCallToolResult{}, errors.New("invalid filesystem effect error")
+			}
+			switch effect {
+			case "NO_EFFECT", "PARTIAL", "UNCERTAIN":
+			case "COMPLETE":
+				if category != "result_unavailable" {
+					return DecodedCallToolResult{}, errors.New("complete effect requires an unavailable result")
+				}
+			default:
+				return DecodedCallToolResult{}, errors.New("invalid filesystem effect")
+			}
+		} else if len(payload) != 2 {
+			return DecodedCallToolResult{}, errors.New("unexpected tool error field")
 		}
 		return DecodedCallToolResult{TextContent: textContent, IsError: true}, nil
 	}

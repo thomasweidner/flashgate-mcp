@@ -60,12 +60,13 @@ type WorkingDirectoryBackend interface {
 }
 
 type Registration[C, R any] struct {
-	ID             BackendID
-	Identity       Identity
-	Backend        Backend[C, R]
-	Representation RepresentationID
-	Operations     []OperationKey
-	Counters       func(C, R) audit.Counters
+	ID              BackendID
+	Identity        Identity
+	Backend         Backend[C, R]
+	Representation  RepresentationID
+	Operations      []OperationKey
+	Counters        func(C, R) audit.Counters
+	TrackCompletion func(C) bool
 }
 
 type Dispatcher[C, R any] struct {
@@ -253,6 +254,18 @@ type Completion[R any] struct {
 	value   R
 }
 
+// CompletionFailure carries observations from the selected, bound backend.
+// The observations are for domain error projection, separate from a release.
+type CompletionFailure[R any] struct {
+	cause  error
+	result R
+	bound  bool
+}
+
+func (e *CompletionFailure[R]) Error() string          { return e.cause.Error() }
+func (e *CompletionFailure[R]) Unwrap() error          { return e.cause }
+func (e *CompletionFailure[R]) Observation() (R, bool) { return e.result, e.bound }
+
 func Complete[R any](binding *Binding, value R) Completion[R] {
 	return Completion[R]{binding: binding, value: value}
 }
@@ -295,6 +308,15 @@ func (d *Dispatcher[C, R]) execute(ctx context.Context, request Request, command
 	var zero R
 	var observedResult R
 	var completed bool
+	var backendEntered, completionBound bool
+	tracked := d.selected.TrackCompletion != nil && d.selected.TrackCompletion(command)
+	if tracked {
+		defer func() {
+			if failure != nil && backendEntered {
+				failure = &CompletionFailure[R]{cause: failure, result: observedResult, bound: completionBound}
+			}
+		}()
+	}
 	if span != nil {
 		defer func() {
 			var counters audit.Counters
@@ -302,7 +324,12 @@ func (d *Dispatcher[C, R]) execute(ctx context.Context, request Request, command
 				counters = d.counters(command, observedResult)
 			}
 			reason := auditReason(failure, false)
-			if failure == nil && !completed {
+			if tracked && stateCheck == nil && counters.IO != nil && counters.IO.Effect == audit.IOComplete {
+				counters.IO.ReleaseReason = reason
+				reason = audit.Completed
+			} else if tracked && backendEntered && !completionBound {
+				reason = audit.Uncertain
+			} else if failure == nil && !completed {
 				reason = audit.Uncertain
 			} else if failure != nil && progress != nil {
 				if progress.completed {
@@ -356,10 +383,12 @@ func (d *Dispatcher[C, R]) execute(ctx context.Context, request Request, command
 			return nil
 		}
 	}
+	backendEntered = true
 	completion, err := backend.Backend.Execute(ctx, Invocation[C]{
 		binding: binding, command: command, admission: admission, audit: span, stateCheck: effectCheck,
 	})
 	if completion.binding == binding {
+		completionBound = true
 		observedResult = completion.value
 	}
 	if observe, _ := ctx.Value(operationObserverKey{}).(func(OperationKey)); observe != nil {

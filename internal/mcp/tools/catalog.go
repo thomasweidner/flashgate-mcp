@@ -249,8 +249,11 @@ func (r *Registry) Activate(contexts ...handlers.Context) error {
 }
 
 func (r *Registry) bindCatalogContext(ctx handlers.Context) (execution.CatalogContext, error) {
-	if r.master == nil || ctx.Context == nil || ctx.Context.Err() != nil {
+	if r.master == nil || ctx.Context == nil {
 		return execution.CatalogContext{}, execution.ErrMismatch
+	}
+	if err := ctx.Context.Err(); err != nil {
+		return execution.CatalogContext{}, err
 	}
 	scope, err := r.master.bind(ctx)
 	if err != nil || !scope.Valid() || string(scope.Composition().Protocol()) != ctx.ProtocolVersion {

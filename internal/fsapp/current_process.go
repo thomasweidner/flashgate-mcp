@@ -28,7 +28,7 @@ func (b currentProcess) Execute(ctx context.Context, invocation execution.Invoca
 	if !b.matches(binding, c) || !b.roots.MatchesProfile(binding.Profile().Policy()) {
 		return execution.Completion[result]{}, execution.ErrMismatch
 	}
-	value, err := b.execute(c, func() error {
+	value, err := b.execute(ctx, c, func() error {
 		if err := execution.CheckCurrentProcess(b.identity); err != nil {
 			return err
 		}
@@ -39,6 +39,9 @@ func (b currentProcess) Execute(ctx context.Context, invocation execution.Invoca
 	})
 	if err != nil {
 		return execution.Complete(binding, value), err
+	}
+	if tracksIOCompletion(c) && value.io.Effect != fs.IOComplete {
+		return execution.Complete(binding, value), execution.ErrMismatch
 	}
 	if err := execution.CheckCurrentProcess(b.identity); err != nil {
 		return execution.Complete(binding, value), err
@@ -69,7 +72,7 @@ func (b currentProcess) matches(binding *execution.Binding, c command) bool {
 	return true
 }
 
-func (b currentProcess) execute(c command, admit func() error) (value result, err error) {
+func (b currentProcess) execute(ctx context.Context, c command, admit func() error) (value result, err error) {
 	path := fs.Operand{RootID: c.path.root, Path: c.path.path, AdmitEffect: admit}
 	target := fs.Operand{RootID: c.target.root, Path: c.target.path, AdmitEffect: admit}
 	switch c.name {
@@ -83,7 +86,7 @@ func (b currentProcess) execute(c command, admit func() error) (value result, er
 			value.missing, err = true, nil
 		}
 	case writeFile:
-		value.writtenBytes, err = b.roots.WriteMeasured(path, c.content, c.overwrite)
+		value.io, err = b.roots.WriteIO(ctx, path, c.content, c.overwrite)
 	case makeDirectory:
 		value.created, err = b.roots.Mkdir(path)
 	case deletePath:
@@ -91,9 +94,7 @@ func (b currentProcess) execute(c command, admit func() error) (value result, er
 	case movePath:
 		err = b.roots.Move(path, target, c.overwrite)
 	case copyPath:
-		var counts fs.CopyCounts
-		counts, err = b.roots.CopyMeasured(path, target, c.overwrite)
-		value.readBytes, value.writtenBytes = counts.Read, counts.Written
+		value.io, err = b.roots.CopyIO(ctx, path, target, c.overwrite)
 	default:
 		err = execution.ErrUnsupported
 	}

@@ -89,11 +89,13 @@ func (p *nativePath) matches(parent, entry os.FileInfo) error {
 	}
 	return nil
 }
-func (p *nativePath) open(flags int, mode os.FileMode) (*os.File, error) {
+func (p *nativePath) open(flags int, mode os.FileMode, completion *IOCompletion) (*os.File, error) {
 	if flags&os.O_TRUNC != 0 || flags&os.O_CREATE != 0 && flags&os.O_EXCL == 0 {
 		return nil, os.ErrPermission
 	}
-	return nativeOpenAt(p.parent, p.name, flags|syscall.O_NONBLOCK, mode)
+	file, err := nativeOpenAt(p.parent, p.name, flags|syscall.O_NONBLOCK, mode)
+	observeCreate(completion, flags, err)
+	return file, err
 }
 func (p *nativePath) mkdir(mode os.FileMode) error {
 	return syscall.Mkdirat(int(p.parent.Fd()), p.name, uint32(mode.Perm()))

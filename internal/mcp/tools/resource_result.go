@@ -27,6 +27,19 @@ func mutationResult(ctx context.Context, filesystem fs.FileSystem, id config.Roo
 	}
 }
 
+// This upper bound uses the longest category/message in the closed I/O error
+// projection and a longest effect label, with the nested JSON escapes included.
+const ioFailureBytes = len(`{"content":[{"type":"text","text":"{\"category\":\"unsupported_operation\",\"message\":\"filesystem error: unsupported operation\",\"effect\":\"UNCERTAIN\"}"}],"isError":true}`)
+
+func admitIOResult(ctx context.Context, admit func() error) func() error {
+	return func() error {
+		if resource.ResultLimit(ctx, math.MaxInt64) < int64(ioFailureBytes) {
+			return fs.ErrLimitExceeded
+		}
+		return admit()
+	}
+}
+
 func finishMutationResult(result *ToolResult) (ToolResult, error) {
 	if result.prepared == nil {
 		return ToolResult{}, errInvalidToolResult

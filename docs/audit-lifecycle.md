@@ -51,6 +51,18 @@ Control characters, ambiguous relative paths and unsafe values have no record
 boundary or field-name authority. Mandatory projection failures enter the
 configured audit loss and availability policy.
 
+Bound copy and write outcomes may include `counters.io`. Its closed
+`effect` and `cause` fields summarize the filesystem outcome. It also
+carries `expected_bytes` when eligible, and observed `created`,
+`truncated`, `source_close` and `destination_close` steps. A step can
+be `applied`, `not_applied` or `indeterminate`. A missing field has
+no observation to record. Counts of native reads and writes remain
+independent. Untrusted or missing completions have no native counters.
+The `release_reason` can record a release failure after a confirmed
+`COMPLETE` effect in the same bounded outcome.
+The recorder aggregates these observations within the existing request
+correlation without storing data blocks or payload contents.
+
 ## Availability and lifecycle
 
 Audit defaults to `operation_first`. A bounded asynchronous recorder owns one

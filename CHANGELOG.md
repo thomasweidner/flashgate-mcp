@@ -10,6 +10,12 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Fixed
+
+- Require complete bounded transfers and checked finalization for same-root
+  copy and write. Keep observed mutation effects separate from cancellation
+  and result availability in the compact tool error and audit contracts.
+
 ### Security
 
 - Publish the FlashGate security policy with confidential vulnerability

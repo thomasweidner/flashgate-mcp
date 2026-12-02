@@ -205,6 +205,23 @@ The current tools are listed in the [tool reference](../tools.md).
 Directory copy is not implemented; `copy_path` copies files only. Directory
 creation retains parent creation and reports actual leaf creation state.
 
+### File transfer completion
+
+BL-378 keeps one filesystem completion contract for copy and write. The
+bound operation records the expected extent, independently observed read and
+written bytes, exclusive create or truncate effects and handle finalization.
+Copy uses a single bounded stream and checks the already-authorized source
+handle for the admitted identity, size and observed metadata at the effect
+and completion boundaries. Write and copy check the destination using its
+bound write handle. Completion requires the full admitted extent, native
+checks and successful closes.
+
+Cancellation is cooperative before mutation and between blocks. Required
+finalization still runs. Independent writers can change content without
+changing observable metadata. The contract provides no snapshot or storage
+durability guarantee. Staging, publication, readback and retry decisions
+remain with their individual operation owners.
+
 `move_path` supports same-volume file and directory movement and rename.
 It rejects same-path and same-file aliases, effective self-subtrees, unsafe
 overwrite type combinations, changed path identities, and cross-volume

@@ -563,6 +563,12 @@ See [Efficiency Improvement Plan](planning/efficiency.md).
 
 ## Native OS adapter policy
 
+Copy and write share one domain completion contract for admitted bytes,
+native effects and finalization. The registry passes through the native
+observations and the execution binding keeps an observed effect separate
+from result release. MCP and audit project that boundary independently.
+See the [filesystem decision](adr/filesystem-abstraction.md#file-transfer-completion).
+
 The [BL-220 adapter selection policy](planning/tool-adapters.md#bl-220-adapter-selection)
 prefers Go and native OS interfaces. An external executable needs the shared
 typed execution and Managed Process boundary, with proven identity, effective

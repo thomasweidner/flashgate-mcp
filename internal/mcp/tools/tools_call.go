@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
 
 const toolsCallMethod = "tools/call"
@@ -52,6 +54,9 @@ func (h *CallHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 	if h.registry.IsCatalog() {
 		view, scope, err := h.registry.activeView(ctx)
 		if err != nil {
+			if category := cancellationCategory(err); category != categoryUnknown {
+				return callFailure(execCtx, filesystemToolError(category, ""))
+			}
 			return nil, invalidParamsError()
 		}
 		binding = scope
@@ -80,10 +85,19 @@ func (h *CallHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 			err = mapFilesystemError(fs.ErrLimitExceeded)
 		}
 	}
+	return callFailure(execCtx, err)
+}
+
+func callFailure(ctx context.Context, err error) (any, *protocol.Error) {
 	var expected *toolExecutionError
-	if errors.As(err, &expected) && expected != nil {
-		wrapped, wrapErr := protocol.NewCallToolErrorResultContext(execCtx, string(expected.category), expected.message)
-		if wrapErr == nil {
+	if !errors.As(err, &expected) || expected == nil {
+		if category := cancellationCategory(err); category != categoryUnknown {
+			expected = filesystemToolError(category, "")
+		}
+	}
+	if expected != nil {
+		wrapped, wrapErr := protocol.NewCallToolEffectErrorResultContext(ctx, string(expected.category), expected.message, string(expected.effect))
+		if wrapErr == nil && (expected.effect == "" || wrappedResultFits(wrapped, resource.ResultLimit(ctx, math.MaxInt64))) {
 			return wrapped, nil
 		}
 	}

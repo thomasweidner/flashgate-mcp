@@ -151,7 +151,8 @@ func sourcePaths(raw []byte) ([]string, error) {
 // This is the reviewed subtest inventory for the active server test sources.
 // Keep the names used by Go's JSON events, including normalized whitespace.
 var nativeSubtests = map[string]string{
-	"TestFilesystemCallToolWireErrorsRemainSafe": "gated_write_tool legacy_tool unknown_tool",
+	"TestFilesystemCallToolWireErrorsRemainSafe":        "gated_write_tool legacy_tool unknown_tool",
+	"TestFilesystemCancellationWireBeforeAuthorization": "cancelled timed_out",
 	"TestFilesystemCallToolWireSuccesses": `
 		get_path_info_existing get_path_info_missing list_directory
 		move_path_default_profile read_file_single_transmission`,
@@ -186,7 +187,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "7a49b5483d3837a987b3b2118214dee19fe4652c48676736052f18494a93d6b9"
+const nativeSubtestSourceSHA256 = "ffd502251a07fcfe2e63b271f56093ca5521d9e645c0ac81158b13c22bb3c9d0"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

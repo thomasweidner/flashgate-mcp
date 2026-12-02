@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -44,24 +45,27 @@ func TestCopyMeasuredSeparatesPartialReadsAndWrites(t *testing.T) {
 		target     io.Writer
 		want       error
 	}{
-		{"partial write", "source", strings.NewReader("source"), partialAuditWriter{writeError}, writeError},
-		{"short write", "source", strings.NewReader("source"), partialAuditWriter{}, io.ErrShortWrite},
-		{"partial read", "part", partialAuditReader{readError}, partialAuditWriter{}, io.ErrShortWrite},
+		{"partial write", "source", strings.NewReader("source"), partialAuditWriter{writeError}, IOWriteFailed},
+		{"short write", "source", strings.NewReader("source"), partialAuditWriter{}, IOIncomplete},
+		{"partial read", "part", partialAuditReader{readError}, partialAuditWriter{}, IOIncomplete},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := copyMeasured(tc.target, tc.source, 16)
-			if !errors.Is(err, tc.want) || got.Read == nil || *got.Read != uint64(len(tc.data)) ||
-				got.Written == nil || *got.Written != 2 {
+			got := IOCompletion{ExpectedBytes: new(uint64(16))}
+			err := copyIO(t.Context(), tc.target, tc.source, &got)
+			if !errors.Is(err, tc.want) || got.ReadBytes == nil || *got.ReadBytes != uint64(len(tc.data)) ||
+				got.WrittenBytes == nil || *got.WrittenBytes != 2 {
 				t.Fatalf("incorrect partial counts: %+v (%v)", got, err)
 			}
 		})
 	}
-	got, err := copyMeasured(io.Discard, partialAuditReader{readError}, 16)
-	if !errors.Is(err, readError) || got.Read == nil || *got.Read != 4 || got.Written == nil || *got.Written != 4 {
+	got := IOCompletion{ExpectedBytes: new(uint64(4))}
+	err := copyIO(context.Background(), io.Discard, partialAuditReader{readError}, &got)
+	if !errors.Is(err, IOReadFailed) || got.ReadBytes == nil || *got.ReadBytes != 4 || got.WrittenBytes == nil || *got.WrittenBytes != 4 {
 		t.Fatalf("incorrect read failure counts: %+v (%v)", got, err)
 	}
-	got, err = copyMeasured(io.Discard, strings.NewReader(""), 16)
-	if err != nil || got.Read == nil || *got.Read != 0 || got.Written != nil {
+	got = IOCompletion{ExpectedBytes: new(uint64(16))}
+	err = copyIO(context.Background(), io.Discard, strings.NewReader(""), &got)
+	if !errors.Is(err, IOIncomplete) || got.ReadBytes == nil || *got.ReadBytes != 0 || got.WrittenBytes != nil {
 		t.Fatalf("an unattempted write was measured: %+v (%v)", got, err)
 	}
 }

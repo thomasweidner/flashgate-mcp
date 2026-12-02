@@ -45,7 +45,7 @@ The current server:
   text and directory entries once;
 - exposes successful `outputSchema` definitions for all admitted tools;
 - exposes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations for every current tool;
-- returns expected registered-tool failures as `isError:true` results with one compact JSON text block containing only `category` and `message`, and no `structuredContent`; request failures, unavailable names, and internal failures remain JSON-RPC errors. See the [error contract](tools.md#machine-readable-tool-errors).
+- Returns expected registered-tool failures as `isError:true` results with one compact JSON text block containing `category`, `message` and an optional filesystem `effect`. Error results omit `structuredContent`. Request failures, unavailable names and internal failures use JSON-RPC errors. See the [error contract](tools.md#machine-readable-tool-errors).
 
 The implemented `2025-11-25` annotation values are:
 

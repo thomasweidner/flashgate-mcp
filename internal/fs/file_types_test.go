@@ -197,7 +197,7 @@ func TestFileTypesLinksAndDeterministicDrift(t *testing.T) {
 	if err := f.recheckEffect(expected, true); err == nil {
 		t.Fatal("late swap admitted")
 	}
-	if _, err := f.openDestination(expected, 0600, nil); err == nil {
+	if _, err := f.openDestination(t.Context(), expected, 0600, &IOCompletion{}, nil); err == nil {
 		t.Fatal("late destination swap admitted")
 	}
 	handle, err := os.Open(bad)
