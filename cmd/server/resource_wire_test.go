@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,21 +49,33 @@ func resourceWireVersion(t *testing.T, root, settings, params, id, version strin
 		params = string(encoded)
 	}
 	input := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":%s}`+"\n", id, params)
+	var reader io.Reader = strings.NewReader(input)
+	if version == protocol.ProtocolVersion {
+		reader = legacySession(reader)
+	}
 	var out, diagnostics bytes.Buffer
-	if err := runWithIO(context.Background(), strings.NewReader(input), &out, &diagnostics, deps); err != nil {
+	if err := runWithIO(context.Background(), reader, &out, &diagnostics, deps); err != nil {
 		t.Fatal(err)
 	}
-	if diagnostics.Len() != 0 || bytes.Count(out.Bytes(), []byte("\n")) != 1 {
+	wire := out.Bytes()
+	if version == protocol.ProtocolVersion {
+		var err error
+		wire, err = afterLegacyHandshake(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if diagnostics.Len() != 0 || bytes.Count(wire, []byte("\n")) != 1 {
 		t.Fatal("incomplete STDIO frame", out.String(), diagnostics.String())
 	}
 	var response struct {
 		Result json.RawMessage
 		Error  *protocol.Error
 	}
-	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
+	if err := json.Unmarshal(wire, &response); err != nil {
 		t.Fatal(err)
 	}
-	return out.Bytes(), response.Result
+	return wire, response.Result
 }
 
 func TestResourceStatelessCompletionBoundaries(t *testing.T) {
@@ -117,7 +130,7 @@ func TestResourceResultAndFramedWireBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	const params = `{"name":"read_file","arguments":{"root_id":"work","path":"source","maxBytes":1000000}}`
-	const id = `"<id>"`
+	id := fmt.Sprintf("%q", strings.Repeat("<", 48))
 	baseline, result := resourceWire(t, root, "", params, id)
 	if bytes.Contains(result, []byte(`"isError":true`)) {
 		t.Fatal(string(result))
@@ -143,9 +156,9 @@ func TestResourceResultAndFramedWireBoundaries(t *testing.T) {
 }
 
 func TestResourceWireDenialsHaveNoMutationAndNoStartupWrite(t *testing.T) {
-	for _, field := range []string{"work.max_result_size=1\n", "[protocol]\nmax_response_size=80\n"} {
+	for _, field := range []string{"work.max_result_size=1\n", "[protocol]\nmax_response_size=200\n"} {
 		root := t.TempDir()
-		out, _ := resourceWire(t, root, field+"[profiles]\nactive='write'\n", `{"name":"write_file","arguments":{"root_id":"work","path":"denied","content":"abc"}}`, "1")
+		out, _ := resourceWire(t, root, field+"[profiles]\nactive='write'\n", `{"name":"write_file","arguments":{"root_id":"work","path":"denied","content":"abc"}}`, `"bounded-receipt"`)
 		if bytes.Contains(out, []byte(`"written":true`)) {
 			t.Fatal("denied write success")
 		}

@@ -67,6 +67,11 @@ Rejected because the goal is to replace slower existing filesystem-oriented MCP 
 
 ## Implementation
 
+The protocol adapter uses shared Go strict JSON primitives to validate JSON-RPC
+envelopes, exact request identity and parameters. Revision and method owners
+apply their schemas before typed domain dispatch. Transport adapters own
+framing. All direct STDIO responses use the same bounded writer.
+
 The MCP adapter is in `internal/mcp`, and protocol data structures are in
 `internal/protocol`. Unit tests and Windows/Linux STDIO smoke tests cover the
 implemented core. Client-specific acceptance is a separate integration check.

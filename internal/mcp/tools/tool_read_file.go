@@ -85,7 +85,7 @@ func (t *ReadFileTool) ResultContract() ResultContract {
 func (t *ReadFileTool) Execute(ctx context.Context, rawArguments json.RawMessage) (ToolResult, error) {
 	var path fs.Operand
 	var requestedMaxBytes *int64
-	if err := decodeStrictArguments(rawArguments, map[string]any{
+	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
 		"root_id":  &path.RootID,
 		"path":     &path.Path,
 		"maxBytes": &requestedMaxBytes,

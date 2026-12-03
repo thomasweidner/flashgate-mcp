@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,9 @@ import (
 
 func TestMCPConformanceWireNegatives(t *testing.T) {
 	t.Run("read-file-encoding", verifyReadFileEncoding)
+	t.Run("strict-request-admission", verifyStrictRequestAdmission)
+	t.Run("unsupported-tool-lifecycle", verifyUnsupportedToolLifecycle)
+	t.Run("bounded-response-loss", verifyBoundedResponseLoss)
 	for _, candidate := range []bool{false, true} {
 		version := protocol.ProtocolVersion
 		if candidate {
@@ -40,7 +44,7 @@ func TestMCPConformanceWireNegatives(t *testing.T) {
 			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":42}}`, 0},
 			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":"seed.txt","unexpected":true}}`, 0},
 		} {
-			response := mcpWire(t, r, mcpRequest(test.method, test.params, version), 1)[0]
+			response := mcpOperationWire(t, t.Context(), r, strings.NewReader(mcpRequest(test.method, test.params, version)), version)
 			if test.code == 0 {
 				var result map[string]json.RawMessage
 				if response["error"] != nil || json.Unmarshal(response["result"], &result) != nil || string(result["isError"]) != "true" || result["structuredContent"] != nil {
@@ -63,6 +67,106 @@ func TestMCPConformanceWireNegatives(t *testing.T) {
 			}
 		}
 	}
+}
+
+func verifyUnsupportedToolLifecycle(t *testing.T) {
+	for _, version := range mcpConformanceVersions {
+		t.Run(version, func(t *testing.T) {
+			registry, _, root := mcpEffectiveRegistry(t, false, wireFileLimit, fs.DefaultLimits(), version)
+			r := mcpRouter(registry, version == revision.Stateless)
+			fields := []string{
+				`"task":{"ttl":1000}`, `"task":null`,
+				`"requestState":"opaque","inputResponses":{}`, `"requestState":false`,
+				`"inputResponses":{}`, `"inputResponses":[]`,
+			}
+			for i, field := range fields {
+				name := "rejected-" + strconv.Itoa(i)
+				params := `{"name":"write_file","arguments":{"root_id":"work","path":"` + name + `","content":"data"},` + field + `}`
+				response := mcpOperationWire(t, t.Context(), r, strings.NewReader(mcpRequest("tools/call", params, version)), version)
+				var rpcErr protocol.Error
+				if err := json.Unmarshal(response["error"], &rpcErr); err != nil || rpcErr.Code != protocol.ErrInvalidParams || string(response["id"]) != "1" {
+					t.Fatalf("%s: expected correlated Invalid params: %s", field, response["error"])
+				}
+				if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+					t.Fatalf("%s: rejected call had a native effect: %v", field, err)
+				}
+			}
+			const allowed = `{"name":"write_file","_meta":{"example.org/description":"fixture"},"arguments":{"root_id":"work","path":"ordinary","content":"data"}}`
+			response := mcpOperationWire(t, t.Context(), r, strings.NewReader(mcpRequest("tools/call", allowed, version)), version)
+			if !bytes.Contains(response["result"], []byte(`"written":true`)) {
+				t.Fatalf("ordinary authorized call failed: %s", response["error"])
+			}
+			if data, err := os.ReadFile(filepath.Join(root, "ordinary")); err != nil || string(data) != "data" {
+				t.Fatalf("ordinary write unavailable: %v", err)
+			}
+		})
+	}
+}
+
+func verifyStrictRequestAdmission(t *testing.T) {
+	root := t.TempDir()
+	path := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+profileSettings(false)))
+	input := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"rejected","\u0070ath":"also-rejected","content":"x"}}}` + "\r\n" +
+		`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"notification","content":"x"}}}` + "\n" +
+		`{"jsonrpc":"2.0","id":90071992547409931234567890,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"admitted","content":"�"}}}` + "\n"
+	var out, diagnostics bytes.Buffer
+	if err := runWithIO(t.Context(), legacySession(strings.NewReader(input)), &out, &diagnostics, defaultBootstrapDependencies(path)); err != nil {
+		t.Fatal(err)
+	}
+	wire, err := afterLegacyHandshake(out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	responses := mcpResponses(t, wire, 2)
+	var rpcErr protocol.Error
+	if err := json.Unmarshal(responses[0]["error"], &rpcErr); err != nil || rpcErr.Code != protocol.ErrParseError ||
+		string(responses[0]["id"]) != "null" || string(responses[1]["id"]) != "90071992547409931234567890" ||
+		!bytes.Contains(responses[1]["result"], []byte(`"written":true`)) {
+		t.Fatalf("unexpected transcript: %s", wire)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "admitted")); err != nil || string(data) != "�" {
+		t.Fatalf("valid UTF-8 write unavailable: %v", err)
+	}
+	for _, file := range []string{"rejected", "also-rejected", "notification"} {
+		if _, err := os.Stat(filepath.Join(root, file)); !os.IsNotExist(err) {
+			t.Fatalf("rejected request had a native effect: %s: %v", file, err)
+		}
+	}
+}
+
+func verifyBoundedResponseLoss(t *testing.T) {
+	root := t.TempDir()
+	path := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+profileSettings(false)))
+	input := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"first","content":"persisted"}}}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"second","content":"do not dispatch"}}}` + "\n"
+	fault := errors.New("injected post-initialize write failure")
+	out := &failAfterHandshake{fault: fault}
+	var diagnostics bytes.Buffer
+	err := runWithIO(t.Context(), legacySession(strings.NewReader(input)), out, &diagnostics, defaultBootstrapDependencies(path))
+	if !errors.Is(err, fault) || out.failedWrites != 1 {
+		t.Fatalf("failed writes=%d, error=%v", out.failedWrites, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "first")); err != nil || string(data) != "persisted" {
+		t.Fatalf("admitted effect lost after transport failure: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "second")); !os.IsNotExist(err) {
+		t.Fatalf("effect after transport failure: %v", err)
+	}
+}
+
+type failAfterHandshake struct {
+	handshakeWritten bool
+	failedWrites     int
+	fault            error
+}
+
+func (w *failAfterHandshake) Write(p []byte) (int, error) {
+	if !w.handshakeWritten {
+		w.handshakeWritten = true
+		return len(p), nil
+	}
+	w.failedWrites++
+	return 0, w.fault
 }
 
 func verifyReadFileEncoding(t *testing.T) {
@@ -126,7 +230,8 @@ func TestMCPConformanceCrossRevisionStateless(t *testing.T) {
 	// Ordinary requests succeed before discovery; an intervening legacy request
 	// cannot enable, disable or supply metadata for the following request.
 	requests := mcpRequest("tools/list", `{}`, revision.Stateless) +
-		mcpRequest("initialize", `{"protocolVersion":"2025-11-25"}`, protocol.ProtocolVersion) +
+		mcpRequest("initialize", `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}`, protocol.ProtocolVersion) +
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
 		mcpRequest("tools/list", `{}`, protocol.ProtocolVersion) +
 		mcpRequest("tools/list", `{}`, revision.Stateless)
 	responses := mcpWire(t, r, requests, 4)

@@ -220,10 +220,14 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 					`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"stop_external_process","arguments":{}}}`,
 				}, "\n") + "\n"
 				var output, diagnostics bytes.Buffer
-				if err := runWithIO(context.Background(), strings.NewReader(input), &output, &diagnostics, defaultBootstrapDependencies(path)); err != nil {
+				if err := runWithIO(context.Background(), legacySession(strings.NewReader(input)), &output, &diagnostics, defaultBootstrapDependencies(path)); err != nil {
 					t.Fatal(errors.Unwrap(err))
 				}
-				lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+				responses, err := afterLegacyHandshake(output.Bytes())
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(strings.TrimSpace(string(responses)), "\n")
 				if len(lines) != 6 || diagnostics.Len() != 0 {
 					t.Fatalf("unexpected STDIO boundaries: %d frames, diagnostics=%q", len(lines), diagnostics.String())
 				}

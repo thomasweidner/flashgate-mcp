@@ -180,14 +180,14 @@ var nativeSubtests = map[string]string{
 		missing_overwrite_fixture missing_semantic_fixture new_tool new_variant physical_newline_in_frame
 		private_error_payload relocated_payload size_increase_with_identical_semantics stale_budget
 		stale_error_budget trailing_whitespace unapproved_optional_composition`,
-	"TestMCPConformanceWireNegatives":               "read-file-encoding",
+	"TestMCPConformanceWireNegatives":               "read-file-encoding strict-request-admission unsupported-tool-lifecycle unsupported-tool-lifecycle/2025-11-25 unsupported-tool-lifecycle/2026-07-28 bounded-response-loss",
 	"TestNamedRootDiscoveryAudit":                   "healthy=true healthy=false",
 	"TestNamedRootDiscoveryWire":                    "2025-11-25/write=false 2025-11-25/write=true 2026-07-28/write=false 2026-07-28/write=true",
 	"TestProtocolRevisionWire":                      "server_discover_as_first_request supported_initialize unsupported_proposal_through_initialize",
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "ffd502251a07fcfe2e63b271f56093ca5521d9e645c0ac81158b13c22bb3c9d0"
+const nativeSubtestSourceSHA256 = "c11070743aa38294b2aec533a46788f19cd1da43237fa3e0f03cb33a1587e8a9"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

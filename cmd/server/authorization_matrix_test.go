@@ -173,7 +173,7 @@ func testAuthorizationAfterStaleDiscovery(t *testing.T, version string, replayMe
 		}}
 		params = string(canonicalMCP(t, fields))
 	}
-	response := mcpWireContext(t, denied.context(t.Context()), mcpRouter(read, candidate), mcpRequest("tools/call", params, version), 1)[0]
+	response := mcpOperationWire(t, denied.context(t.Context()), mcpRouter(read, candidate), strings.NewReader(mcpRequest("tools/call", params, version)), version)
 	var denial protocol.Error
 	if err := json.Unmarshal(response["error"], &denial); err != nil || denial.Code != protocol.ErrInvalidParams ||
 		denial.Message != "invalid params" || response["result"] != nil ||

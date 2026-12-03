@@ -95,17 +95,20 @@ These owners use the existing architecture, security and validation
 boundaries. The following bindings define implementation scope. The backlog
 defines each owner's measurable acceptance and release placement.
 
-- **BL-377.** The transport and MCP adapter retain the shared JSON-RPC
-  validation, exact revision policy and bounded wire/error contracts from
-  BL-018/019/020/203/204/205/207/208/212/257/371. Retrofit the existing
-  `internal/mcp/transport`, server, initialize, revision and tool-parameter
-  paths. Bind strict parsing and bounded error behavior across active ingress
-  while preserving protocol-specific framing, authorization, correlation,
-  revision and stateless contracts. Apply BL-171 to typed dispatch, effects,
-  audit and release across variation in accepted descriptive metadata.
-  Validate strict parse rejection separately from authorization denial.
-  Update the affected protocol/error documentation and fixtures. No new
-  transport or second parser policy.
+- **BL-377.** The transport-neutral protocol adapter and shared strict JSON
+  primitives retrofit STDIO, envelope validation, initialization, revision
+  routing, discovery, tools/list, tools/call, filesystem arguments and
+  named-root pagination. Reuse BL-018/019/020/203/204/205/207/208/212/257/371,
+  the result budgets and wire instrumentation, and BL-378 operation receipts.
+  Bind the full framed limit before release and reserve existing required
+  receipts before effects. Validate Unicode, duplicate names, bounded parser
+  work, exact IDs, lifecycle, frame recovery and out-of-budget termination.
+  Apply BL-110/111/159/160/161/166/171/236/239/352 to the enabled legacy route
+  and exercise the separate stateless test candidate. Compare accepted
+  descriptive metadata variants and distinguish parse rejection, policy
+  denial, observed effects and actual release. Each later owner runs the
+  applicable executable checks through its own route before activation.
+  BL-219 retains revision activation, and BL-385 owns wider JSON API migration.
 - **BL-378.** The filesystem domain and service retrofit
   copy, write, native effects and finalization through the existing registry,
   application service and BL-236 result binding. Classify `COMPLETE`,
@@ -174,7 +177,29 @@ defines each owner's measurable acceptance and release placement.
   verify publisher binding, versions, archive bytes and reproducibility.
   Packaging decisions, trust, credentials and actual publication require
   their own authorization. BL-171 is inapplicable to the offline metadata
-  and packaging scope.
+  and packaging scope. Apply BL-377 strict JSON admission to suitable new
+  or materially changed Registry metadata, manifest, and package-evidence
+  readers. Use independent archive fixtures to verify exact bytes and native
+  conformance evidence to verify the claimed revision.
+
+- **BL-385.** Inventory project-owned JSON readers, writers, streaming
+  decoders, custom marshalers, and persistent contracts. Reuse BL-377's
+  strict JSON primitives and migrate suitable consumers to native Go JSON v2.
+  Bind byte-sensitive hashes, snapshots, audit, release and supply-chain
+  subjects. Verify ordering, escaping, null and empty representations and
+  omission rules against the existing contracts or an expressly decided
+  migration. Remove redundant code only after parity. Measure CPU, memory,
+  allocations, latency and wire size. Record justified v1 exceptions and
+  run native security and compatibility regressions. Include the existing MCP
+  response envelope and tool result readers in
+  [`internal/benchmark/protocol.go`](../../internal/benchmark/protocol.go)
+  and the bounded input required at the response read in
+  [`internal/benchmark/runner.go`](../../internal/benchmark/runner.go).
+  Preserve independent wire and benchmark test oracles. BL-319 owns strict
+  admission for suitable new or materially changed benchmark provenance
+  readers. BL-326 and BL-328 retain Unicode and admission bounds for benchmark
+  artifacts, budgets, and workload catalogs.
+  Vendor code and new runtime dependencies are outside this migration.
 
 ## Foundation and consumer order
 

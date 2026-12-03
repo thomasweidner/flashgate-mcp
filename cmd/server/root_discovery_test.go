@@ -15,6 +15,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
+	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
@@ -55,16 +56,21 @@ func discoveryCall(t *testing.T, r *router.Router, version, tool, args string) m
 
 func discoveryWireResult(t *testing.T, r *router.Router, version, tool, args string) json.RawMessage {
 	t.Helper()
+	response := discoveryWireResponse(t, r, version, tool, args)
+	if response["error"] != nil {
+		t.Fatalf("%s: unexpected RPC error: %s", tool, response["error"])
+	}
+	return response["result"]
+}
+
+func discoveryWireResponse(t *testing.T, r *router.Router, version, tool, args string) map[string]json.RawMessage {
+	t.Helper()
 	params := fmt.Sprintf(`"name":%q,"arguments":%s`, tool, args)
 	if version == revision.Stateless {
 		params += fmt.Sprintf(`,"_meta":{"io.modelcontextprotocol/protocolVersion":%q,"io.modelcontextprotocol/clientCapabilities":{}}`, version)
 	}
 	request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{` + params + "}}\n"
-	response := mcpWireContext(t, t.Context(), r, request, 1)[0]
-	if response["error"] != nil {
-		t.Fatalf("%s: unexpected RPC error: %s", tool, response["error"])
-	}
-	return response["result"]
+	return mcpOperationWire(t, t.Context(), r, strings.NewReader(request), version)
 }
 
 func discoveryObject[R any](t *testing.T, result map[string]json.RawMessage) R {
@@ -163,7 +169,13 @@ func TestNamedRootDiscoveryWire(t *testing.T) {
 				if !bytes.Equal(canonicalMCP(t, hidden), canonicalMCP(t, absent)) {
 					t.Fatal("hidden and absent detail responses differ")
 				}
-				for _, args := range []string{`{"root_id":"WORK"}`, `{"root_id":"work","root_id":"hidden"}`,
+				duplicate := discoveryWireResponse(t, r, version, "get_root_info", `{"root_id":"work","root_id":"hidden"}`)
+				var parseErr protocol.Error
+				if err := json.Unmarshal(duplicate["error"], &parseErr); err != nil || parseErr.Code != protocol.ErrParseError ||
+					string(duplicate["id"]) != "null" || duplicate["result"] != nil {
+					t.Fatal("duplicate root selector reached discovery")
+				}
+				for _, args := range []string{`{"root_id":"WORK"}`,
 					`{"root_id":"work","fields":["limits","limits"]}`, `{"root_id":"work","fields":[null]}`,
 					`{"root_id":"work","fields":["location"]}`, `{"root_id":"work","unexpected":true}`} {
 					discoveryError(t, discoveryCall(t, r, version, "get_root_info", args), "invalid_arguments")
@@ -309,7 +321,7 @@ func BenchmarkNamedRootDiscovery(b *testing.B) {
 				request := mcpRequest("tools/call", fmt.Sprintf(`{"name":%q,"arguments":%s}`, fixture.name, fixture.arguments), version)
 				b.ReportAllocs()
 				for b.Loop() {
-					wire, err := mcpStdout(b.Context(), router, request)
+					wire, err := mcpOperationStdout(b.Context(), router, strings.NewReader(request), version)
 					if err != nil || !bytes.Contains(wire, []byte(`"structuredContent":`)) {
 						b.Fatalf("discovery wire response: %s (%v)", wire, err)
 					}

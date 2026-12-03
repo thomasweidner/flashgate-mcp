@@ -12,6 +12,12 @@ FlashGate modules/providers are optional local project extensions. MCP protocol 
 
 ## Decision
 
+The legacy connection moves from initial negotiation to operation after the
+server writes the successful initialize response and receives an initialized
+notification. Ping remains available during that sequence. The disabled
+stateless candidate checks each request independently with the same strict
+JSON and envelope rules.
+
 The local FlashGate core remains independent of MCP protocol versions. The MCP adapter owns protocol-version negotiation, extension negotiation, revision-specific DTOs, and mapping between internal domain results and MCP wire contracts. FlashGate retains its own Go MCP adapter; official MCP SDKs/schemas are interoperability and conformance references, not runtime dependencies. Adopting an MCP SDK later requires a separate dependency/architecture decision.
 
 The production policy remains `2025-11-25`. The `2026-07-28` adapter is a

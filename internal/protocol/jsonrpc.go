@@ -33,4 +33,7 @@ type Error struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
+	// Unrepresentable means the revision's mandatory error body exceeded the
+	// wire allowance. The transport must close without writing the error.
+	Unrepresentable bool `json:"-"`
 }

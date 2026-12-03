@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
@@ -292,8 +293,24 @@ func checkRootPolicyNativeProofOmissions(t *testing.T, passed map[string]bool) {
 	}
 }
 
+var sharedNativeRootProofs struct {
+	sync.Mutex
+	consumer string
+	passed   map[string]bool
+}
+
 func runRootPolicyNativeProofs(t *testing.T) map[string]bool {
 	t.Helper()
+	sharedNativeRootProofs.Lock()
+	defer sharedNativeRootProofs.Unlock()
+	// The production and annotation matrices need the same actual native
+	// events. Share a successful run with the other matrix in this binary.
+	if sharedNativeRootProofs.passed != nil && sharedNativeRootProofs.consumer != t.Name() {
+		passed := sharedNativeRootProofs.passed
+		sharedNativeRootProofs.passed = nil
+		return passed
+	}
+	sharedNativeRootProofs.passed = nil
 	const focused = "^(TestNativeAudit(OperandPresence|ListingPresence|LinkPresence|LinkAvailabilityAndBinding)|TestAuthorizationOfEachNativeMkdirEffect|TestLinkPolicyDeterministicProtectedDrift|TestProtectedRecursiveDeleteMaintainsSymlinkEntryIdentity|TestRetainedNativeRootReplacement)$"
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", focused, "./internal/fs", "./internal/execution")
 	cmd.Dir = filepath.Join("..", "..")
@@ -324,6 +341,8 @@ func runRootPolicyNativeProofs(t *testing.T) map[string]bool {
 		}
 		t.Fatalf("native proof tests failed: %v", runErr)
 	}
+	sharedNativeRootProofs.consumer = t.Name()
+	sharedNativeRootProofs.passed = maps.Clone(passed)
 	return passed
 }
 

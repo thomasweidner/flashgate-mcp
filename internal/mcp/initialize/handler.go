@@ -5,6 +5,7 @@ import (
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
 const method = "initialize"
@@ -29,20 +30,15 @@ func (h *Handler) Method() string {
 }
 
 // Handle processes an initialize request.
-func (h *Handler) Handle(_ handlers.Context, rawParams json.RawMessage) (any, *protocol.Error) {
-	var params requestParams
-	if err := json.Unmarshal(rawParams, &params); err != nil {
-		return nil, &protocol.Error{
-			Code:    protocol.ErrInvalidParams,
-			Message: "invalid initialize params",
-		}
+func (h *Handler) Handle(ctx handlers.Context, rawParams json.RawMessage) (any, *protocol.Error) {
+	limits := strictjson.LimitsFor(ctx.Context)
+	fields, rpcErr := protocol.ParamsObject(rawParams, limits)
+	if rpcErr != nil {
+		return nil, rpcErr
 	}
 
-	if params.ProtocolVersion == "" {
-		return nil, &protocol.Error{
-			Code:    protocol.ErrInvalidParams,
-			Message: "missing protocol version",
-		}
+	if rpcErr := protocol.ValidateInitialize(fields, limits); rpcErr != nil {
+		return nil, rpcErr
 	}
 
 	return response{
@@ -55,12 +51,6 @@ func (h *Handler) Handle(_ handlers.Context, rawParams json.RawMessage) (any, *p
 			Version: h.serverVersion,
 		},
 	}, nil
-}
-
-type requestParams struct {
-	ProtocolVersion string          `json:"protocolVersion"`
-	Capabilities    json.RawMessage `json:"capabilities,omitempty"`
-	ClientInfo      implementation  `json:"clientInfo"`
 }
 
 type response struct {

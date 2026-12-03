@@ -2,13 +2,14 @@
 package revision
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"math"
 	"sort"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 	"github.com/thomasweidner/flashgate-mcp/internal/wiretrace"
 )
 
@@ -18,6 +19,7 @@ const (
 	protocolVersionKey    = "io.modelcontextprotocol/protocolVersion"
 	clientCapabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
 	clientInfoKey         = "io.modelcontextprotocol/clientInfo"
+	logLevelKey           = "io.modelcontextprotocol/logLevel"
 )
 
 // Policy is an internal, immutable set of enabled exact MCP revisions.
@@ -59,108 +61,121 @@ func (p Policy) StatelessSupported() []string {
 
 // Request contains only adapter-owned data. Client claims never authorize tools.
 type Request struct {
-	Version           string
-	Params            json.RawMessage
-	StatelessEnvelope bool
-	// Extensions is the exact intersection of client claims and enabled server
-	// extensions. It is empty until a separate extension decision activates one.
-	Extensions []string
+	version   string
+	params    json.RawMessage
+	stateless bool
+	fields    map[string]json.RawMessage
 }
 
-// Inspect classifies each request independently and removes reserved metadata
-// before invoking a domain-facing method handler.
+func (r Request) Version() string         { return r.version }
+func (r Request) Params() json.RawMessage { return r.params }
+func (r Request) IsStateless() bool       { return r.stateless }
+func (r Request) Valid() bool             { return r.stateless || r.version == protocol.ProtocolVersion }
+
+// Inspect classifies each request independently. Only the typed method
+// arguments go from the adapter into domain dispatch.
 func Inspect(params json.RawMessage) (Request, *protocol.Error) {
-	legacy := Request{Version: protocol.ProtocolVersion, Params: params}
-	trimmed := bytes.TrimSpace(params)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || trimmed[0] != '{' {
+	return InspectWithLimits(params, strictjson.Limits{})
+}
+
+// InspectWithLimits applies the same strict policy to the admitted frame and
+// direct protocol callers, using the transport's bound when supplied.
+func InspectWithLimits(params json.RawMessage, limits strictjson.Limits) (Request, *protocol.Error) {
+	legacy := Request{version: protocol.ProtocolVersion, params: params}
+	if len(params) == 0 {
 		return legacy, nil
 	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(trimmed, &fields) != nil {
-		return legacy, nil
+	fields, err := strictjson.Object(params, limits)
+	if err != nil {
+		return Request{}, invalidMetadata()
 	}
+	legacy.fields = fields
 	metaRaw, exists := fields["_meta"]
 	if !exists {
 		return legacy, nil
 	}
-	if len(bytes.TrimSpace(metaRaw)) == 0 || bytes.TrimSpace(metaRaw)[0] != '{' {
-		return Request{}, invalidMetadata()
-	}
-	var meta map[string]json.RawMessage
-	if json.Unmarshal(metaRaw, &meta) != nil {
-		return Request{}, invalidMetadata()
+	meta, rpcErr := protocol.MetaObject(metaRaw, limits)
+	if rpcErr != nil {
+		return Request{}, rpcErr
 	}
 	_, hasVersion := meta[protocolVersionKey]
 	_, hasCapabilities := meta[clientCapabilitiesKey]
 	_, hasInfo := meta[clientInfoKey]
-	if !hasVersion && !hasCapabilities && !hasInfo {
+	level, hasLevel := meta[logLevelKey]
+	if !hasVersion && !hasCapabilities && !hasInfo && !hasLevel {
 		return legacy, nil
 	}
-	var version string
-	if !hasVersion || !stringValue(meta[protocolVersionKey], &version) || !hasCapabilities || !object(meta[clientCapabilitiesKey]) {
+	version, validVersion := strictjson.String(meta[protocolVersionKey])
+	if !hasVersion || !validVersion || !hasCapabilities {
 		return Request{}, invalidMetadata()
 	}
 	if hasInfo {
-		if !object(meta[clientInfoKey]) {
-			return Request{}, invalidMetadata()
-		}
-		var info map[string]json.RawMessage
-		if json.Unmarshal(meta[clientInfoKey], &info) != nil || !nonemptyString(info["name"]) || !nonemptyString(info["version"]) {
+		if !protocol.ValidImplementation(meta[clientInfoKey], limits) {
 			return Request{}, invalidMetadata()
 		}
 	}
-	var capabilities map[string]json.RawMessage
-	if json.Unmarshal(meta[clientCapabilitiesKey], &capabilities) != nil {
+	if !protocol.ValidClientCapabilities(meta[clientCapabilitiesKey], limits, true) {
 		return Request{}, invalidMetadata()
 	}
-	if rawExtensions, exists := capabilities["extensions"]; exists {
-		if !object(rawExtensions) {
-			return Request{}, invalidMetadata()
-		}
-		var claimed map[string]json.RawMessage
-		if json.Unmarshal(rawExtensions, &claimed) != nil {
-			return Request{}, invalidMetadata()
-		}
-		for _, value := range claimed {
-			if !object(value) {
-				return Request{}, invalidMetadata()
-			}
-		}
-	}
-	delete(fields, "_meta")
-	clean, err := json.Marshal(fields)
-	if err != nil {
+	if hasLevel && !validLogLevel(level) {
 		return Request{}, invalidMetadata()
 	}
-	return Request{Version: version, Params: clean, StatelessEnvelope: true}, nil
+	return Request{version: version, params: params, stateless: true, fields: fields}, nil
 }
 
-func object(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{'
+func validLogLevel(raw json.RawMessage) bool {
+	level, _ := strictjson.String(raw)
+	switch level {
+	case "debug", "info", "notice", "warning", "error", "critical", "alert", "emergency":
+		return true
+	default:
+		return false
+	}
 }
 
-func stringValue(raw json.RawMessage, value *string) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '"' && json.Unmarshal(trimmed, value) == nil
-}
-
-func nonemptyString(raw json.RawMessage) bool {
-	var value string
-	return json.Unmarshal(raw, &value) == nil && value != ""
+// ValidateMethod checks shared method schemas before dispatch. Direct handler
+// entry points enforce the same schemas independently.
+func (r Request) ValidateMethod(method string, argumentLimit int64, limits strictjson.Limits) *protocol.Error {
+	switch method {
+	case "initialize":
+		if !r.stateless {
+			return protocol.ValidateInitialize(r.fields, limits)
+		}
+	case "tools/list":
+		return protocol.ValidateListCursor(r.fields)
+	case "tools/call":
+		_, arguments, rpcErr := protocol.ParseToolCall(r.fields)
+		if rpcErr != nil || argumentLimit > 0 && int64(len(arguments)) > argumentLimit {
+			return protocol.InvalidParams()
+		}
+	}
+	return nil
 }
 
 func invalidMetadata() *protocol.Error {
-	return &protocol.Error{Code: protocol.ErrInvalidParams, Message: "invalid params"}
+	return protocol.InvalidParams()
 }
 
 // Unsupported returns only safe revision identities in public error data.
 func Unsupported(requested string, policy Policy) *protocol.Error {
-	data, _ := json.Marshal(struct {
+	return UnsupportedContext(context.Background(), requested, policy)
+}
+
+// UnsupportedContext preserves required error data when it can be represented.
+func UnsupportedContext(ctx context.Context, requested string, policy Policy) *protocol.Error {
+	rpcErr := &protocol.Error{Code: protocol.ErrUnsupportedProtocolVersion, Message: "unsupported protocol version"}
+	limit := resource.WireResultLimit(ctx, strictjson.DefaultMaxBytes)
+	if int64(len(requested)) >= limit {
+		rpcErr.Unrepresentable = true
+		return rpcErr
+	}
+	data, err := wiretrace.MarshalBounded(context.Background(), struct {
 		Requested string   `json:"requested"`
 		Supported []string `json:"supported"`
-	}{requested, policy.StatelessSupported()})
-	return &protocol.Error{Code: protocol.ErrUnsupportedProtocolVersion, Message: "unsupported protocol version", Data: data}
+	}{requested, policy.StatelessSupported()}, limit)
+	rpcErr.Data = data
+	rpcErr.Unrepresentable = err != nil
+	return rpcErr
 }
 
 // Complete encodes a synchronous result for the stateless revision. Domain
@@ -188,12 +203,13 @@ func CompletionOverhead(method, serverName, serverVersion string) int64 {
 
 // CompleteContext allows tests to observe result-wide serialization passes.
 func CompleteContext(ctx context.Context, value any, method, serverName, serverVersion string) (any, *protocol.Error) {
-	encoded, err := wiretrace.Marshal(ctx, value)
+	limit := resource.WireResultLimit(ctx, strictjson.DefaultMaxBytes)
+	encoded, err := wiretrace.MarshalBounded(ctx, value, limit)
 	if err != nil {
 		return nil, &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
 	}
-	var result map[string]json.RawMessage
-	if wiretrace.Unmarshal(ctx, encoded, &result) != nil || result == nil {
+	result, err := wiretrace.ProjectObject(ctx, encoded, strictjson.Limits{Bytes: limit})
+	if err != nil {
 		return nil, &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
 	}
 	result["resultType"] = json.RawMessage(`"complete"`)

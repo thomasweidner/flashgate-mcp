@@ -38,6 +38,11 @@ Policies, limits, validation, audit, and redaction remain shared boundaries belo
 
 ## Implementation Guidance
 
+The MCP adapter validates the wire and operation arguments before constructing
+typed domain inputs. Requests rejected at that boundary cannot create native
+effects or release protected results. The application preserves its own
+authorization and native effect checks.
+
 Introduce package boundaries incrementally. Keep DTO translation at adapter edges. Test domain behavior without MCP protocol types and test MCP translation separately.
 
 ## Deferred Decisions

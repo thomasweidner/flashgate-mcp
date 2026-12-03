@@ -129,6 +129,20 @@ Annotations improve client behavior but are never authorization.
 
 ## Payload-class result architecture
 
+Ingress validates byte, depth and token budgets before typed dispatch. Large
+text retains the existing configured payload limit. Strict JSON object fields
+refer to the original input bytes for the lifetime of the request. Response
+budgeting includes the envelope, ID, revision fields and delimiter. Current
+result adapters keep their pre-effect admission and measured typed projections.
+
+Benchmark production readers for new or materially changed provenance metadata
+under BL-319 use suitable BL-377 strict JSON primitives. BL-385 owns existing
+benchmark MCP response envelope and tool result decoding in
+[`internal/benchmark/protocol.go`](../../internal/benchmark/protocol.go),
+including bounded ingestion in the existing benchmark runner. BL-326 and
+BL-328 cover benchmark artifact, budget, and workload catalog input. Wire and
+benchmark test oracles must retain independent decoding and assertions.
+
 BL-213 defines four payload kinds. Transfer mode and lifecycle state are
 independent. Complete inline payload results can combine ordered text or
 media parts. The adapter derives their compact size object.

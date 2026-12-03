@@ -12,20 +12,25 @@ import (
 func TestDiscoverRespectsProtocolEra(t *testing.T) {
 	legacy := NewWithPolicy("flashgate", "test", revision.ProductionPolicy())
 	modern := NewWithPolicy("flashgate", "test", revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless))
-	for _, request := range []revision.Request{
-		{Version: protocol.ProtocolVersion},
-		{Version: revision.Stateless, StatelessEnvelope: true},
-	} {
+	oldRequest, err := revision.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRequest, err := revision.Inspect(json.RawMessage(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []revision.Request{oldRequest, newRequest} {
 		_, rpcErr := legacy.DispatchRevision(request, "server/discover", handlers.Context{})
 		if rpcErr == nil || rpcErr.Code != protocol.ErrMethodNotFound {
 			t.Fatalf("legacy-only discovery probe exposed modern era: %#v", rpcErr)
 		}
 	}
-	_, rpcErr := modern.DispatchRevision(revision.Request{Version: protocol.ProtocolVersion}, "server/discover", handlers.Context{})
+	_, rpcErr := modern.DispatchRevision(oldRequest, "server/discover", handlers.Context{})
 	if rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams {
 		t.Fatalf("candidate discovery without modern metadata: %#v", rpcErr)
 	}
-	result, rpcErr := modern.DispatchRevision(revision.Request{Version: revision.Stateless, StatelessEnvelope: true}, "server/discover", handlers.Context{})
+	result, rpcErr := modern.DispatchRevision(newRequest, "server/discover", handlers.Context{})
 	if rpcErr != nil || result == nil {
 		t.Fatalf("candidate discovery rejected complete metadata: %#v %#v", result, rpcErr)
 	}

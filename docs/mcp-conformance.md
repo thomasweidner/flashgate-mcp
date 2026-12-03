@@ -141,6 +141,14 @@ the snapshot and completeness families in its test evidence.
 
 ## Wire coverage
 
+The native suite exercises the complete legacy initialize and initialized
+sequence before measuring a tools request, and exercises stateless requests
+independently. The framing tests cover exact LF and CRLF budgets, bounded
+recovery, invalid Unicode and duplicate names, correlation and transcript
+ordering, and complete success and error frame limits. Negative cases inspect
+whether malformed inputs reach a handler or release a protected result.
+These are FlashGate tests. Official suite results are tracked separately.
+
 The same gate checks [catalog and entry budgets](planning/efficiency.md#tool-catalog-and-initialization-budgets)
 on captured executable responses. It reports catalog text and schema costs
 and checks instruction presence and size separately from each complete frame.

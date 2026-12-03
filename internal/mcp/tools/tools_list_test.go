@@ -98,12 +98,11 @@ func TestListHandlerMethod(t *testing.T) {
 	}
 }
 
-func TestListHandlerAcceptsMissingNullAndObjectParams(t *testing.T) {
+func TestListHandlerAcceptsMissingAndObjectParams(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]json.RawMessage{
 		"missing": nil,
-		"null":    json.RawMessage(`null`),
 		"object":  json.RawMessage(`{"extra":true}`),
 	}
 
@@ -136,6 +135,8 @@ func TestListHandlerReturnsInvalidParamsForInvalidParamsShape(t *testing.T) {
 		"array":  json.RawMessage(`[]`),
 		"number": json.RawMessage(`1`),
 		"bool":   json.RawMessage(`true`),
+		"null":   json.RawMessage(`null`),
+		"cursor": json.RawMessage(`{"cursor":123}`),
 	}
 
 	for name, rawParams := range testCases {

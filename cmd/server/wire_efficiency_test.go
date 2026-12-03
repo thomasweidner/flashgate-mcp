@@ -44,8 +44,8 @@ type wireGateMutation struct {
 	registry func(*tools.Registry) (*tools.Registry, error)
 	cases    func([]serverWireCase) []serverWireCase
 	frame    func(benchmark.WireIdentity, []byte) []byte
-	// Only a single mutation test owns this cache. Registry and case-plan
-	// mutations always execute fresh; only byte/budget mutations reuse it.
+	// Registry and case-plan mutations always execute fresh. Byte and budget
+	// mutations can reuse verified observations from this test binary.
 	captures map[benchmark.WireIdentity]wireGateCapture
 }
 
@@ -54,11 +54,18 @@ type wireGateCapture struct {
 	root    string
 }
 
+// These two top-level tests run sequentially. The baseline offers its verified
+// frames to the mutation suite, which takes ownership and clears the reference.
+var pendingWireCaptures map[benchmark.WireIdentity]wireGateCapture
+
 func TestMCPConformanceWireEfficiency(t *testing.T) {
+	pendingWireCaptures = nil
+	captures := make(map[benchmark.WireIdentity]wireGateCapture)
 	budgets := loadServerWireBudgets(t)
-	if err := runServerWireGate(t, budgets, wireGateMutation{}); err != nil {
+	if err := runServerWireGate(t, budgets, wireGateMutation{captures: captures}); err != nil {
 		t.Fatal(err)
 	}
+	pendingWireCaptures = captures
 }
 
 func loadServerWireBudgets(t *testing.T) benchmark.WireBudgets {
@@ -558,7 +565,13 @@ func captureServerWire(t *testing.T, fixture serverWireCase, mutation wireGateMu
 	}
 	frame := benchmark.WireFrame{ID: responseID, Body: body, Suffix: []byte{'\n'},
 		Delivery: "response", Expected: fixture.want, Fields: fixture.fields, CopiesObserved: true}
+	legacyOperation := id.Revision == protocol.ProtocolVersion && id.Route != "initialize" && fixture.request == ""
+	handshakeEncoding := legacyOperation
 	ctx := wiretrace.Observe(context.Background(), func(event wiretrace.Event) {
+		if handshakeEncoding && event.Operation == wiretrace.Encode {
+			handshakeEncoding = false
+			return
+		}
 		switch event.Operation {
 		case wiretrace.Encode:
 			frame.EncodingPasses++
@@ -574,7 +587,14 @@ func captureServerWire(t *testing.T, fixture serverWireCase, mutation wireGateMu
 		request = mcpRequest(id.Route, args, id.Revision)
 	}
 	var observed mcpObservedExecution
-	wire, err := mcpStdout(observed.context(ctx), mcpRouter(registry, id.Source == benchmark.WireCandidate), request)
+	r := mcpRouter(registry, id.Source == benchmark.WireCandidate)
+	var wire []byte
+	var err error
+	if legacyOperation {
+		wire, err = mcpOperationStdout(observed.context(ctx), r, strings.NewReader(request), id.Revision)
+	} else {
+		wire, err = mcpStdout(observed.context(ctx), r, request)
+	}
 	if err != nil {
 		return benchmark.WireFixture{}, err
 	}
@@ -669,7 +689,11 @@ func checkExactSTDIOResponseSize(frame benchmark.WireFrame, actual uint64) error
 
 func TestMCPConformanceWireEfficiencyGateMutations(t *testing.T) {
 	t.Run("catalog budgets", testCatalogBudgetMutations)
-	captures := make(map[benchmark.WireIdentity]wireGateCapture)
+	captures := pendingWireCaptures
+	pendingWireCaptures = nil
+	if captures == nil {
+		captures = make(map[benchmark.WireIdentity]wireGateCapture)
+	}
 	for _, test := range []struct {
 		name, want string
 		budget     func(*benchmark.WireBudgets)

@@ -50,7 +50,7 @@ func (t *ListDirectoryTool) ResultContract() ResultContract {
 
 func (t *ListDirectoryTool) Execute(ctx context.Context, rawArguments json.RawMessage) (ToolResult, error) {
 	var path fs.Operand
-	if err := decodeStrictArguments(rawArguments, map[string]any{
+	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
 		"root_id": &path.RootID,
 		"path":    &path.Path,
 	}); err != nil {

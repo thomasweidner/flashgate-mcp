@@ -30,6 +30,8 @@ mkdir -p "${REPO_ROOT}/build"
 
 cat > "${REQUEST_PATH}" <<'JSONRPC'
 {"jsonrpc":"2.0","id":1,"method":
+{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"negative-smoke-test","version":"dev"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"unknown/method","params":{}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":123,"arguments":{}}}
 {"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_directory","arguments":{"root_id":"work","path":"."}}}
@@ -52,13 +54,10 @@ response_path = sys.argv[1]
 with open(response_path, "r", encoding="utf-8") as handle:
     responses = [json.loads(line) for line in handle if line.strip()]
 
-if len(responses) != 9:
-    raise SystemExit(f"Expected 9 JSON-RPC responses, got {len(responses)}. Response file: {response_path}")
+if len(responses) != 10:
+    raise SystemExit(f"Expected 10 JSON-RPC responses, got {len(responses)}. Response file: {response_path}")
 
-parse_error = responses[0]
-method_not_found = responses[1]
-invalid_params = responses[2]
-removed_tools = responses[3:8]
+parse_error, initialize, method_not_found, invalid_params, *removed_tools, tool_error = responses
 
 if parse_error.get("id") is not None:
     raise SystemExit(f"Expected parse error id null, got {parse_error.get('id')}")
@@ -68,6 +67,9 @@ if parse_error.get("error", {}).get("code") != -32700:
 
 if parse_error.get("error", {}).get("message") != "parse error":
     raise SystemExit(f"Expected parse error message, got {parse_error.get('error', {}).get('message')}")
+
+if initialize.get("id") != 10 or initialize.get("result", {}).get("protocolVersion") != "2025-11-25":
+    raise SystemExit("Expected initialization to succeed after the malformed frame")
 
 if method_not_found.get("id") != 2:
     raise SystemExit(f"Expected unknown method response id 2, got {method_not_found.get('id')}")
@@ -97,7 +99,6 @@ for removed_tool in removed_tools:
     if removed_tool.get("error", {}).get("message") != "invalid params":
         raise SystemExit("Expected generic Invalid params message for removed tool")
 
-tool_error = responses[8]
 result = tool_error.get("result", {})
 if "error" in tool_error or result.get("isError") is not True or "structuredContent" in result:
     raise SystemExit("Expected an MCP error result without structuredContent")

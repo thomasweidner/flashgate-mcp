@@ -84,7 +84,7 @@ func (t *CopyPathTool) ResultContract() ResultContract {
 func (t *CopyPathTool) Execute(ctx context.Context, rawArguments json.RawMessage) (ToolResult, error) {
 	var source, target fs.Operand
 	var overwrite bool
-	if err := decodeStrictArguments(rawArguments, map[string]any{
+	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
 		"source_root_id": &source.RootID,
 		"source":         &source.Path,
 		"target_root_id": &target.RootID,

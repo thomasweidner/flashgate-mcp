@@ -387,14 +387,14 @@ func assertCatalogDiscovery(t *testing.T, registry *tools.Registry, p catalogPro
 	router := mcpRouter(registry, version == revision.Stateless)
 	request := mcpRequest("tools/list", "{}", version)
 	if !p.measured {
-		response := mcpWire(t, router, request, 1)[0]
+		response := mcpOperationWire(t, t.Context(), router, strings.NewReader(request), version)
 		var rpc protocol.Error
 		if err := json.Unmarshal(response["error"], &rpc); err != nil || rpc.Code != protocol.ErrInvalidParams || response["result"] != nil {
 			t.Fatalf("unmeasured composition exposed a public catalog: %s", canonicalMCP(t, response))
 		}
 		return
 	}
-	response := mcpWire(t, router, request, 1)[0]
+	response := mcpOperationWire(t, t.Context(), router, strings.NewReader(request), version)
 	data := response["result"]
 	var list struct{ Tools []protocol.Tool }
 	if err := json.Unmarshal(data, &list); err != nil {
@@ -407,7 +407,7 @@ func assertCatalogDiscovery(t *testing.T, registry *tools.Registry, p catalogPro
 		t.Run(fmt.Sprintf("replay-%d", i), func(t *testing.T) {
 			t.Parallel()
 			replay := strings.Replace(request, `"id":1`, fmt.Sprintf(`"id":%d`, i+2), 1)
-			got := mcpWire(t, router, replay, 1)[0]
+			got := mcpOperationWire(t, t.Context(), router, strings.NewReader(replay), version)
 			if !bytes.Equal(got["result"], data) {
 				t.Fatalf("catalog bytes changed across requests: got %s, want %s", got["result"], data)
 			}

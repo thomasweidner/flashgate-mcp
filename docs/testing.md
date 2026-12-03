@@ -58,6 +58,13 @@ does not launch a second Go test process. The validation runner supplies the
 `-coverage-origin` arguments to `mcpcheck`. See [MCP conformance validation](mcp-conformance.md)
 for the native contract checks and evidence scope.
 
+The BL-377 gate includes shared JSON validation, delimiter-inclusive framing,
+bounded discard, lifecycle ordering, ID correlation, zero dispatch for rejected
+requests, and exact limits for complete result and error frames. Run the
+strict JSON and STDIO fuzz seeds with their package tests. For an exploratory
+fuzz run, select `FuzzStrictJSON` or `FuzzSTDIOFrame` in its package and set
+a finite fuzz duration and a task-owned Go cache.
+
 On Windows, CANDIDATE requires a caller-owned native configuration JSON with
 the required `distribution`, `user`, `task_root`, `go`, `lint`, and `pwsh` strings.
 The root must already exist on a native filesystem below `/home`; tool paths

@@ -327,9 +327,9 @@ tools in its connector controls.
 
 ## Try your first task
 
-A successful connection completes MCP `initialize`, reports
-`serverInfo.name=flashgate` and negotiated revision `2025-11-25`, and lets the
-client discover five tools in read-only mode, in order:
+A successful connection reports `serverInfo.name=flashgate` and negotiated
+revision `2025-11-25` in the initialize response. After the client sends
+`notifications/initialized`, it can discover five tools in read-only mode:
 
 1. `list_directory`
 2. `read_file`

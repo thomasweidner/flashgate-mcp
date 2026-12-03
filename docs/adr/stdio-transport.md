@@ -24,6 +24,12 @@ FlashGate MCP uses STDIO as its primary and currently implemented transport.
 
 The server reads JSON-RPC messages from `stdin` and writes JSON-RPC responses to `stdout`.
 
+The transport owns the complete delimiter-inclusive byte limits and bounded
+discard. It passes only complete frames to the shared protocol validator.
+Recovering through an oversized frame's LF preserves subsequent frames. A
+partial frame, exhausted recovery or transport error ends processing. Host
+shutdown remains responsible for releasing a genuinely blocked read.
+
 Diagnostic output must go to `stderr`.
 
 ## Rationale

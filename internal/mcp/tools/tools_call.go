@@ -11,6 +11,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
 const toolsCallMethod = "tools/call"
@@ -34,7 +35,7 @@ func (h *CallHandler) Method() string {
 
 // Handle executes the requested tool.
 func (h *CallHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (any, *protocol.Error) {
-	params, rpcErr := validateCallParams(rawParams)
+	params, rpcErr := validateCallParams(rawParams, strictjson.LimitsFor(ctx.Context))
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
@@ -140,26 +141,15 @@ type callParams struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
-func validateCallParams(rawParams json.RawMessage) (callParams, *protocol.Error) {
-	if !isJSONObject(rawParams) {
-		return callParams{}, invalidParamsError()
+func validateCallParams(rawParams json.RawMessage, limits strictjson.Limits) (callParams, *protocol.Error) {
+	fields, rpcErr := protocol.ParamsObject(rawParams, limits)
+	if rpcErr != nil {
+		return callParams{}, rpcErr
 	}
 
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(rawParams, &fields); err != nil {
-		return callParams{}, invalidParamsError()
-	}
-
-	name, ok := stringField(fields, "name")
-	if !ok {
-		return callParams{}, invalidParamsError()
-	}
-
-	arguments, hasArguments := fields["arguments"]
-	if !hasArguments || isJSONNull(arguments) {
-		arguments = json.RawMessage(`{}`)
-	} else if !isJSONObject(arguments) {
-		return callParams{}, invalidParamsError()
+	name, arguments, rpcErr := protocol.ParseToolCall(fields)
+	if rpcErr != nil {
+		return callParams{}, rpcErr
 	}
 
 	return callParams{
