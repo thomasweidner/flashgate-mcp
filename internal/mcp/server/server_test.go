@@ -4,13 +4,36 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
+
+const initializeFrame = `{"jsonrpc":"2.0","id":-1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}` + "\n"
+const initializedFrame = `{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"
+
+func readyServer(input io.Reader, output io.Writer, r *router.Router, options Options) *Server {
+	r.Register(initialize.NewHandler("fixture", "1"))
+	return NewWithOptions(io.MultiReader(strings.NewReader(initializeFrame+initializedFrame), input), output, r, options)
+}
+
+func afterInitialize(t *testing.T, output string) string {
+	t.Helper()
+	init, operations, found := strings.Cut(output, "\n")
+	if !found {
+		t.Fatal("missing initialize response")
+	}
+	response := decodeSingleResponse(t, init)
+	if response.Error != nil || string(response.ID) != "-1" || response.Result == nil {
+		t.Fatalf("unexpected initialize: %+v", response)
+	}
+	return operations
+}
 
 func TestServerRunHandlesValidRequest(t *testing.T) {
 	t.Parallel()
@@ -26,13 +49,13 @@ func TestServerRunHandlesValidRequest(t *testing.T) {
 		},
 	})
 
-	server := New(input, output, testRouter)
+	server := readyServer(input, output, testRouter, Options{})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	response := decodeSingleResponse(t, output.String())
+	response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 	if response.JSONRPC != protocol.JSONRPCVersion {
 		t.Fatalf("expected JSON-RPC version %q, got %q", protocol.JSONRPCVersion, response.JSONRPC)
@@ -62,13 +85,13 @@ func TestServerRunReturnsMethodNotFound(t *testing.T) {
 	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"missing/method"}` + "\n")
 	output := &bytes.Buffer{}
 
-	server := New(input, output, router.New())
+	server := readyServer(input, output, router.New(), Options{})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	response := decodeSingleResponse(t, output.String())
+	response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 	if string(response.ID) != "1" {
 		t.Fatalf("expected id 1, got %s", string(response.ID))
@@ -195,16 +218,16 @@ func TestServerRunReturnsInternalErrorForResponseOverLimit(t *testing.T) {
 	testRouter.Register(&testHandler{
 		method: "test/large",
 		result: map[string]any{
-			"content": strings.Repeat("x", 100),
+			"content": strings.Repeat("x", 300),
 		},
 	})
-	server := NewWithOptions(input, output, testRouter, Options{MaxResponseBytes: 100})
+	server := readyServer(input, output, testRouter, Options{MaxResponseBytes: 200})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	response := decodeSingleResponse(t, output.String())
+	response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 	if string(response.ID) != "1" {
 		t.Fatalf("expected id 1, got %s", string(response.ID))
@@ -288,9 +311,9 @@ func TestServerRunEchoesValidIDsForRequestErrors(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]string{
-		"string id": `"request-1"`,
-		"number id": `42`,
-		"null id":   `null`,
+		"string id":   `"request-1"`,
+		"integer id":  `90071992547409931234567890`,
+		"exponent id": `12e+9999`,
 	}
 
 	for name, id := range testCases {
@@ -302,13 +325,13 @@ func TestServerRunEchoesValidIDsForRequestErrors(t *testing.T) {
 
 			input := `{"jsonrpc":"2.0","id":` + id + `,"method":"missing/method"}` + "\n"
 			output := &bytes.Buffer{}
-			server := New(strings.NewReader(input), output, router.New())
+			server := readyServer(strings.NewReader(input), output, router.New(), Options{})
 
 			if err := server.Run(context.Background()); err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
 
-			response := decodeSingleResponse(t, output.String())
+			response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 			if string(response.ID) != id {
 				t.Fatalf("expected id %s, got %s", id, string(response.ID))
@@ -381,7 +404,6 @@ func TestServerRunAllowsValidToolsListParams(t *testing.T) {
 
 	testCases := map[string]string{
 		"missing params": `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
-		"null params":    `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":null}`,
 		"object params":  `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"extra":true}}`,
 	}
 
@@ -400,13 +422,13 @@ func TestServerRunAllowsValidToolsListParams(t *testing.T) {
 					"tools": []any{},
 				},
 			})
-			server := New(strings.NewReader(input+"\n"), output, testRouter)
+			server := readyServer(strings.NewReader(input+"\n"), output, testRouter, Options{})
 
 			if err := server.Run(context.Background()); err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
 
-			response := decodeSingleResponse(t, output.String())
+			response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 			if response.Error != nil {
 				t.Fatalf("expected no error, got %#v", response.Error)
@@ -415,12 +437,12 @@ func TestServerRunAllowsValidToolsListParams(t *testing.T) {
 	}
 }
 
-func TestServerRunNormalizesMissingToolsCallArguments(t *testing.T) {
+func TestServerRunAcceptsOmittedToolsCallArguments(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]string{
 		"missing arguments": `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test_tool"}}`,
-		"null arguments":    `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test_tool","arguments":null}}`,
+		"object arguments":  `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"test_tool","arguments":{}}}`,
 	}
 
 	for name, input := range testCases {
@@ -439,20 +461,20 @@ func TestServerRunNormalizesMissingToolsCallArguments(t *testing.T) {
 			}
 			testRouter := router.New()
 			testRouter.Register(handler)
-			server := New(strings.NewReader(input+"\n"), output, testRouter)
+			server := readyServer(strings.NewReader(input+"\n"), output, testRouter, Options{})
 
 			if err := server.Run(context.Background()); err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
 
-			response := decodeSingleResponse(t, output.String())
+			response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 			if response.Error != nil {
 				t.Fatalf("expected no error, got %#v", response.Error)
 			}
 
-			if !strings.Contains(string(handler.params), `"arguments":{}`) {
-				t.Fatalf("expected normalized empty arguments object, got %s", string(handler.params))
+			if handler.called != 1 {
+				t.Fatalf("got %d handler calls", handler.called)
 			}
 		})
 	}
@@ -527,13 +549,13 @@ func TestServerRunReturnsInternalErrorForHandlerPanic(t *testing.T) {
 		panic:  true,
 	})
 
-	server := New(input, output, testRouter)
+	server := readyServer(input, output, testRouter, Options{})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	response := decodeSingleResponse(t, output.String())
+	response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 	if string(response.ID) != "1" {
 		t.Fatalf("expected id 1, got %s", string(response.ID))
@@ -567,13 +589,13 @@ func TestServerRunReturnsHandlerError(t *testing.T) {
 		},
 	})
 
-	server := New(input, output, testRouter)
+	server := readyServer(input, output, testRouter, Options{})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	response := decodeSingleResponse(t, output.String())
+	response := decodeSingleResponse(t, afterInitialize(t, output.String()))
 
 	if response.Error == nil {
 		t.Fatal("expected error response")
@@ -611,13 +633,13 @@ func TestServerRunHandlesMultipleRequests(t *testing.T) {
 		},
 	})
 
-	server := New(input, output, testRouter)
+	server := readyServer(input, output, testRouter, Options{})
 
 	if err := server.Run(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	responses := decodeResponses(t, output.String())
+	responses := decodeResponses(t, afterInitialize(t, output.String()))
 
 	if len(responses) != 2 {
 		t.Fatalf("expected 2 responses, got %d", len(responses))

@@ -19,6 +19,11 @@ not change the configuration identity.
 
 ## Event and correlation
 
+Invalid frames and protocol requests never enter native operation dispatch.
+Client-supplied request IDs, capabilities and descriptive metadata grant no
+authority. If egress fails after an admitted effect, the audit projection
+retains the available observed completion and native effect facts.
+
 Audit observes declared operations at the core decision, native effect
 admission and outcome boundaries. Each event has an immutable event ID formed
 from a random process namespace and a monotonic number. The request reference

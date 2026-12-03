@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
-	mcpserver "github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
@@ -159,13 +157,12 @@ func TestFilesystemCallToolWireErrorsRemainSafe(t *testing.T) {
 func runCallToolWireRequest(t *testing.T, registry *tools.Registry, params string) (callToolWireResponse, string) {
 	t.Helper()
 	request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":` + params + `}` + "\n"
-	output := &bytes.Buffer{}
-	server := mcpserver.New(strings.NewReader(request), output, createRouter("test-server", "test-version", registry))
-	if err := server.Run(context.Background()); err != nil {
+	output, err := mcpOperationStdout(context.Background(), createRouter("test-server", "test-version", registry), strings.NewReader(request), protocol.ProtocolVersion)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var response callToolWireResponse
-	raw := strings.TrimSpace(output.String())
+	raw := strings.TrimSpace(string(output))
 	if err := json.Unmarshal([]byte(raw), &response); err != nil {
 		t.Fatalf("invalid response JSON: %v; response=%s", err, raw)
 	}

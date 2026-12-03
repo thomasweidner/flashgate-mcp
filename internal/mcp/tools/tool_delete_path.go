@@ -78,7 +78,7 @@ func (t *DeletePathTool) ResultContract() ResultContract {
 func (t *DeletePathTool) Execute(ctx context.Context, rawArguments json.RawMessage) (ToolResult, error) {
 	var path fs.Operand
 	var recursive bool
-	if err := decodeStrictArguments(rawArguments, map[string]any{
+	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
 		"root_id":   &path.RootID,
 		"path":      &path.Path,
 		"recursive": &recursive,

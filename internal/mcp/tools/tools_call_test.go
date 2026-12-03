@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
@@ -141,6 +142,7 @@ func TestCallHandlerReturnsInvalidParamsForInvalidParamsShape(t *testing.T) {
 			`{"name":123,"arguments":{}}`,
 		),
 		"empty name":           json.RawMessage(`{"name":"","arguments":{}}`),
+		"null arguments":       json.RawMessage(`{"name":"test_tool","arguments":null}`),
 		"non-object arguments": json.RawMessage(`{"name":"test_tool","arguments":"bad"}`),
 	}
 
@@ -173,12 +175,12 @@ func TestCallHandlerReturnsInvalidParamsForInvalidParamsShape(t *testing.T) {
 	}
 }
 
-func TestCallHandlerTreatsMissingAndNullArgumentsAsEmptyObject(t *testing.T) {
+func TestCallHandlerTreatsOmittedArgumentsAsEmptyObject(t *testing.T) {
 	t.Parallel()
 
 	testCases := map[string]json.RawMessage{
 		"missing arguments": json.RawMessage(`{"name":"test_tool"}`),
-		"null arguments":    json.RawMessage(`{"name":"test_tool","arguments":null}`),
+		"empty object":      json.RawMessage(`{"name":"test_tool","arguments":{}}`),
 	}
 
 	for name, rawParams := range testCases {
@@ -208,6 +210,33 @@ func TestCallHandlerTreatsMissingAndNullArgumentsAsEmptyObject(t *testing.T) {
 
 			if string(tool.arguments) != `{}` {
 				t.Fatalf("expected empty object arguments, got %s", string(tool.arguments))
+			}
+		})
+	}
+}
+
+func TestCallHandlerRejectsUnsupportedLifecycleBeforeInvocation(t *testing.T) {
+	registry := NewRegistry()
+	tool := &testTool{name: "fixture", result: createDirectoryResult{Path: "fixture", Created: true}}
+	requireRegistration(t, registry, tool)
+	handler := NewCallHandler(registry)
+	for _, version := range []string{protocol.ProtocolVersion, revision.Stateless} {
+		t.Run(version, func(t *testing.T) {
+			ctx := handlers.Context{Context: t.Context(), ProtocolVersion: version}
+			before := tool.called
+			for _, field := range []string{
+				`"task":{"ttl":1000}`, `"task":null`,
+				`"requestState":"opaque"`, `"requestState":false`,
+				`"inputResponses":{}`, `"inputResponses":[]`,
+			} {
+				result, rpcErr := handler.Handle(ctx, json.RawMessage(`{"name":"fixture",`+field+`}`))
+				if result != nil || rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams || tool.called != before {
+					t.Fatalf("%s: result=%v, error=%v, calls=%d", field, result, rpcErr, tool.called-before)
+				}
+			}
+			result, rpcErr := handler.Handle(ctx, json.RawMessage(`{"name":"fixture","_meta":{"example.org/description":"fixture"}}`))
+			if result == nil || rpcErr != nil || tool.called != before+1 {
+				t.Fatalf("ordinary call: result=%v, error=%v, calls=%d", result, rpcErr, tool.called-before)
 			}
 		})
 	}

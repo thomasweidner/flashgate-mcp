@@ -67,6 +67,10 @@ errors.
 
 ## Measurement contract
 
+Count the full frame for both successful responses and errors, including the
+correlated ID, required revision data and the final LF. Where available,
+measure an admitted native effect separately from delivery of its receipt.
+
 The benchmark components introduced under BL-189 through BL-199 provide a three-layer measurement baseline. Current completion status is recorded in the backlog. Existing serialization fixtures remain authoritative and now also report complete JSON-RPC response bytes. Additional in-process benchmarks cover direct `tools/call` handling and schema-bearing `tools/list` responses for read-only and default profiles.
 
 A development-only runner starts the real built server over STDIO, validates initialization and optional calls, samples process resources while the server remains alive, closes stdin, and requires controlled exit. `first_process_start` means the first process after the local script build step; no operating-system cold-cache guarantee is claimed. The standard run uses one first start plus 30 subsequent starts, and quick mode uses 10 subsequent starts.

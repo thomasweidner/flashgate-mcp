@@ -6,15 +6,23 @@ import (
 	"errors"
 	"io"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 	"github.com/thomasweidner/flashgate-mcp/internal/wiretrace"
 )
+
+// Recovery may consume this many bytes beyond the configured input frame.
+const recoveryBytes = 64 * 1024
 
 var (
 	// ErrMessageTooLarge is returned when a JSON-RPC message exceeds the configured read limit.
 	ErrMessageTooLarge = errors.New("message exceeds maximum allowed size")
+	// ErrRecoveryLimit ends processing when a delimiter cannot be reached safely.
+	ErrRecoveryLimit = errors.New("frame recovery limit exceeded")
 
 	// ErrResponseTooLarge is returned when a JSON-RPC response exceeds the configured write limit.
 	ErrResponseTooLarge = errors.New("response exceeds maximum allowed size")
+	// ErrResponseEncoding is the safe error for a response that cannot be encoded.
+	ErrResponseEncoding = errors.New("response cannot be encoded")
 )
 
 // Transport handles line-based JSON communication over readers and writers.
@@ -30,35 +38,51 @@ func New(in io.Reader, out io.Writer) *Transport {
 	return NewWithLimits(in, out, 0, 0)
 }
 
-// NewWithLimits creates a new transport with optional byte limits.
+// NewWithLimits creates a transport. Nonpositive limits use the defaults.
 func NewWithLimits(in io.Reader, out io.Writer, maxReadBytes int64, maxWriteBytes int64) *Transport {
-	writer := bufio.NewWriter(out)
-
+	if maxReadBytes <= 0 {
+		maxReadBytes = strictjson.DefaultMaxBytes
+	}
+	if maxWriteBytes <= 0 {
+		maxWriteBytes = strictjson.DefaultMaxBytes
+	}
 	return &Transport{
 		in:            bufio.NewReader(in),
-		out:           writer,
+		out:           bufio.NewWriter(out),
 		maxReadBytes:  maxReadBytes,
 		maxWriteBytes: maxWriteBytes,
 	}
 }
 
-// ReadMessage reads a single JSON message.
-func (t *Transport) ReadMessage() ([]byte, error) {
-	line := make([]byte, 0, 1024)
+// ResponseLimit is the complete output allowance, including the LF delimiter.
+func (t *Transport) ResponseLimit() int64 {
+	return t.maxWriteBytes
+}
 
+// ReadMessage reads one complete frame, including its LF or CRLF delimiter.
+// ErrMessageTooLarge means the delimiter was discarded and reading may resume.
+func (t *Transport) ReadMessage() ([]byte, error) {
+	var line []byte
 	for {
-		next, err := t.in.ReadByte()
-		if err != nil {
+		fragment, err := t.in.ReadSlice('\n')
+		if err == io.EOF {
+			if len(line) != 0 || len(fragment) != 0 {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return nil, io.EOF
+		}
+		if err != nil && err != bufio.ErrBufferFull {
 			return nil, err
 		}
-
-		line = append(line, next)
-		if t.maxReadBytes > 0 && int64(len(line)) > t.maxReadBytes {
-			t.discardLine()
-			return nil, ErrMessageTooLarge
+		overflow := int64(len(line)) + int64(len(fragment)) - t.maxReadBytes
+		if overflow > 0 {
+			if err == nil {
+				return nil, ErrMessageTooLarge
+			}
+			return nil, t.discardLine(recoveryBytes - int(overflow))
 		}
-
-		if next == '\n' {
+		line = append(line, fragment...)
+		if err == nil {
 			return line, nil
 		}
 	}
@@ -71,22 +95,12 @@ func (t *Transport) WriteMessage(value any) error {
 
 // WriteMessageContext passes a request-scoped serialization observer, if any.
 func (t *Transport) WriteMessageContext(ctx context.Context, value any) error {
-	return t.writeMessage(ctx, value, true)
-}
-
-// WriteMessageUnbounded writes a JSON message without applying the response size limit.
-func (t *Transport) WriteMessageUnbounded(value any) error {
-	return t.writeMessage(context.Background(), value, false)
-}
-
-func (t *Transport) writeMessage(ctx context.Context, value any, enforceLimit bool) error {
-	payload, err := wiretrace.Marshal(ctx, value)
-	if err != nil {
-		return err
-	}
-
-	if enforceLimit && t.maxWriteBytes > 0 && int64(len(payload)+1) > t.maxWriteBytes {
+	payload, err := wiretrace.MarshalBounded(ctx, value, t.maxWriteBytes-1)
+	if errors.Is(err, wiretrace.ErrLimit) {
 		return ErrResponseTooLarge
+	}
+	if err != nil {
+		return ErrResponseEncoding
 	}
 
 	if _, err := t.out.Write(payload); err != nil {
@@ -100,11 +114,18 @@ func (t *Transport) writeMessage(ctx context.Context, value any, enforceLimit bo
 	return t.out.Flush()
 }
 
-func (t *Transport) discardLine() {
-	for {
+func (t *Transport) discardLine(remaining int) error {
+	for range remaining {
 		next, err := t.in.ReadByte()
-		if err != nil || next == '\n' {
-			return
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		if next == '\n' {
+			return ErrMessageTooLarge
 		}
 	}
+	return ErrRecoveryLimit
 }

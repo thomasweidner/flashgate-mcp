@@ -83,7 +83,7 @@ func (t *WriteFileTool) Execute(ctx context.Context, rawArguments json.RawMessag
 	var path fs.Operand
 	var text string
 	var overwrite bool
-	if err := decodeStrictArguments(rawArguments, map[string]any{
+	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
 		"root_id":   &path.RootID,
 		"path":      &path.Path,
 		"content":   &text,

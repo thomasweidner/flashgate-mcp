@@ -22,6 +22,8 @@ try {
     New-WindowsConfigFixture -Path $configPath -Document $document
     $requests = @(
         '{"jsonrpc":"2.0","id":1,"method":'
+        '{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"negative-smoke-test","version":"dev"}}}'
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}'
         '{"jsonrpc":"2.0","id":2,"method":"unknown/method","params":{}}'
         '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":123,"arguments":{}}}'
         '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_directory","arguments":{"root_id":"work","path":"."}}}'
@@ -43,18 +45,19 @@ try {
 
     $responses = Get-Content $responsePath | Where-Object { $_.Trim().Length -gt 0 }
 
-    if ($responses.Count -ne 9) {
-        throw "Expected 9 JSON-RPC responses, got $($responses.Count). Response file: $responsePath"
+    if ($responses.Count -ne 10) {
+        throw "Expected 10 JSON-RPC responses, got $($responses.Count). Response file: $responsePath"
     }
 
     $parseError = $responses[0] | ConvertFrom-Json
-    $methodNotFound = $responses[1] | ConvertFrom-Json
-    $invalidParams = $responses[2] | ConvertFrom-Json
-    $removedListFiles = $responses[3] | ConvertFrom-Json
-    $removedRenamePath = $responses[4] | ConvertFrom-Json
-	$removedStatPath = $responses[5] | ConvertFrom-Json
-	$removedExistsPath = $responses[6] | ConvertFrom-Json
-	$removedMkdir = $responses[7] | ConvertFrom-Json
+    $initialize = $responses[1] | ConvertFrom-Json
+    $methodNotFound = $responses[2] | ConvertFrom-Json
+    $invalidParams = $responses[3] | ConvertFrom-Json
+    $removedListFiles = $responses[4] | ConvertFrom-Json
+    $removedRenamePath = $responses[5] | ConvertFrom-Json
+    $removedStatPath = $responses[6] | ConvertFrom-Json
+    $removedExistsPath = $responses[7] | ConvertFrom-Json
+    $removedMkdir = $responses[8] | ConvertFrom-Json
 
     if ($null -ne $parseError.id) {
         throw "Expected parse error id null, got $($parseError.id)"
@@ -66,6 +69,10 @@ try {
 
     if ($parseError.error.message -ne "parse error") {
         throw "Expected parse error message, got $($parseError.error.message)"
+    }
+
+    if ($initialize.id -ne 10 -or $initialize.result.protocolVersion -cne '2025-11-25') {
+        throw 'Expected initialization to succeed after the malformed frame'
     }
 
     if ($methodNotFound.id -ne 2) {
@@ -98,7 +105,7 @@ try {
         }
     }
 
-    $toolError = $responses[8] | ConvertFrom-Json -AsHashtable
+    $toolError = $responses[9] | ConvertFrom-Json -AsHashtable
     $result = $toolError['result']
     if ($toolError.ContainsKey('error') -or $result['isError'] -isnot [bool] -or $result['isError'] -ne $true -or $result.ContainsKey('structuredContent')) {
         throw 'Expected an MCP error result without structuredContent'
@@ -110,7 +117,7 @@ try {
     if ($block.Count -ne 2 -or $block['type'] -ne 'text' -or $block['text'] -cne '{"category":"invalid_path","message":"filesystem error: invalid path"}') {
         throw 'Unexpected safe compact path-error payload'
     }
-    if ($responses[8].Contains([string]$repoRoot) -or $responses[8].Contains(([string]$repoRoot | ConvertTo-Json -Compress).Trim('"'))) {
+    if ($responses[9].Contains([string]$repoRoot) -or $responses[9].Contains(([string]$repoRoot | ConvertTo-Json -Compress).Trim('"'))) {
         throw 'Root path leaked'
     }
     Write-Host "Negative JSON-RPC smoke test passed."

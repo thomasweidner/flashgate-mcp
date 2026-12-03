@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
+	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
@@ -31,11 +33,15 @@ func TestFilesystemNamedRootWire(t *testing.T) {
 	}
 	registry := requireToolRegistry(t, filesystem, cfg.Files().MaxFileSize(), false)
 	router := mcpRouter(registry, false)
-	call := func(name, args string) string {
+	callResponse := func(name, args string) map[string]json.RawMessage {
 		t.Helper()
 		request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` +
 			name + `","arguments":` + args + `}}` + "\n"
-		response := mcpWire(t, router, request, 1)[0]
+		return mcpOperationWire(t, t.Context(), router, strings.NewReader(request), protocol.ProtocolVersion)
+	}
+	call := func(name, args string) string {
+		t.Helper()
+		response := callResponse(name, args)
 		wire := string(response["result"])
 		assertNoHostPathLeak(t, wire)
 		return wire
@@ -74,7 +80,6 @@ func TestFilesystemNamedRootWire(t *testing.T) {
 		{"read_file", `{"root_id":"missing","path":"seed.txt"}`, "invalid_arguments"},
 		{"read_file", `{"rootId":"archive","path":"seed.txt"}`, "invalid_arguments"},
 		{"read_file", `{"ROOT_ID":"archive","path":"seed.txt"}`, "invalid_arguments"},
-		{"read_file", `{"root_id":"work","root_id":"archive","path":"seed.txt"}`, "invalid_arguments"},
 		{"get_path_info", `{"root_id":"missing","path":"missing.txt"}`, "invalid_arguments"},
 		{"write_file", `{"root_id":"missing","path":"seed.txt","content":"replace","overwrite":true}`, "invalid_arguments"},
 		{"create_directory", `{"root_id":"missing","path":"denied.txt"}`, "invalid_arguments"},
@@ -90,6 +95,12 @@ func TestFilesystemNamedRootWire(t *testing.T) {
 			strings.Contains(wire, `"structuredContent"`) || strings.Contains(wire, "seed.txt") {
 			t.Errorf("%s %s: unexpected denial %s", test.name, test.args, wire)
 		}
+	}
+	duplicate := callResponse("read_file", `{"root_id":"work","root_id":"archive","path":"seed.txt"}`)
+	var parseErr protocol.Error
+	if err := json.Unmarshal(duplicate["error"], &parseErr); err != nil || parseErr.Code != protocol.ErrParseError ||
+		string(duplicate["id"]) != "null" || duplicate["result"] != nil {
+		t.Fatal("duplicate rooted argument reached tool dispatch")
 	}
 	for root, want := range map[string]string{work: "work seed", archive: "archive seed"} {
 		if _, err := os.Stat(filepath.Join(root, "denied.txt")); !errors.Is(err, os.ErrNotExist) {

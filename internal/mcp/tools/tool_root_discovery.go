@@ -121,7 +121,7 @@ func (t rootDiscoveryTool) Execute(ctx context.Context, args json.RawMessage) (T
 	}
 	if t.detail {
 		var query rootdiscovery.InfoQuery
-		if err := decodeStrictArguments(args, map[string]any{"root_id": &query.RootID, "fields": &query.Fields}); err != nil {
+		if err := decodeStrictArguments(ctx, args, map[string]any{"root_id": &query.RootID, "fields": &query.Fields}); err != nil {
 			return ToolResult{}, err
 		}
 		info, err := t.app.Info(ctx, t.request, query)
@@ -132,7 +132,7 @@ func (t rootDiscoveryTool) Execute(ctx context.Context, args json.RawMessage) (T
 	}
 	query := rootdiscovery.ListQuery{Limit: rootdiscovery.DefaultLimit}
 	var after *config.RootID
-	if err := decodeStrictArguments(args, map[string]any{"limit": &query.Limit, "after_root_id": &after}); err != nil {
+	if err := decodeStrictArguments(ctx, args, map[string]any{"limit": &query.Limit, "after_root_id": &after}); err != nil {
 		return ToolResult{}, err
 	}
 	if after != nil {

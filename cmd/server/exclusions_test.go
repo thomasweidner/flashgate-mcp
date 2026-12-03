@@ -41,10 +41,14 @@ func TestFilesystemExclusionSTDIO(t *testing.T) {
 	for i, call := range calls {
 		fmt.Fprintf(&input, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{%s}}`+"\n", i+1, call)
 	}
-	if err := runWithIO(context.Background(), &input, &output, &diagnostics, defaultBootstrapDependencies(source)); err != nil {
+	if err := runWithIO(context.Background(), legacySession(&input), &output, &diagnostics, defaultBootstrapDependencies(source)); err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	wire, err := afterLegacyHandshake(output.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(wire)), "\n")
 	if len(lines) != len(calls) || diagnostics.Len() != 0 {
 		t.Fatalf("unexpected STDIO framing: %d responses, %d diagnostic bytes", len(lines), diagnostics.Len())
 	}

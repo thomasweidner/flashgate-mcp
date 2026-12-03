@@ -19,6 +19,7 @@ import (
 	localfs "github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
@@ -236,6 +237,7 @@ func callNativeIO(t *testing.T, ctx context.Context, app *fsapp.Service, build f
 	}
 	registry.Seal()
 	r := router.New()
+	r.Register(initialize.NewHandler("fixture", "1"))
 	r.Register(tools.NewCallHandler(registry))
 	request, err := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -245,14 +247,19 @@ func callNativeIO(t *testing.T, ctx context.Context, app *fsapp.Service, build f
 		t.Fatal(err)
 	}
 	var response bytes.Buffer
-	if err := server.NewWithOptions(bytes.NewReader(append(request, '\n')), &response, r,
+	input := mcptest.LegacySession(bytes.NewReader(append(request, '\n')))
+	if err := server.NewWithOptions(input, &response, r,
 		server.Options{MaxResponseBytes: limit}).Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if int64(response.Len()) > limit || bytes.Count(response.Bytes(), []byte{'\n'}) != 1 {
-		t.Fatalf("response crossed framing or byte allowance (%d bytes, limit %d)", response.Len(), limit)
+	wire, err := mcptest.AfterLegacyHandshake(response.Bytes())
+	if err != nil {
+		t.Fatal(err)
 	}
-	return response.Bytes()
+	if int64(len(wire)) > limit || bytes.Count(wire, []byte{'\n'}) != 1 {
+		t.Fatalf("response crossed framing or byte allowance (%d bytes, limit %d)", len(wire), limit)
+	}
+	return wire
 }
 
 type faultAuditEvent struct {

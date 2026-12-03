@@ -5,6 +5,7 @@ import (
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
 // ListHandler handles the MCP tools/list method.
@@ -26,8 +27,12 @@ func (h *ListHandler) Method() string {
 
 // Handle handles the tools/list request.
 func (h *ListHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (any, *protocol.Error) {
-	if !isMissingNullOrObject(rawParams) {
-		return nil, invalidParamsError()
+	fields, rpcErr := protocol.ParamsObject(rawParams, strictjson.LimitsFor(ctx.Context))
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	if rpcErr := protocol.ValidateListCursor(fields); rpcErr != nil {
+		return nil, rpcErr
 	}
 
 	if h.registry.IsCatalog() {

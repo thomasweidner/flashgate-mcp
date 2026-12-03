@@ -64,6 +64,43 @@ These values are discovery metadata, not authorization. They do not affect regis
 
 `flashgate-mcp --version` and `flashgate-mcp --version --verbose` are pre-protocol CLI exits. They print build identity and terminate before reading MCP input. During normal server operation, stdout remains reserved exclusively for JSON-RPC protocol messages.
 
+### Strict messages and frame limits
+
+STDIO reads one LF-terminated message at a time. CRLF is accepted and both
+delimiter bytes count toward `max_message_size`. An oversized frame can be
+discarded through its LF within a further 64 KiB of input. The next frame is
+then read independently. An unfinished frame, an exhausted discard budget or
+an I/O failure ends the connection. A blocking standard input read still
+depends on the host or peer to unblock it.
+
+The shared parser permits exactly one JSON value with valid UTF-8 and Unicode
+escapes, including literal or escaped U+FFFD. It rejects duplicate object
+names at any depth, including escape-equivalent names, and bounds input by
+bytes, 64 levels and 262,144 tokens. Large scalar strings remain subject to
+the configured frame, argument and file limits. Every MCP request is an
+object with JSON-RPC version `2.0` and a method. If supplied, `params` and
+`_meta` are objects. Extension fields remain eligible where the revision
+schema allows them. Tool-specific argument objects are closed by their schema.
+
+`tools/call` accepts ordinary requests and descriptive `_meta` entries. A
+`task` parameter requests legacy task augmentation. `requestState` and
+`inputResponses` carry stateless multi-round-trip continuations. FlashGate
+returns `Invalid params` before dispatch if any of these parameters is
+present, including null values or parameters from the other revision.
+
+Requests have a string or integer ID. A missing ID identifies a notification
+after envelope validation. A null, fractional or otherwise invalid ID is
+rejected. Valid IDs retain exact string or integer identity on the response.
+Legacy clients keep their IDs unique within the session. Stateless clients
+keep them unique across outstanding requests. Direct STDIO handles one
+request at a time and keeps no connection-wide history of completed IDs.
+
+Every response fits `max_response_size` with its envelope, ID, result or error,
+revision fields and final LF. Where a result cannot fit, the server can send
+a bounded correlated internal error. If a valid error cannot fit with its
+required data or ID, the connection ends. Output loss can follow an observed
+native effect. The server never retries the operation to obtain another receipt.
+
 ### Ping receiver
 
 The [MCP ping utility](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping)
@@ -112,6 +149,11 @@ Version 1.0 uses exact revision-specific paths rather than one permanent generat
 For the `2025-11-25` initialization path:
 
 - retain the `initialize`/`notifications/initialized` contract while that revision is supported;
+- validate `protocolVersion`, `clientInfo` and `capabilities`, and accept normal
+  requests only after the initialization response has been written and a valid
+  initialized notification has arrived;
+- keep ping available before and after the handshake and ignore non-dispatched
+  notifications without sending them a response;
 - reply with the supported `2025-11-25` revision when a client proposes a syntactically valid but unsupported revision through `initialize`;
 - select only behavior defined and implemented for that revision;
 - preserve current clients until an explicit later deprecation/removal decision.

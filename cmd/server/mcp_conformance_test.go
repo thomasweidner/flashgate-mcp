@@ -357,6 +357,11 @@ func mcpWireReaderContext(t *testing.T, ctx context.Context, r *router.Router, i
 	if err != nil {
 		t.Fatal(err)
 	}
+	return mcpResponses(t, stdout, count)
+}
+
+func mcpResponses(t *testing.T, stdout []byte, count int) []map[string]json.RawMessage {
+	t.Helper()
 	lines := strings.Split(strings.TrimSpace(string(stdout)), "\n")
 	if count == 0 && len(stdout) == 0 {
 		return nil
@@ -417,7 +422,13 @@ func mcpResult(t *testing.T, r *router.Router, method, params, version string) m
 
 func mcpResultContext(t *testing.T, ctx context.Context, r *router.Router, method, params, version string) map[string]json.RawMessage {
 	t.Helper()
-	response := mcpWireContext(t, ctx, r, mcpRequest(method, params, version), 1)[0]
+	request := mcpRequest(method, params, version)
+	var response map[string]json.RawMessage
+	if method == "initialize" {
+		response = mcpWireContext(t, ctx, r, request, 1)[0]
+	} else {
+		response = mcpOperationWire(t, ctx, r, strings.NewReader(request), version)
+	}
 	if response["error"] != nil {
 		t.Fatalf("%s: unexpected RPC error: %s", method, response["error"])
 	}

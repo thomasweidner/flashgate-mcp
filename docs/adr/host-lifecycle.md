@@ -49,6 +49,11 @@ A policy revision changes request authority within the same host lifetime.
 
 ### Definitive shutdown signals and precedence
 
+Current STDIO treats a truncated or unrecoverable frame and a failed response
+write as terminal input or output conditions. Its connection-local handshake
+state is separate from the host ownership and shutdown coordinator described
+here. A host or peer must unblock a genuinely blocked read.
+
 Every session-scoped direct or proxy process has exactly one transport-neutral
 process-root lifecycle coordinator. Transport and host adapters report signals
 to that coordinator; they do not perform domain cleanup themselves. The first

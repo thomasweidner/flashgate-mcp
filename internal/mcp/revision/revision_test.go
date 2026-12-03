@@ -42,6 +42,9 @@ func TestInspectRequiresValidPerRequestMetadata(t *testing.T) {
 		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":[]}}`,
 		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":[],"io.modelcontextprotocol/clientInfo":{}}}`,
 		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":1,"version":"1"}}}`,
+		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/logLevel":"trace"}}`,
+		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"unqualified":{}}}}}`,
+		`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"bad/name!":true}}`,
 	}
 	for _, raw := range bad {
 		_, rpcErr := Inspect(json.RawMessage(raw))
@@ -49,9 +52,9 @@ func TestInspectRequiresValidPerRequestMetadata(t *testing.T) {
 			t.Fatalf("expected invalid params for %s: %#v", raw, rpcErr)
 		}
 	}
-	valid := `{"name":"read_file","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"client","version":"1"}}}`
+	valid := `{"name":"read_file","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{"com.example/tool":{}}},"io.modelcontextprotocol/clientInfo":{"name":"client","version":"1"},"io.modelcontextprotocol/logLevel":"notice","com.example/future":true}}`
 	request, rpcErr := Inspect(json.RawMessage(valid))
-	if rpcErr != nil || request.Version != Stateless || string(request.Params) != `{"name":"read_file"}` {
+	if rpcErr != nil || request.Version() != Stateless || string(request.Params()) != valid {
 		t.Fatalf("unexpected stateless request: %#v %#v", request, rpcErr)
 	}
 	for _, version := range []string{"2025-11-25", "future", "draft-x", "2026-99-99", "unknown-revision", ""} {
@@ -59,7 +62,7 @@ func TestInspectRequiresValidPerRequestMetadata(t *testing.T) {
 			protocolVersionKey: version, clientCapabilitiesKey: map[string]any{},
 		}})
 		request, rpcErr := Inspect(encoded)
-		if rpcErr != nil || !request.StatelessEnvelope || request.Version != version {
+		if rpcErr != nil || !request.IsStateless() || request.Version() != version {
 			t.Fatalf("string version %q was rejected before policy evaluation: %#v %#v", version, request, rpcErr)
 		}
 	}

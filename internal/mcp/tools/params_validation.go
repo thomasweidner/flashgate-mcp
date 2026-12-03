@@ -1,48 +1,26 @@
 package tools
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"io"
+	jsonv2 "encoding/json/v2"
 	"strings"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
-func decodeStrictArguments(raw json.RawMessage, fields map[string]any) *toolExecutionError {
-	if !isJSONObject(raw) {
+func decodeStrictArguments(ctx context.Context, raw json.RawMessage, fields map[string]any) *toolExecutionError {
+	values, err := strictjson.Object(raw, strictjson.LimitsFor(ctx))
+	if err != nil {
 		return invalidArgumentsError()
 	}
-
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if _, err := decoder.Token(); err != nil {
-		return invalidArgumentsError()
-	}
-	for decoder.More() {
-		key, err := decoder.Token()
-		if err != nil {
-			return invalidArgumentsError()
-		}
-		name, ok := key.(string)
+	for name, value := range values {
 		target := fields[name]
-		if !ok || target == nil {
-			return invalidArgumentsError()
-		}
-		delete(fields, name)
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil || isJSONNull(value) || json.Unmarshal(value, target) != nil {
+		if target == nil || protocol.IsNull(value) || jsonv2.Unmarshal(value, target, jsonv2.RejectUnknownMembers(true)) != nil {
 			return invalidArgumentsError()
 		}
 	}
-	if _, err := decoder.Token(); err != nil {
-		return invalidArgumentsError()
-	}
-
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return invalidArgumentsError()
-	}
-
 	return nil
 }
 
@@ -51,42 +29,5 @@ func isNonBlank(value string) bool {
 }
 
 func invalidParamsError() *protocol.Error {
-	return &protocol.Error{
-		Code:    protocol.ErrInvalidParams,
-		Message: "invalid params",
-	}
-}
-
-func isMissingNullOrObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-
-	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || isJSONObject(raw)
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-
-	return len(trimmed) > 0 && trimmed[0] == '{'
-}
-
-func isJSONNull(raw json.RawMessage) bool {
-	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
-}
-
-func stringField(fields map[string]json.RawMessage, key string) (string, bool) {
-	raw, ok := fields[key]
-	if !ok {
-		return "", false
-	}
-
-	var value string
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return "", false
-	}
-
-	if strings.TrimSpace(value) == "" {
-		return "", false
-	}
-
-	return value, true
+	return protocol.InvalidParams()
 }

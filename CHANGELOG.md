@@ -18,6 +18,11 @@ the intended release date. Publication evidence is separate.
 
 ### Security
 
+- Enforce strict bounded JSON and complete STDIO frames across MCP requests.
+  Require both steps of the legacy initialization sequence for normal tools
+  and apply the framed response limit to results and errors. The
+  [migration guide](docs/migration.md#stdio-initialization-and-strict-json)
+  documents the client changes.
 - Publish the FlashGate security policy with confidential vulnerability
   reporting, coordinated disclosure, and release-based security support. Check
   its documentation and downstream acceptance through the documentation gate.

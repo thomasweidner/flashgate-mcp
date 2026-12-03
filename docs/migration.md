@@ -5,6 +5,19 @@ FlashGate builds. Follow the current [tool reference](tools.md),
 [protocol reference](protocol.md), and [changelog](../CHANGELOG.md) when
 updating an integration. Internal task renumbering is not a product migration.
 
+## STDIO initialization and strict JSON
+
+For `2025-11-25`, send `initialize` with the requested revision, a capabilities
+object and client information containing `name` and `version`. After the
+successful response, send `notifications/initialized` without an ID before
+listing or calling tools. Ping remains available during the handshake.
+
+Use string or integer IDs. Omit optional objects or send `{}` for an empty
+object. Previously tolerated null objects, duplicate names, malformed Unicode,
+and incomplete frames are rejected. Budget the complete framed error or
+result. After connection loss on a mutating call, verify the observed outcome
+through an authorized method before deciding whether to repeat it.
+
 ## Filesystem completion results
 
 Copy and write use the same tool names, request arguments and success

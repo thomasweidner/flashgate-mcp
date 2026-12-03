@@ -117,6 +117,12 @@ Not yet implemented:
 - explicit `2026-07-28` stateless revision support alongside the `2025-11-25` initialization path;
 - external provider system.
 
+The current MCP adapter shares strict JSON validation and bounded output across
+legacy STDIO and the internally tested stateless revision. STDIO owns framing
+and EOF. The protocol adapter owns request shape, revision and handshake.
+Execution services continue to receive typed operations and trusted policy
+context. See the [current protocol boundaries](protocol.md#strict-messages-and-frame-limits).
+
 ## Accepted Version 1.0 target architecture
 
 ```text

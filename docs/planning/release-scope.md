@@ -424,7 +424,8 @@ separate future implementation/authorization decisions.
 
 The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
 direct resource, restrictive-selection and Registry-preparation work in
-BL-377–BL-383 carries no assigned release or sprint. This planning does not
+BL-377–BL-383 carries no assigned release or sprint. The BL-385 native JSON
+convergence owner is also release-unassigned. This planning does not
 alter existing activation or release prerequisites. Registry metadata and
 MCPB preparation preserve BL-364's five-asset distribution contract. A
 packaging decision or Registry publication has its own authorization.

@@ -190,8 +190,6 @@ func wireRPCErrors(base benchmark.WireIdentity, cases map[string]mcpToolCase) []
 	}
 	invalidParams := wireRPCError(base, "tools/call", "invalid-outer-params", `{"name":"read_file","arguments":[]}`, wireInvalidParams)
 	missingName := wireRPCError(base, "tools/call", "missing-tool-name", `{"arguments":{}}`, wireInvalidParams)
-	// The request validator writes directly without the request-scoped trace.
-	invalidParams.encode, missingName.encode = 0, 0
 	plan := []serverWireCase{
 		wireRPCError(base, "tools/call", "unknown-tool", `{"name":"fixture_unregistered"}`, wireInvalidParams),
 		invalidParams,
@@ -202,9 +200,9 @@ func wireRPCErrors(base benchmark.WireIdentity, cases map[string]mcpToolCase) []
 	}
 
 	parse := wireRPCError(base, "jsonrpc", "parse-error", "", `{"code":-32700,"message":"parse error"}`)
-	parse.request, parse.responseID, parse.encode = "{\n", "null", 0
+	parse.request, parse.responseID = "{\n", "null"
 	invalid := wireRPCError(base, "jsonrpc", "invalid-request", "", `{"code":-32600,"message":"invalid request"}`)
-	invalid.request, invalid.encode = "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"tools/list\"}\n", 0
+	invalid.request = "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"tools/list\"}\n"
 	plan = append(plan, parse, invalid)
 
 	unsupported := wireRPCError(base, "tools/list", "unsupported-revision", "", "")

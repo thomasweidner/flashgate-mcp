@@ -195,6 +195,10 @@ func checkRepository(root string) (r report) {
 	if trace, present := documents[ioTraceability]; present || strings.Contains(documents["BACKLOG.md"], ioAcceptance) {
 		r.Findings = append(r.Findings, checkIOCompletionAcceptance(trace, documents["BACKLOG.md"])...)
 	}
+	backlog := documents["BACKLOG.md"]
+	if _, hasProtocol := documents["docs/protocol.md"]; hasProtocol || strings.Contains(backlog, "## Canonical task catalog") {
+		r.Findings = append(r.Findings, checkProtocolAcceptance(backlog)...)
+	}
 	return r
 }
 

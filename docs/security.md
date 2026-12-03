@@ -1,5 +1,11 @@
 # FlashGate MCP Security Model
 
+At the MCP boundary, strict JSON and request validation run before typed
+operation dispatch. Malformed input, invalid lifecycle and incomplete or
+discarded frames acquire no execution authority. Rejected protocol envelopes
+produce bounded safe errors. A valid request still passes the independent
+authorization, native protection and result-release checks.
+
 Use the [public security policy](../SECURITY.md) for reporting, disclosure
 and security support. This model describes implemented security boundaries,
 accepted targets and residual risks.

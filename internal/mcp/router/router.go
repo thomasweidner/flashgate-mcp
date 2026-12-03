@@ -9,6 +9,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
 // Router dispatches method calls to registered handlers.
@@ -49,30 +50,45 @@ func (r *Router) Register(handler handlers.Handler) {
 	r.handlers[handler.Method()] = handler
 }
 
+// AcceptsLegacy reports whether the connection can negotiate the legacy revision.
+func (r *Router) AcceptsLegacy() bool {
+	return r.policy.Enabled(protocol.ProtocolVersion)
+}
+
 // Dispatch dispatches a method call.
 func (r *Router) Dispatch(method string, ctx handlers.Context, params []byte) (any, *protocol.Error) {
-	return r.DispatchRevision(revision.Request{Version: protocol.ProtocolVersion, Params: params}, method, ctx)
+	limits := strictjson.LimitsFor(ctx.Context)
+	request, rpcErr := revision.InspectWithLimits(params, limits)
+	if rpcErr != nil {
+		return nil, rpcErr
+	}
+	if !request.IsStateless() {
+		if rpcErr := request.ValidateMethod(method, 0, limits); rpcErr != nil {
+			return nil, rpcErr
+		}
+	}
+	return r.DispatchRevision(request, method, ctx)
 }
 
 // DispatchRevision selects the exact wire contract without changing handlers.
 func (r *Router) DispatchRevision(request revision.Request, method string, ctx handlers.Context) (any, *protocol.Error) {
-	version := request.Version
+	if !request.Valid() {
+		return nil, protocol.InvalidParams()
+	}
+	version := request.Version()
 	if method == "server/discover" {
 		if !r.policy.Enabled(revision.Stateless) {
 			return nil, &protocol.Error{Code: protocol.ErrMethodNotFound, Message: "method not found"}
 		}
-		if !request.StatelessEnvelope {
+		if !request.IsStateless() {
 			return nil, &protocol.Error{Code: protocol.ErrInvalidParams, Message: "invalid params"}
 		}
 	}
-	if request.StatelessEnvelope && version != revision.Stateless {
-		return nil, revision.Unsupported(version, r.policy)
-	}
-	if !request.StatelessEnvelope && version != protocol.ProtocolVersion {
-		return nil, revision.Unsupported(version, r.policy)
+	if request.IsStateless() && version != revision.Stateless {
+		return nil, revision.UnsupportedContext(ctx.Context, version, r.policy)
 	}
 	if !r.policy.Enabled(version) {
-		return nil, revision.Unsupported(version, r.policy)
+		return nil, revision.UnsupportedContext(ctx.Context, version, r.policy)
 	}
 	if version == revision.Stateless {
 		if method == "server/discover" {
@@ -80,6 +96,9 @@ func (r *Router) DispatchRevision(request revision.Request, method string, ctx h
 		}
 		if method != "tools/list" && method != "tools/call" {
 			return nil, &protocol.Error{Code: protocol.ErrMethodNotFound, Message: "method not found"}
+		}
+		if rpcErr := request.ValidateMethod(method, 0, strictjson.LimitsFor(ctx.Context)); rpcErr != nil {
+			return nil, rpcErr
 		}
 	}
 	r.mu.RLock()
@@ -100,7 +119,7 @@ func (r *Router) DispatchRevision(request revision.Request, method string, ctx h
 		ctx.Context = resource.WithResultOverhead(ctx.Context, r.toolResultOverhead)
 	}
 	ctx.ProtocolVersion = version
-	result, rpcErr := handler.Handle(ctx, request.Params)
+	result, rpcErr := handler.Handle(ctx, request.Params())
 	if rpcErr != nil || version == protocol.ProtocolVersion {
 		return result, rpcErr
 	}

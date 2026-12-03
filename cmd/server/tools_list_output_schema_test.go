@@ -39,17 +39,21 @@ func TestToolsListWireOutputSchemasAndPayloadSizes(t *testing.T) {
 			registry := requireToolRegistry(t, noopFileSystem{}, 1024, tc.readOnly)
 			request := bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n")
 			output := &bytes.Buffer{}
-			server := mcpserver.New(request, output, createRouter("test-server", "test-version", registry))
+			server := mcpserver.New(legacySession(request), output, createRouter("test-server", "test-version", registry))
 			if err := server.Run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			if output.Len() != tc.expectedResponseBytes {
-				t.Fatalf("response bytes=%d, want %d", output.Len(), tc.expectedResponseBytes)
+			wire, err := afterLegacyHandshake(output.Bytes())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(wire) != tc.expectedResponseBytes {
+				t.Fatalf("response bytes=%d, want %d", len(wire), tc.expectedResponseBytes)
 			}
 			var envelope struct {
 				Result json.RawMessage `json:"result"`
 			}
-			if err := json.Unmarshal(output.Bytes(), &envelope); err != nil {
+			if err := json.Unmarshal(wire, &envelope); err != nil {
 				t.Fatalf("invalid tools/list envelope: %v", err)
 			}
 			if len(envelope.Result) != tc.expectedResultBytes {
@@ -63,7 +67,7 @@ func TestToolsListWireOutputSchemasAndPayloadSizes(t *testing.T) {
 					Tools []protocol.Tool `json:"tools"`
 				} `json:"result"`
 			}
-			if err := json.Unmarshal(output.Bytes(), &response); err != nil {
+			if err := json.Unmarshal(wire, &response); err != nil {
 				t.Fatalf("invalid tools/list response: %v", err)
 			}
 			if len(response.Result.Tools) != tc.toolCount {
@@ -137,30 +141,38 @@ func BenchmarkToolsListWireSerialization(b *testing.B) {
 			registry, _ := effectiveFixtureCatalog(b, tc.readOnly, wireFileLimit, protocol.ProtocolVersion)
 			sampleOutput := &bytes.Buffer{}
 			sampleServer := mcpserver.New(
-				bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n"),
+				legacySession(bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n")),
 				sampleOutput,
 				createRouter("test-server", "test-version", registry),
 			)
 			if err := sampleServer.Run(context.Background()); err != nil {
 				b.Fatal(err)
 			}
+			wire, err := afterLegacyHandshake(sampleOutput.Bytes())
+			if err != nil {
+				b.Fatal(err)
+			}
 			b.ReportAllocs()
-			b.SetBytes(int64(sampleOutput.Len()))
+			b.SetBytes(int64(len(wire)))
 			b.ResetTimer()
 			for index := 0; index < b.N; index++ {
 				output := &bytes.Buffer{}
 				server := mcpserver.New(
-					bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n"),
+					legacySession(bytes.NewBufferString("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}\n")),
 					output,
 					createRouter("test-server", "test-version", registry),
 				)
 				if err := server.Run(context.Background()); err != nil {
 					b.Fatal(err)
 				}
-				benchmarkToolsListWireSink = append(benchmarkToolsListWireSink[:0], output.Bytes()...)
+				wire, err := afterLegacyHandshake(output.Bytes())
+				if err != nil {
+					b.Fatal(err)
+				}
+				benchmarkToolsListWireSink = append(benchmarkToolsListWireSink[:0], wire...)
 			}
 			b.StopTimer()
-			b.ReportMetric(float64(sampleOutput.Len()), "response-bytes")
+			b.ReportMetric(float64(len(wire)), "response-bytes")
 		})
 	}
 }

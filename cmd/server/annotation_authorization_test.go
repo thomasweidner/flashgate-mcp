@@ -102,11 +102,11 @@ func observeAuthorizationWireCall(t *testing.T, ctx context.Context, registry *t
 	router := mcpRouter(registry, version == revision.Stateless)
 	request := mcpRequest("tools/call", string(canonicalMCP(t, params)), version)
 	if metadata == nil {
-		return mcpWireContext(t, ctx, router, request, 1)[0], ""
+		return mcpOperationWire(t, ctx, router, strings.NewReader(request), version), ""
 	}
 	var consumed bytes.Buffer
 	input := io.TeeReader(strings.NewReader(request), &consumed)
-	response := mcpWireReaderContext(t, ctx, router, input, 1)[0]
+	response := mcpOperationWire(t, ctx, router, input, version)
 	var received struct{ Params map[string]json.RawMessage }
 	if err := json.Unmarshal(consumed.Bytes(), &received); err != nil {
 		t.Fatalf("transport did not read a complete authorization request: %v", err)

@@ -393,6 +393,12 @@ scratch data; future owners must consume the same reservation contract.
 
 ## Machine-readable tool errors
 
+The request parser rejects invalid framing or JSON before a tool executes.
+Omit optional arguments when they are absent. When present, arguments must be
+an object with exact tool field names and no duplicates. The full response
+limit also applies to error receipts. Connection loss or a missing receipt
+after a mutating call can require verifying its effect before retrying.
+
 Registered tools return expected argument and domain failures as MCP
 `CallToolResult` with `isError:true`, exactly one text block, and no
 `structuredContent`. Text is compact deterministic JSON with `category`

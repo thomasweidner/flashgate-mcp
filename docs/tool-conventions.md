@@ -21,6 +21,11 @@ The registry determines deterministic exposure order. `tools/list` uses each imp
 
 ## Arguments
 
+The common MCP parser admits an object with exact tool argument names. Reject
+duplicate names, malformed Unicode and wrong field types before native
+dispatch. An omitted argument object is empty. Optional request metadata is
+validated by its revision and supplies no operation authority.
+
 Every tool accepts exactly one JSON object. Runtime decoding uses `json.Decoder`, matches field names exactly, rejects duplicates and explicit `null` values, and requires EOF after the first object. Schemas declare `additionalProperties:false`.
 
 Every filesystem operand requires its root ID and a nonblank relative path. Use `root_id` and `path` for one operand. Use `source_root_id` and `source` plus `target_root_id` and `target` for copy and move. Match configured IDs exactly and pass `.` explicitly to list the root.
