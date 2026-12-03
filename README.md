@@ -3,9 +3,10 @@
 **Fast, secure and local-first host operations for MCP.**
 
 FlashGate MCP is an open-source, portable, native Go MCP server for controlled
-local host operations. Today it provides secure, root-confined filesystem access:
-connect an MCP client, choose a directory, and let the client list files, read
-text, or inspect metadata within that boundary.
+local host operations. Today it provides secure, root-confined filesystem access.
+Configure one or more named data roots, then connect a client to list files,
+read text, or inspect metadata within those boundaries. Filesystem mutations
+require explicitly configured access.
 
 Native Windows and Linux binaries run directly over STDIO without Node.js, npm,
 or a Go installation. FlashGate enforces configured path and operation boundaries
@@ -16,11 +17,10 @@ Tool discovery follows the instance's admitted effective profile and the
 request's security context. Direct calls use the same available tool set and
 still require authorization for the paths and effects in the request.
 
-**Start with the [public prerelease downloads](https://github.com/thomasweidner/flashgate-mcp/releases).**
-[Version 0.3.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.3.0)
-is an available prerelease. The download and extraction examples below use
-that exact version. For v0.3.0 startup, follow the documentation tagged with
-that release. The client examples on this branch apply to TOML-enabled builds.
+Check [GitHub Releases](https://github.com/thomasweidner/flashgate-mcp/releases)
+for available prereleases. The examples below target v0.4.0. Use them once the
+matching prerelease and its verified assets are available. For v0.3.0, use its
+[tagged startup guide](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 
 ## Contents
 
@@ -41,19 +41,18 @@ Pre-1.0 releases are prereleases. Download **your platform archive and
 `SHA256SUMS` from the same release**, keeping their original filenames in one
 directory. You do not need the other three platform archives.
 
-For [v0.3.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.3.0),
-the five uploaded assets are:
+The v0.4.0 download contract specifies these five assets:
 
-| Platform | Archive for v0.3.0 | Naming template |
+| Platform | Archive for v0.4.0 | Naming template |
 |---|---|---|
-| Windows x64 | `flashgate-mcp_0.3.0_windows_x64.zip` | `flashgate-mcp_<version>_windows_x64.zip` |
-| Windows ARM64 (Preview) | `flashgate-mcp_0.3.0_windows_arm64.zip` | `flashgate-mcp_<version>_windows_arm64.zip` |
-| Linux x64 | `flashgate-mcp_0.3.0_linux_x64.tar.gz` | `flashgate-mcp_<version>_linux_x64.tar.gz` |
-| Linux ARM64 (Preview) | `flashgate-mcp_0.3.0_linux_arm64.tar.gz` | `flashgate-mcp_<version>_linux_arm64.tar.gz` |
+| Windows x64 | `flashgate-mcp_0.4.0_windows_x64.zip` | `flashgate-mcp_<version>_windows_x64.zip` |
+| Windows ARM64 (Preview) | `flashgate-mcp_0.4.0_windows_arm64.zip` | `flashgate-mcp_<version>_windows_arm64.zip` |
+| Linux x64 | `flashgate-mcp_0.4.0_linux_x64.tar.gz` | `flashgate-mcp_<version>_linux_x64.tar.gz` |
+| Linux ARM64 (Preview) | `flashgate-mcp_0.4.0_linux_arm64.tar.gz` | `flashgate-mcp_<version>_linux_arm64.tar.gz` |
 | Shared checksums | `SHA256SUMS` | `SHA256SUMS` |
 
 In the naming templates, replace `<version>` with the product version without
-the leading `v` (for example, `0.3.0`).
+the leading `v` (for example, `0.4.0`).
 
 GitHub-generated **Source code** downloads are separate source archives.
 There are no individual public `.sha256` files or extra public manifest/SBOM
@@ -73,7 +72,7 @@ In PowerShell, from the directory containing the selected ZIP and `SHA256SUMS`:
 
 ```powershell
 & {
-    $archive = 'flashgate-mcp_0.3.0_windows_x64.zip'
+    $archive = 'flashgate-mcp_0.4.0_windows_x64.zip'
     $pattern = '^[0-9a-f]{64}  ' + [regex]::Escape($archive) + '$'
     $records = @(Get-Content -LiteralPath '.\SHA256SUMS' |
         Where-Object { $_ -cmatch $pattern })
@@ -96,10 +95,10 @@ and `SHA256SUMS`:
 ```bash
 (
     set -eu
-    archive='flashgate-mcp_0.3.0_linux_x64.tar.gz'
+    archive='flashgate-mcp_0.4.0_linux_x64.tar.gz'
     test -f "$archive"
     awk -v name="$archive" '$2 == name { count++ } END { exit(count != 1) }' SHA256SUMS
-    sha256sum --ignore-missing --check SHA256SUMS
+    sha256sum --strict --ignore-missing --check SHA256SUMS
 )
 ```
 
@@ -151,10 +150,10 @@ by this quickstart. The block checks the runtime before extraction.
         if (Test-Path -LiteralPath $destination -ErrorAction Stop) {
             throw 'Destination already exists. Choose a new, absent directory.'
         }
-        $archive = (Get-Item -LiteralPath '.\flashgate-mcp_0.3.0_windows_x64.zip' -ErrorAction Stop).FullName
+        $archive = (Get-Item -LiteralPath '.\flashgate-mcp_0.4.0_windows_x64.zip' -ErrorAction Stop).FullName
         New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
         Expand-Archive -LiteralPath $archive -DestinationPath $destination -ErrorAction Stop
-        $binary = Join-Path $destination 'flashgate-mcp_0.3.0_windows_x64\flashgate-mcp.exe'
+        $binary = Join-Path $destination 'flashgate-mcp_0.4.0_windows_x64\flashgate-mcp.exe'
         $binary = (Get-Item -LiteralPath $binary -ErrorAction Stop).FullName
         foreach ($argument in @('--version', '--help')) {
             $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
@@ -181,14 +180,13 @@ by this quickstart. The block checks the runtime before extraction.
 }
 ```
 
-Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.3.0`
+Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.4.0`
 and CLI help. Any error stops the block before later checks; a partial extraction
 must not be reused. The block adds no cleanup or permission command: inspect any
 remaining output and choose a different absent destination before retrying.
 On Windows ARM64, use the ARM64 archive and versioned directory. No installer
 or service registration is needed.
 
-For this v0.3.0 executable, use the [v0.3.0 startup instructions](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 To inspect full build identity, add `--version --verbose`. Version/help modes
 exit without starting an MCP session.
 
@@ -206,18 +204,18 @@ in the shell commands and client examples; use actual absolute paths.
 ```bash
 (
     set -eu
-    archive='flashgate-mcp_0.3.0_linux_x64.tar.gz'
+    archive='flashgate-mcp_0.4.0_linux_x64.tar.gz'
     destination='/data/flashgate-example/tools'
     test -f "$archive"
     mkdir -- "$destination"
     tar -xzf "$archive" -C "$destination"
-    "$destination/flashgate-mcp_0.3.0_linux_x64/flashgate-mcp" --version
-    "$destination/flashgate-mcp_0.3.0_linux_x64/flashgate-mcp" --help
+    "$destination/flashgate-mcp_0.4.0_linux_x64/flashgate-mcp" --version
+    "$destination/flashgate-mcp_0.4.0_linux_x64/flashgate-mcp" --help
     printf '%s\n' 'Quickstart checks passed.'
 )
 ```
 
-Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.3.0`
+Continue only after `Quickstart checks passed.`, following `flashgate-mcp 0.4.0`
 and CLI help. Extraction or binary failure aborts the subshell, with no later
 binary call or success message. Partial output is retained for inspection;
 choose a different absent destination before retrying. No cleanup or permission
@@ -225,12 +223,13 @@ command is run. On Linux ARM64, use the ARM64 archive and versioned directory.
 The extracted binary needs execute permission on a filesystem that
 allows execution; see [client setup](docs/client-setup.md#stdio-launch-contract).
 
-For this v0.3.0 executable, use the [v0.3.0 startup instructions](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
+Native Linux filesystem access requires kernel and filesystem support for the
+[current-process backend](docs/client-setup.md#prerequisites).
 
 ## Connect your MCP client
 
-Use a TOML-enabled binary for these client examples. Replace the example
-executable and data paths with your actual absolute paths.
+The client examples below use the v0.4.0 paths from the quickstarts. Replace
+the example executable and data paths with your actual absolute paths.
 
 Copy the [TOML template](docs/flashgate-config.toml) to the executing user's
 `~/.flashgate/flashgate_config.toml`. Set `files.work.path` to your existing
@@ -264,7 +263,7 @@ The `command` is one absolute executable path.
 
 ```toml
 [mcp_servers.flashgate]
-command = 'C:\Tools\FlashGate\current\flashgate-mcp.exe'
+command = 'C:\Tools\FlashGate\flashgate-mcp_0.4.0_windows_x64\flashgate-mcp.exe'
 args = []
 ```
 
@@ -272,7 +271,7 @@ args = []
 
 ```toml
 [mcp_servers.flashgate]
-command = "/data/flashgate-example/tools/current/flashgate-mcp"
+command = "/data/flashgate-example/tools/flashgate-mcp_0.4.0_linux_x64/flashgate-mcp"
 args = []
 ```
 
@@ -300,7 +299,7 @@ runs its own native executable.
 {
   "mcpServers": {
     "flashgate": {
-      "command": "C:\\Tools\\FlashGate\\current\\flashgate-mcp.exe",
+      "command": "C:\\Tools\\FlashGate\\flashgate-mcp_0.4.0_windows_x64\\flashgate-mcp.exe",
       "args": []
     }
   }
@@ -313,7 +312,7 @@ runs its own native executable.
 {
   "mcpServers": {
     "flashgate": {
-      "command": "/data/flashgate-example/tools/current/flashgate-mcp",
+      "command": "/data/flashgate-example/tools/flashgate-mcp_0.4.0_linux_x64/flashgate-mcp",
       "args": []
     }
   }
@@ -409,7 +408,10 @@ The currently exposed filesystem tools complete inline.
 
 ## Current capabilities
 
-The available filesystem tools are:
+FlashGate implements eight filesystem tools and two named-root discovery tools.
+The default `read` profile admits five. The built-in `write` profile can admit
+all ten. A mutation also requires the operation's grants and access on every
+operand's configured root. See [profiles and root access](docs/configuration.md#profiles).
 
 | Tool | Behavior | In read-only mode |
 |---|---|---|
@@ -430,7 +432,8 @@ and [tool conventions](docs/tool-conventions.md) for exact schemas and behavior.
 
 The production policy enables and advertises only MCP `2025-11-25` over direct
 STDIO. The compiled-in `2026-07-28` adapter is an internally validated candidate,
-disabled and unadvertised pending BL-204, BL-212, and BL-219. See
+disabled and unadvertised. BL-204 and BL-212 established the conformance and
+schema baselines. BL-219 owns the remaining activation checks. See
 [the protocol reference](docs/protocol.md) and
 [advertised revision matrix](docs/mcp-protocol-matrix.json).
 
@@ -441,8 +444,8 @@ running instances. Operators can require durable intent for selected
 
 **Planned, not currently available:** Version 1.0 extends that foundation with
 bounded search, managed processes, typed allowlisted execution, system
-information, MCP root selection and profiles, Operations/Jobs, payload-efficient large
-results, and optional local service/proxy/auto roles. Generic shell/terminal
+information, Operations/Jobs, large-result resource handoff, and optional local
+service/proxy/auto roles. Generic shell/terminal
 execution, remote MCP, installers, and automatic updates are not provided.
 Future modules/providers are post-Version-1.0 work, separate from MCP protocol
 extensions. Planned runtime flags are not current CLI arguments.

@@ -207,7 +207,7 @@ review are accepted; BL-364 is Completed. The separately approved cumulative
 notes retain a [distinct identity](prerelease-publication.md#implementation-and-availability).
 See the [BL-364 binding](planning/implementation-contract.md#bl-364-planning-binding).
 
-The planned lane is `BL-248 verified artifact -> BL-255 immutable candidate
+The implemented lane is `BL-248 verified artifact -> BL-255 immutable candidate
 identity -> BL-262 evidence -> BL-363 publication`. BL-248 remains the sole
 artifact-verification authority; publication adds no competing verifier.
 BL-255 binds `VERSION + SourceCommitSHA + ArtifactSHA256` and promotes those
@@ -439,8 +439,8 @@ must bind the exact run/attempt, VERSION, source commit, index/manifest digests
 and four artifact hashes, securely copy the complete set within retention, or
 consume an explicitly bound local copy. Missing/expired/unbound evidence blocks
 publication. Never rebuild or regenerate from unrelated source after expiry.
-The existing release-build.yml remains tag-gated validation and transient upload;
-BL-363 owns its later safe publication retrofit, consuming this single authority.
+The existing release-build.yml performs tag-gated validation and transient upload.
+The BL-363 publication workflow consumes the already verified candidate evidence.
 
 ### Informative security assessment
 

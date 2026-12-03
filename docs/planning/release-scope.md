@@ -26,9 +26,9 @@ BL-207/208. BL-257 retains its independent prerequisites. The
 `2026-07-28` ping receiver remains unsupported, and BL-158 network probing
 remains separate.
 
-**Remaining executable lane.** In SPR-048, BL-205 extends the completed
-BL-213/214/215 result, measurement and catalog contracts with response-size
-regressions. BL-220 can proceed independently.
+**Remaining executable lane.** In SPR-048, BL-205 completed the response-size
+regressions on the BL-213/214/215 result, measurement and catalog contracts.
+BL-220 completed the native-adapter and no-interpreter policy.
 
 [BL-384](implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
 is the next ARM64 work after BL-331 in SPR-048. It provides shared native
@@ -38,14 +38,13 @@ under the [platform promotion policy](../adr/product-metadata.md#stable-promotio
 A fully qualified pre-1.0 release can establish platform maturity while
 BL-263 retains the separate stable Version 1.0 acceptance and publication.
 
-SPR-053 establishes the configuration, root and profile, context,
-authorization, effective catalog, audit, and state-binding contracts.
-The retained-state foundation adds internal admission. Activating owners
+SPR-053 delivered the configuration, root and profile, context,
+authorization, effective catalog, audit, and state-binding foundations.
+The retained-state foundation provides internal admission. Activating owners
 prove their own native lifetime, authorization, protocol and efficiency
 contracts before exposing later actions.
-It includes BL-374's loader and current filesystem protection before
-consumers activate affected mutation paths.
-Its validation, catalog, and protocol gates follow the applicable predecessors.
+BL-374 supplied the loader and current filesystem protection. Remaining
+validation, catalog, and protocol gates follow the applicable predecessors.
 SPR-049 establishes BL-084–BL-089 Operations lifecycle and the BL-090 shared
 result store before dependent Operations work, BL-218 resource handoff, and
 conditional BL-210 Tasks mapping. BL-258 builds on completed BL-213 and
@@ -282,8 +281,8 @@ Version 1.0 must publish an explicit supported MCP protocol matrix.
 The production support matrix currently lists only `2025-11-25`. The
 `2026-07-28` stateless adapter is implemented as a compiled-in candidate and
 validated with an internal test policy. Public activation remains dependent on
-BL-204, BL-212, and BL-219. The Version 1.0 release matrix targets both exact
-revisions.
+BL-219, which uses the completed BL-204 conformance and BL-212 schema
+baselines. The Version 1.0 release matrix targets both exact revisions.
 
 <!-- mcp-activation-contract:v1 -->
 

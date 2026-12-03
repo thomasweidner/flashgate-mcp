@@ -10,11 +10,12 @@ The [machine-readable MCP protocol matrix](mcp-protocol-matrix.json) is the
 canonical list of currently advertised revisions. Its sole entry is
 `2025-11-25`, opened by `initialize` over STDIO with no advertised extensions.
 An entry means publicly enabled and validated support. The `2026-07-28`
-adapter is compiled in and tested with an injected internal support policy, but
+adapter is compiled in and tested with an injected internal support policy. It
 remains disabled by the production policy and absent from the matrix until
-BL-204, BL-212, and BL-219 pass.
-These bindings cover exact-revision conformance, JSON Schema validation,
-and the catalog fingerprint and cache-scope contract.
+BL-219 completes the activation checks. BL-204 and BL-212
+established the native conformance and JSON Schema baselines. BL-219 owns the
+remaining fingerprint and cache-scope work and must bind exact-revision
+evidence before explicit matrix activation.
 
 <!-- mcp-activation-contract:v1 -->
 
@@ -59,6 +60,8 @@ The implemented `2025-11-25` annotation values are:
 | `delete_path` | `false` | `true` | `true` | `false` |
 | `copy_path` | `false` | `true` | `false` | `false` |
 | `move_path` | `false` | `true` | `true` | `false` |
+| `list_roots` | `true` | `false` | `true` | `false` |
+| `get_root_info` | `true` | `false` | `true` | `false` |
 
 These values are discovery metadata, not authorization. They do not affect registration, profile/capability decisions, root or path checks, security policy, or execution identity. `write_file` and `copy_path` remain non-idempotent at the tool level because their `overwrite:true` variants can replace existing targets.
 
@@ -170,8 +173,8 @@ any string protocol version not enabled on that path returns
 `UnsupportedProtocolVersion` (`-32022`) with only stateless-selectable revisions
 in `data.supported`. The legacy `initialize` response continues to negotiate
 `2025-11-25`. No previous request, discovery call, or client capability claim
-enables the stateless path. BL-204, BL-212, and BL-219 remain its production
-activation gates.
+enables the stateless path. Production activation remains BL-219, using the
+completed BL-204 and BL-212 validation foundations.
 
 - do not use `initialize`, `notifications/initialized`, or a protocol-level MCP session;
 - require the request's `_meta` protocol version and client capabilities, with client information treated only as self-reported compatibility/diagnostic metadata;

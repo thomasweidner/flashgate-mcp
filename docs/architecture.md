@@ -105,13 +105,12 @@ protection. Later consumers reuse this boundary and validate their own routes.
 
 Not yet implemented:
 
-- named-root discovery;
 - search;
 - Operations/Job Manager;
 - process observation/management;
 - typed command execution;
 - system-information tools;
-- payload-class and large-result resources;
+- large-result resource handoff;
 - proxy/auto/system-service modes;
 - hybrid execution-identity backends;
 - explicit `2026-07-28` stateless revision support alongside the `2025-11-25` initialization path;
@@ -474,8 +473,9 @@ The core is protocol independent. The MCP adapter owns all revision-specific wir
 The production policy enables and advertises only `2025-11-25`. A separate
 `2026-07-28` stateless adapter is compiled in and exercised through an injected
 test policy. Public activation requires exact-revision conformance, JSON
-Schema validation, and the fingerprint and cache-scope checks. The current
-activation gate binds BL-204, BL-212, and BL-219.
+Schema validation, and the fingerprint and cache-scope checks. BL-204 and
+BL-212 established the conformance and schema baselines. BL-219 owns the
+remaining fingerprint, cache-scope, and explicit matrix activation work.
 
 <!-- mcp-activation-contract:v1 -->
 
@@ -826,8 +826,8 @@ Authoritative tasks and status are in [BACKLOG.md](../BACKLOG.md).
 
 **Implementation sequence.**
 
-1. Finish SPR-048 with BL-214 wire metrics on the completed BL-213 result contract and the recommended BL-205 response-size regression follow-up. BL-205 has no hard BL-214 dependency. BL-215 catalog and initialization budgets and BL-220 native-adapter and no-interpreter policy can proceed independently or earlier.
-2. Establish SPR-053 configuration, capabilities, named roots, profiles and root policies, then backend-neutral context, central authorization, effective catalog, audit and correlation, and reusable state binding. Its validation, catalog, and protocol work follows the applicable [hard predecessors](planning/architecture-traceability.md#core-policy-context-catalog-and-state-foundation).
+1. Reuse the completed SPR-048 result, wire metrics, response-size, catalog budget, and native-adapter foundations. The remaining platform and release work follows the backlog.
+2. Extend the completed SPR-053 configuration, policy, context, authorization, catalog, audit, and state foundations through the remaining catalog and protocol owners. Follow the applicable [hard predecessors](planning/architecture-traceability.md#core-policy-context-catalog-and-state-foundation).
 3. Build SPR-049 Operations lifecycle and one bounded result store, then dependent Operations work, resource handoff, and conditional MCP Tasks mapping. Payload and resource CI follows the metrics and handoff contracts.
 4. Extend filesystem, search, process, typed execution, and system domains on that foundation.
 5. Implement local runtime/service modes and pass Version 1.0 security, performance, supply-chain verification, compatibility, and documentation gates.

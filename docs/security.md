@@ -921,9 +921,9 @@ A heavy telemetry dependency is not required. Optional standard trace-context pr
 
 The production policy enables only MCP `2025-11-25`. The compiled `2026-07-28`
 adapter validates each request independently and is tested with an injected
-support policy. It remains disabled and unadvertised until BL-204, BL-212, and
-BL-219 pass. Client metadata, extension claims, and cache hints never authorize
-tools or filesystem access.
+support policy. It remains disabled and unadvertised. BL-219 owns explicit
+activation and reuses the completed BL-204 and BL-212 baselines. Client metadata,
+extension claims, and cache hints never authorize tools or filesystem access.
 The activation prerequisites are exact-revision conformance, JSON Schema
 validation and the fingerprint and cache-scope contract.
 
