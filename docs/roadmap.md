@@ -68,14 +68,13 @@ Version 1.0 implements service execution Variant A. Variant B's backend boundary
 
 ### Remaining implementation sequence
 
-In SPR-048, BL-214 builds wire metrics on the completed BL-213 result contract.
-BL-205 response-size regression tests are the recommended follow-up and have no
-hard dependency on BL-214. BL-215 catalog and initialization budgets and BL-220
-native-adapter and no-interpreter policy can proceed independently or earlier.
+In SPR-048, BL-213, BL-214, BL-205, BL-215, and BL-220 supplied result
+contracts, wire metrics, response-size regressions, catalog budgets, and the
+native-adapter and no-interpreter policy. Later owners reuse those contracts.
 
-SPR-053 builds configuration, capabilities, named roots, profiles, and root
-policies, followed by BL-236 context, BL-159 authorization, BL-110 effective
-catalog, BL-166 audit and correlation, and BL-239 state binding. Its validation,
+The completed SPR-053 foundations include configuration, named roots, profiles,
+root policies, BL-236 context, BL-159 authorization, BL-110 effective catalog,
+BL-166 audit and correlation, and BL-239 state binding. The remaining validation,
 catalog, and protocol owners follow their respective hard predecessors.
 SPR-049 builds BL-084–BL-089 Operations lifecycle and the BL-090 shared result
 store before dependent Operations work, BL-218 resource handoff, and conditional

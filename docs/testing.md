@@ -749,7 +749,7 @@ verify FlashGate's result subset. Successful results have a structured object
 and the blocks declared for their variant. Expected failures have
 `isError:true` and a single normalized error text block.
 
-The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` until BL-204, BL-212, and BL-219 pass. Native Draft 2020-12 validation runs with the existing conformance tests. Official suite execution is tracked separately.
+The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
 
 ### Benchmarks
 

@@ -1,9 +1,8 @@
 # Dependency security assessment
 
-BL-366 extends the development command `releaseaudit`; it changes no MCP
-runtime contract. Local implementation remains subject to independent review
-and integration. This release-unassigned work blocks no release, including
-Version 1.0. Findings of every severity, unavailable fixes and assessment errors
+Completed BL-366 added dependency assessment to the development command
+`releaseaudit`. The assessment is informative for prereleases and Version 1.0.
+Findings of every severity, unavailable fixes and assessment errors
 are informative. Existing integrity, build, test and supply-chain gates remain
 mandatory.
 
@@ -138,7 +137,6 @@ after confirmed success with separate provider authorization. No existing
 publication or Actions dispatch is repeated for this feature. Stable publication
 remains BL-263; its publisher can reuse this assessment call unchanged.
 
-No separate security-only workflow or added GitHub capability is needed; the
-existing dispatch and local CLI cover the requested manual routes. Hosted
-activation and actual provider results require later authorized execution;
-offline fixtures and local HTTP servers establish implementation behavior only.
+The existing workflow and local CLI cover the manual routes. An actual provider
+result requires an authorized run against the verified candidate or publication
+inputs. Offline fixtures and local HTTP servers establish implementation behavior.

@@ -21,8 +21,8 @@ JSON and envelope rules.
 The local FlashGate core remains independent of MCP protocol versions. The MCP adapter owns protocol-version negotiation, extension negotiation, revision-specific DTOs, and mapping between internal domain results and MCP wire contracts. FlashGate retains its own Go MCP adapter; official MCP SDKs/schemas are interoperability and conformance references, not runtime dependencies. Adopting an MCP SDK later requires a separate dependency/architecture decision.
 
 The production policy remains `2025-11-25`. The `2026-07-28` adapter is a
-compiled and internally tested candidate; it is not publicly supported until
-BL-204, BL-212, and BL-219 pass and the exact matrix entry is activated.
+compiled and internally tested candidate. BL-219 owns explicit activation of
+its matrix entry and uses the completed BL-204 and BL-212 baselines.
 Future revisions require explicit matrix entries and adapter/test deltas.
 
 New MCP features must not be inserted directly into core domains. The internal Operations/Job Manager will be designed so the MCP adapter can map eligible internal jobs to the final official MCP Tasks Extension `io.modelcontextprotocol/tasks`. The 2025 experimental task lifecycle and the final extension lifecycle must not be combined. No custom operation status/result/cancel tools are accepted as the primary MCP job contract while the Tasks-extension and client-compatibility decision remains open.

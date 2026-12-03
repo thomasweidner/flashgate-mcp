@@ -12,7 +12,8 @@ Use a verified TOML-enabled release binary, or build from a known source commit 
 [controlled build procedure](build-metadata.md). Check binary identity,
 `--version`, `--help`, and SHA-256 before configuring a client. Do not run an
 automatic build or `go run` at each MCP startup. Keep the binary outside the
-data root.
+data root. Native Linux roots require kernel support for `openat2` and a
+filesystem that supports the [native confinement checks](security.md#symlinks).
 
 Choose a small, existing, absolute directory that the FlashGate process can
 access. Do not begin with an entire drive, home directory, build directory, or
