@@ -8,10 +8,13 @@
 
 - `Completed` means finished and retained for traceability;
 - `Planned` means accepted work awaiting execution, independent of release placement;
-- the sprint sequence identifies Version 1.0 work, the Post-1.0 workstream table identifies later release scope, and the release-unassigned table identifies non-blocking work without a release milestone;
-- a task may change milestone only through an explicit backlog and documentation decision.
+- sprint assignment schedules execution. An optional release assignment binds delivery to a release and is independent of sprint assignment;
+- release-unassigned work can enter a sprint or release when product value, priority and technical prerequisites justify it;
+- an explicit backlog and documentation decision records assignment changes. Technical, security and activation requirements apply in every sprint and release.
 
-Version 1.0 is reached after `SPR-061` only when `BL-263` passes.
+`BL-263` owns acceptance of the Version 1.0 product and compatibility milestone.
+The current sprint sequence expresses the existing delivery plan. Earlier
+regular releases can ship any accepted subset that meets its applicable gates.
 
 The `SPR-048` prerequisite chain `BL-260 -> BL-245 -> BL-203` is complete:
 product-code coverage and canonical product versioning are established before
@@ -65,36 +68,51 @@ documented closure on 2026-10-11 completed the hosted four-target and independen
 review requirements. This validates promotion functionality; it does not prove
 a production installation or a separate production promotion.
 
-## Public pre-1.0 prerelease publication
+## Public release strategy
 
 BL-363 is Completed in SPR-048, after BL-245/248/255/262. The ownership chain is
-`BL-245 + BL-248 -> BL-255 -> BL-262 -> BL-363 -> further pre-1.0 development -> BL-263`.
+`BL-245 + BL-248 -> BL-255 -> BL-262 -> BL-363`.
 BL-245 owns version/changelog/tag semantics, BL-248 verification, BL-255 the
 immutable candidate and local exact-byte promotion, and BL-262 supply-chain
 and rollback evidence. BL-363 consumes these contracts to persist the exact
 verified archives, checksums, and bound public evidence in GitHub Releases.
 It creates no second version, verifier, or supply-chain authority.
 
-Publication requires an explicit external-write boundary and mandatory GitHub
-`prerelease=true` for versions below 1.0.0; ordinary main merges never publish
-automatically. Publication performs no build, rebuild, repackaging, or mutation
+Publication requires an explicit, candidate-bound approval for the selected
+channel. Ordinary main merges never publish automatically. Each shipped
+capability and platform claim must pass its applicable acceptance, security,
+compatibility, documentation and release gates. Future work outside the release
+scope carries no automatic release obligation. Publication performs no build,
+rebuild, repackaging, or mutation
 of verified bytes. Version, source commit, artifact hashes, tag target, existing
 assets, and required evidence must agree; collisions or drift fail closed.
 Published assets are never silently replaced, overwritten, or deleted. Remote
-readback must verify release identity, exact tag target, prerelease flag, asset
-inventory and hashes. Public download guidance is part of BL-363 acceptance;
+readback must verify release identity, exact tag target, release class, Latest
+status, asset inventory and hashes. Public download guidance is part of BL-363 acceptance;
 the build workflows provide temporary Actions artifacts. The separate manual
 publisher is implemented; v0.3.0 passed independent publication acceptance with
 40 original public assets. BL-364 owns the accepted distribution change below;
 the original publication evidence and completed BL-363 remain unchanged. See the
 [publication procedure](../prerelease-publication.md).
 
-Normal `0.x.y` is a canonical SemVer product version: for example,
-`VERSION=0.4.0`, tag `v0.4.0`, artifact version `0.4.0`, and GitHub
-`prerelease=true`. The flag classifies the publication channel and creates no
-SemVer suffix. A suffix such as `0.4.0-rc.1` is used only for an intentionally
-separate candidate version and must match VERSION, tag, changelog section and
-artifact names. Publishers never invent a version or suffix.
+Normal `0.x.y` versions can be published as regular releases or deliberately
+designated prereleases. The GitHub flag records the channel. A SemVer suffix
+such as `-rc.1` identifies a separate version and permits prerelease publication
+only. VERSION, tag, changelog section and artifact names use the same canonical
+version. Regular releases use `FlashGate MCP v<VERSION>` and can become GitHub
+Latest only under explicit regular publication approval. Platform maturity is
+evaluated separately. Pre-1.0 compatibility changes retain their migration,
+testing and documentation requirements.
+
+Reclassifying an existing prerelease as a regular release requires separate
+approval for the exact release and its original artifact inventory. Before the
+metadata change, verify the original frozen candidate and publication evidence,
+the [public security policy](../../SECURITY.md#release-policy) and its operational
+evidence, and applicable quickstarts for the supported platforms using the
+original downloads. Preserve the tag, source, original notes, five asset
+identities and bytes, and platform maturity. After the change, verify the
+approved metadata and Latest status, and confirm public downloads and
+`SHA256SUMS` against the original evidence.
 
 For a candidate intended for public publication, finalize all release-relevant
 source bytes before candidate freeze, including VERSION and the dated,
@@ -108,9 +126,8 @@ derive their narrative only from that commit's canonical CHANGELOG.md. BL-364's
 accepted target places original-archive checksums in shared `SHA256SUMS`, with no
 additional release-notes checksum section or second narrative authority.
 
-A pre-1.0 prerelease implies no stable/latest claim and never satisfies the
-stable Version 1.0 gate. BL-263 alone owns that gate and stable publication,
-reusing the safe publication foundation after further development and closure.
+BL-263 owns the specific Version 1.0 gate and reuses the publisher for that
+release. Publication of an earlier version does not satisfy the milestone.
 
 ## Accepted distribution target for all releases
 
@@ -356,9 +373,10 @@ Version 1.0 requires:
 - complete installation, removal, rollback, operation, and troubleshooting documentation;
 - persistent GitHub Release publication for `v<VERSION>` under the [BL-364 distribution target](#accepted-distribution-target-for-all-releases): exactly four original verified platform archives plus shared SHA256SUMS, canonical changelog narrative and complete verification with required temporary evidence within regular Actions retention; transient Actions artifacts alone do not satisfy public distribution.
 
-## Explicit post-Version-1.0 work
+## Accepted work outside the Version 1.0 target
 
-The following work is accepted but must not delay Version 1.0:
+The following work is accepted and release-unassigned. It can be scheduled in
+any release when priority, prerequisites and applicable decisions allow it.
 
 ### User isolation and persistent user hosting
 
@@ -379,7 +397,7 @@ The following work is accepted but must not delay Version 1.0:
 - vendor-neutral local cloud/placeholder semantics, filesystem watch, and bounded archives (`BL-345`, `BL-347`–`BL-348`);
 - allowlisted OS-settings reads, a portable FlashGate agent skill, and scoped path compression (`BL-349`–`BL-351`).
 
-These Post-1.0 workstream owners do not enlarge the Version 1.0 release gate. Their candidate tool names and core/adapter boundaries are recorded in the [future tool and adapter plan](tool-adapters.md).
+Candidate tool names and core/adapter boundaries are recorded in the [future tool and adapter plan](tool-adapters.md).
 
 ### Provider and community ecosystem
 
@@ -392,7 +410,7 @@ These Post-1.0 workstream owners do not enlarge the Version 1.0 release gate. Th
 
 The following remain outside the accepted local Version 1.0 architecture and require separate ADRs and threat models:
 
-- remote TCP/HTTP access (Post-1.0 BL-370; requires its own ADR/threat model, real HTTP MCP conformance, per-revision transport activation gates and separate authorization);
+- remote TCP/HTTP access (BL-370; requires its own ADR/threat model, real HTTP MCP conformance, per-revision transport activation gates and separate authorization);
 - cloud-hosted FlashGate;
 - automatic privilege elevation;
 - independently released portable and service products;
@@ -400,7 +418,7 @@ The following remain outside the accepted local Version 1.0 architecture and req
 - arbitrary script or workflow languages;
 - unrestricted plugin loading.
 
-Post-1.0 [BL-373](implementation-contract.md#bl-373-authorized-mcp-configuration-management)
+[BL-373](implementation-contract.md#bl-373-authorized-mcp-configuration-management)
 owns authorized configuration management through MCP clients. Version 1.0
 configuration uses the [role-selected file contract](../adr/runtime-modes.md#configuration-contract),
 BL-374 protection, and explicit CLI and installation paths. BL-373 adds no
@@ -442,8 +460,8 @@ platform promotion criteria to each platform for which Stable is claimed.
 BL-369 reporting and BL-367 attestations retain their release-unassigned
 status and separate evidence contracts.
 
-1. all tasks assigned to Version 1.0 by the sprint sequence are `Completed` or have a documented explicit waiver approved in the release record, and [architecture traceability](architecture-traceability.md) has no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved release waiver;
-2. all remaining Post-1.0 tasks are outside Version 1.0, and release-unassigned BL-366/367/368/369 have no release-blocking obligation;
+1. the retained Version 1.0 product and compatibility target in this document is delivered. Record the tasks required to meet that target and require `Completed` or an explicit approved waiver for each. [Architecture traceability](architecture-traceability.md) must have no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved waiver. A sprint assignment alone does not determine milestone acceptance;
+2. release-unassigned owners have no Version 1.0 release-blocking obligation unless an explicit scope decision adds them to the target;
 3. direct STDIO remains functional without administrative installation;
 4. system service mode implements Variant A only and rejects unsupported Variant B configuration safely;
 5. in-process impersonation does not exist;
@@ -458,8 +476,8 @@ status and separate evidence contracts.
     policy completeness, the private reporting channel, the supported-release
     rules, disclosure responsibility and operational evidence. Missing, invalid,
     contradictory or unconfirmed required evidence blocks stable publication.
-    Apply the same check to later stable releases. Static document checks provide
-    only local evidence.
+    Apply the policy requirements to every regular release, including pre-1.0.
+    Static document checks provide only local evidence.
 
 ## Related documents
 

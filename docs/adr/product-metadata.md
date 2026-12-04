@@ -87,7 +87,7 @@ binary name `flashgate-mcp`.
 
 - Root `VERSION` is the only editable canonical product-version source in the repository. It contains exactly one SemVer value without a leading `v`.
 - Release tags use `v<VERSION>` and must point to the exact commit being built. Tags establish parity; they do not supply the product version.
-- Ordinary public pre-1.0 versions remain normal `0.x.y` SemVer values: VERSION `0.4.0`, tag `v0.4.0`, and artifact version `0.4.0` use GitHub `prerelease=true`. That flag classifies the publication channel and does not generate a suffix.
+- Ordinary `0.x.y` versions retain the same VERSION, `v<VERSION>` tag and archive version in both publication channels. Select regular or prerelease explicitly. A version with a SemVer prerelease identifier can only be published as a prerelease. Platform maturity remains independently established.
 - A SemVer prerelease suffix is allowed only for an intentionally separate candidate version, for example VERSION `0.4.0-rc.1`, tag `v0.4.0-rc.1`, changelog version heading `0.4.0-rc.1`, and artifact names containing `0.4.0-rc.1`. A publisher must never invent a version or `-rc.N` suffix.
 - The leading `v` belongs to the Git tag, not the embedded product version.
 - Direct and default script builds use `0.0.0-dev` regardless of tags. Verified candidates and release builds use `VERSION`.

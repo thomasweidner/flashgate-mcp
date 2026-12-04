@@ -29,7 +29,7 @@ launch and supervision path. Carry the exact CWD and policy binding into that
 path and prove the worker's actual effects under the
 [delegated-effects contract](../security.md#process-working-directory-and-delegated-effects).
 
-Windows system hosting will integrate with the Service Control Manager and use a local Named Pipe. Linux system hosting will integrate with systemd and use a local Unix Domain Socket. Linux `systemd --user` hosting and a Windows per-user background host are accepted post-Version-1.0 options. They are not required for Version 1.0 because direct STDIO already provides the non-administrative path. A Windows per-user host must not be described as a Windows Service unless registered with SCM.
+Windows system hosting will integrate with the Service Control Manager and use a local Named Pipe. Linux system hosting will integrate with systemd and use a local Unix Domain Socket. Linux `systemd --user` hosting and a Windows per-user background host are accepted release-unassigned options. They are not required for Version 1.0 because direct STDIO already provides the non-administrative path. A Windows per-user host must not be described as a Windows Service unless registered with SCM.
 
 The local service transport is an internal versioned IPC protocol. It may carry MCP-compatible messages, but it must define framing, handshake, compatibility, limits, cancellation, errors, disconnect behavior, and feature negotiation independently from an implicit unversioned byte stream. It is local-only and does not add TCP, HTTP, remote-host, or firewall-listener support.
 
@@ -154,7 +154,7 @@ One configured server has one store and budget across its direct processes.
 Future role and transport owners reuse the audit contract and prove their
 actual caller, execution and store binding.
 
-BL-373 owns planned Post-1.0
+BL-373 owns planned
 [configuration management through authorized MCP clients](../planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management).
 It extends the same core and is subject to server-side authorization and an
 explicit effective tool catalog.
@@ -168,7 +168,7 @@ explicit effective tool catalog.
 - MCP clients continue to see a normal STDIO process in direct, proxy, and auto modes.
 - One core and executable reduce duplicated code, release artifacts, and configuration drift.
 - Local IPC enables multi-client service use without a remote network listener.
-- Direct STDIO preserves non-admin use; persistent user-scoped hosting remains an accepted post-Version-1.0 extension.
+- Direct STDIO preserves non-admin use; persistent user-scoped hosting remains an accepted release-unassigned extension.
 
 ### Negative
 
@@ -209,7 +209,7 @@ The service boundary is security-sensitive. The implementation must:
 4. Implement and test Windows Named Pipes and Linux Unix Domain Sockets with OS-derived peer identity.
 5. Implement proxy and auto behavior, including the fail-closed fallback matrix.
 6. Add SCM and systemd adapters using the Version 1.0 service-account backend.
-7. Keep user-scoped hosting and per-user workers post-Version 1.0.
+7. Keep independent implementation and activation gates for user-scoped hosting and per-user workers.
 8. Complete security, multi-client, lifecycle, compatibility, packaging, rollback, supply-chain, and benchmark gates before broad recommendation.
 
 ## Decision Gates
@@ -221,7 +221,7 @@ The following details remain implementation decisions within this accepted direc
 - internal IPC framing/envelope format;
 - exact dedicated Windows/Linux service-account form and ACL deployment model within ADR-015;
 - future per-user worker launch/session/resource-isolation model;
-- post-Version-1.0 Windows per-user host startup mechanism;
+- Windows per-user host startup mechanism;
 - proxy/service compatibility window and upgrade order;
 - benchmark thresholds for recommending `auto` or managed mode by default.
 

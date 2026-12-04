@@ -9,6 +9,10 @@ FlashGate MCP is the binding project name. The current implementation is a nativ
 
 ## Version 1.0 sequence
 
+This sequence retains the planned Version 1.0 product target. Sprint placement
+can change independently of milestone scope. Earlier regular releases use the
+[public release strategy](planning/release-scope.md#public-release-strategy).
+
 | Phase | Sprint IDs | Direction |
 |---|---|---|
 | Architecture and identity | `SPR-041` | FlashGate identity, ADR baseline, authoritative backlog consolidation |
@@ -36,11 +40,11 @@ candidate validation, independent review, and exact-byte local promotion in
 PR #303 on 2026-10-11, using the
 [x64-hosted workflow coverage](build-metadata.md#continuous-validation).
 BL-262 established the supply-chain evidence foundation.
-BL-363 implemented persistent public pre-1.0 GitHub prereleases of those
-verified bytes with `prerelease=true`, a separate explicit publication
-boundary, and no publication-time rebuild.
-BL-364 established five-asset distribution. The stable Version 1.0 gate and
-publication remain exclusively with BL-263.
+BL-363 implemented persistent public GitHub prereleases of those verified
+bytes through a separate publication boundary. BL-364 established five-asset
+distribution. The same publisher supports [explicit regular release approval](planning/release-scope.md#public-release-strategy)
+and publishes the verified assets directly. BL-263 retains the separate Version
+1.0 gate and publication.
 
 [BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
 is the next ARM64 work in SPR-048. It provides shared native CI and release
@@ -105,9 +109,9 @@ Version 1.0 requires:
 
 See [Version 1.0 Scope and Release Boundary](planning/release-scope.md).
 
-## Post-Version-1.0 direction
+## Release-unassigned direction
 
-Accepted post-Version-1.0 work includes:
+Accepted release-unassigned work includes:
 
 - per-user worker execution backend;
 - Linux user service and Windows per-user persistent host;
@@ -127,7 +131,7 @@ implementation owner updates the inventory and validates its own
 [catalog and entry budgets](planning/implementation-contract.md#bl-215-catalog-and-entry-budget-binding)
 within the existing release placement.
 
-No post-Version-1.0 item may be pulled into Version 1.0 without an explicit backlog/milestone change and corresponding risk, resource, and documentation review.
+Any of this work can enter a sprint or release when its product priority, technical prerequisites and acceptance gates allow it. Changes to the Version 1.0 product target require an explicit planning decision and corresponding risk, resource and documentation review.
 
 ## Architectural anchors
 

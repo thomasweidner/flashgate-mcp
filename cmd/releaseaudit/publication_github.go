@@ -228,14 +228,9 @@ func (g *githubPublication) inspect(ctx context.Context, plan publicationPlan, i
 		}
 		state.Release = &remotePublicationRelease{ID: direct.ID, Tag: direct.Tag, Target: direct.Target, Name: direct.Name, Body: direct.Body, Draft: direct.Draft, Prerelease: direct.Prerelease, PublishedAt: direct.PublishedAt}
 	}
-	var latest githubRelease
-	if found, err := g.readJSON(ctx, "/releases/latest", &latest, true); err != nil {
+	state.LatestID, err = g.LatestReleaseID(ctx)
+	if err != nil {
 		return state, err
-	} else if found {
-		if latest.ID < 1 {
-			return state, errors.New("latest release identity unavailable")
-		}
-		state.LatestID = latest.ID
 	}
 	if state.Release != nil {
 		for page := 1; page <= 100; page++ {
@@ -255,6 +250,18 @@ func (g *githubPublication) inspect(ctx context.Context, plan publicationPlan, i
 		}
 	}
 	return state, nil
+}
+
+func (g *githubPublication) LatestReleaseID(ctx context.Context) (int64, error) {
+	var latest githubRelease
+	found, err := g.readJSON(ctx, "/releases/latest", &latest, true)
+	if err != nil || !found {
+		return 0, err
+	}
+	if latest.ID < 1 {
+		return 0, errors.New("latest release identity unavailable")
+	}
+	return latest.ID, nil
 }
 
 func (g *githubPublication) mutate(ctx context.Context, method, path string, payload any) (int64, error) {
@@ -285,7 +292,11 @@ func (g *githubPublication) mutate(ctx context.Context, method, path string, pay
 }
 
 func publicationReleasePayload(plan publicationPlan, draft bool) map[string]any {
-	payload := map[string]any{"tag_name": plan.Tag, "target_commitish": plan.Authorization.SourceCommit, "name": "FlashGate MCP " + plan.Authorization.Version, "body": plan.Notes, "draft": draft, "prerelease": true, "make_latest": "false"}
+	regular := plan.Authorization.regularLatest()
+	payload := map[string]any{
+		"tag_name": plan.Tag, "target_commitish": plan.Authorization.SourceCommit, "name": plan.Authorization.title(),
+		"body": plan.Notes, "draft": draft, "prerelease": !regular, "make_latest": strconv.FormatBool(regular && !draft),
+	}
 	if draft {
 		payload["generate_release_notes"] = false
 	}

@@ -1,4 +1,4 @@
-# Prerelease publication
+# Public release publication
 
 ## Implementation and availability
 
@@ -11,6 +11,12 @@ BL-363 provides `releaseaudit publication-inventory`, `publication-preflight`,
 No new long-lived credential mechanism is introduced. Compiling releaseaudit is
 development tooling, not a product rebuild. Publication never builds or
 repackages binaries.
+
+The same workflow supports explicitly approved regular releases,
+including `0.x.y`. Release class is independent of platform maturity and of the
+Version 1.0 product milestone. Review the [public release strategy](planning/release-scope.md#public-release-strategy)
+and the [security policy](../SECURITY.md#release-policy) for the applicable
+gates before authorizing a regular release.
 
 [Version 0.3.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.3.0)
 is a public prerelease, published on 2026-10-25 from frozen source
@@ -116,10 +122,10 @@ Prepare and review one UTF-8 JSON document with exactly these fields:
 
 ~~~json
 {
-  "schema": "flashgate-publication-authorization/v1",
-  "action": "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE",
+  "schema": "flashgate-publication-authorization/v2",
+  "action": "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST",
   "repository": "thomasweidner/flashgate-mcp",
-  "version": "<canonical pre-1.0 VERSION>",
+  "version": "<canonical VERSION without a SemVer prerelease identifier>",
   "sourceCommit": "<40 lowercase hexadecimal characters>",
   "manifestSha256": "<independently trusted original manifest SHA-256>",
   "indexSha256": "<independently trusted original index SHA-256>",
@@ -131,6 +137,7 @@ Prepare and review one UTF-8 JSON document with exactly these fields:
   "evidenceArtifactId": 456,
   "evidenceOrigin": "ACTIONS_ARTIFACT",
   "preState": "RELEASE_ABSENT",
+  "expectedLatestId": 789,
   "originalApproval": "approval-unique-public-reference"
 }
 ~~~
@@ -145,6 +152,20 @@ digits, dots, underscores and hyphens, beginning with a letter or digit. It
 identifies the original human approval across JSON representations and must
 never be reused after dispatch. Hash the exact externally approved bytes independently.
 Whitespace and its final newline are part of that transport digest.
+
+The exact action binds the release class and Latest behavior. Use
+`CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE` under the v2 schema for a
+deliberate prerelease, whether the version is unsuffixed or has a SemVer
+prerelease identifier. A SemVer prerelease identifier always excludes the regular
+Latest action. Existing v1 authorizations retain their original version scope
+and prerelease action only. Changing a schema, action or JSON digest never
+renews the original approval or permits an additional dispatch.
+
+For a regular Latest authorization, `expectedLatestId` binds the approved
+predecessor. Use the positive release ID returned by `GET /releases/latest`, or
+the integer `0` to approve the absence of a regular Latest release. The field
+is required as a nonnegative decimal integer for this v2 action. Omit it for
+both prerelease schemas. The publication plan includes the original binding.
 
 For an explicitly retained local copy after original Actions retention expires,
 keep the original verified bundle bytes and trusted anchors unchanged. A
@@ -181,7 +202,17 @@ history; it is not an independent cryptographic replay ledger.
 
 PREFLIGHT verifies the source, notes, complete BL-248/255/262 evidence, external
 hash anchors, existing tag target and absent release for a create authorization.
-DRAFT STAGING creates a prerelease draft. Its positive response ID is then read
+For regular Latest, it also verifies the authorized predecessor. The publisher
+reads Latest again before draft creation, each asset upload and the Publish
+write. The final pre-write read follows verification of all staged asset bytes.
+A different or unavailable predecessor stops the next write with HOLD. Treat a
+404 from the Latest endpoint as no regular Latest release. GitHub's release
+update has no conditional predecessor field. A change between the last read
+and the write remains possible, so the final readback still verifies the
+resulting Latest ID.
+
+DRAFT STAGING creates a draft in the approved class with `make_latest=false`.
+Its positive response ID is then read
 directly through `GET /releases/{release_id}`. The paginated release list still
 detects visible conflicts, but omission from that list is not treated as proof
 that a known draft is absent. A failed direct-ID read never triggers another
@@ -190,9 +221,14 @@ create or an alternate read route. EXACT ASSET TRANSFER uploads the four origina
 INDEPENDENT READBACK requires each actual GitHub digest to equal
 `sha256:<original lowercase SHA-256>` and downloads all five assets to check
 names, sizes and SHA-256
-before PUBLICATION sets draft=false, prerelease=true and make_latest=false.
-FINAL READBACK repeats tag/release/asset parity, requires a valid publication
-timestamp and rejects a latest-release claim. Every asset is then downloaded
+before PUBLICATION clears the draft flag. A prerelease uses `prerelease=true`
+and `make_latest=false`. A regular Latest release uses `prerelease=false`,
+`make_latest=true` and the title `FlashGate MCP v<VERSION>`. FINAL READBACK
+repeats tag, title, class, notes and asset parity, including each staged asset
+ID, and requires a valid
+publication timestamp. The Latest endpoint must return the published release
+ID for a regular Latest release and a different ID or no regular release for
+a prerelease. Every asset is then downloaded
 through its constructed public release URL without API credentials or cookies
 and checked again for exact size and SHA-256. Another provider readback follows
 those public downloads. Public download failure is HOLD even after publication;
@@ -231,8 +267,9 @@ candidate; `contents: write` alone does not guarantee publication capability.
 Do not alter the frozen source or tag to bypass the condition. If the selected
 executor lacks capability, stop for an explicit executor/release decision.
 
-When a consumed attempt has left an entirely uploaded, unpublished draft,
-publication may proceed only through a separately authorized manual operation:
+When a consumed prerelease attempt has left an entirely uploaded, unpublished
+prerelease draft, the following manual reconciliation requires separate approval.
+It applies only to the prerelease class bound by the original plan.
 
 1. Preserve the consumed approval, plan, journal and failure. Reconcile the exact
    release ID, existing tag/source, name, notes, draft/prerelease flags and latest
@@ -286,6 +323,18 @@ frozen source, tag, notes and complete asset inventory. Reusing the original
 approval reference is rejected. The existing history gate also rejects any
 earlier dispatch of the new reference, including after JSON reformatting.
 Neither file content nor a local preflight authenticates human approval.
+
+For a regular Latest draft, use schema
+`flashgate-publication-continuation-authorization/v2` and action
+`COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST`. A v2 prerelease
+continuation uses the prerelease action. The action must agree with the
+original manifest's authorized release class. A legacy v1 continuation applies
+only to its original v1 prerelease plan.
+
+The original regular Latest manifest also binds `expectedLatestId`. The
+continuation verifies that predecessor when it reads the empty draft and
+before each upload and Publish. A different predecessor requires HOLD and
+read-only reconciliation under the existing continuation rules.
 
 Use the existing commands with the additional
 `--publication-manifest <unchanged-original-plan.json>` parameter. Without this
@@ -346,7 +395,8 @@ Release-state parity failures retain the stable prefix
 4096 bytes including the prefix). Its `codes` array lists every observed failed
 condition in this fixed order: `TAG_COMMIT`, `RELEASE_PRESENT`, `RELEASE_ID`,
 `RELEASE_TAG`, `RELEASE_TARGET`, `RELEASE_NAME`, `RELEASE_BODY`, `RELEASE_DRAFT`,
-`RELEASE_PRERELEASE`, `RELEASE_NOT_LATEST`, `ASSET_COUNT`. With no observed release,
+`RELEASE_PRERELEASE`, `RELEASE_EXPECTED_LATEST`, `RELEASE_NOT_LATEST`,
+`RELEASE_LATEST_PRESTATE`, `ASSET_COUNT`. With no observed release,
 release-dependent conditions are unavailable and omitted; independent tag/latest
 conditions are still reported. Multiple codes describe simultaneous mismatches,
 not one asserted root cause.
@@ -360,9 +410,12 @@ Direct-ID reads require explicit non-null boolean draft and prerelease flags;
 missing flags stop as provider-read failures. Other scalar decoding does not
 preserve whether an individual field was absent or JSON null; diagnostics must
 not claim that distinction.
-`latestID` must differ from `createDraftID`; the existing latest-endpoint 404
-handling remains unchanged. The create ID is the existing readback argument,
-not a new request or journal entry.
+For a regular final release, `latestID` must equal `createDraftID`
+(`RELEASE_EXPECTED_LATEST`). For every draft and for a prerelease after
+publication, it must differ from `createDraftID` (`RELEASE_NOT_LATEST`). For
+a regular draft it must also equal the authorized predecessor
+(`RELEASE_LATEST_PRESTATE`). The Latest endpoint's 404 maps to `latestID=0`.
+The create ID is the existing readback argument.
 
 No raw response, free text, release notes, URL/query, header, cookie, credential,
 or wrapped provider error is emitted. Inspect/API-read failures remain the

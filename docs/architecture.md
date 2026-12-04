@@ -37,8 +37,8 @@ FlashGate is not a remote-shell replacement, web-hosting service, cloud agent, o
 
 `BACKLOG.md` is authoritative:
 
-- the sprint sequence identifies Version 1.0 work;
-- the separate Post-1.0 workstream table identifies accepted work beyond Version 1.0;
+- the sprint sequence records execution placement independently of optional release assignment;
+- the release-unassigned table identifies work available for future sprint and release planning;
 - Version 1.0 release requires the explicit gate in `BL-263`.
 
 See [Version 1.0 Scope and Release Boundary](planning/release-scope.md).
@@ -153,7 +153,7 @@ context. See the [current protocol boundaries](protocol.md#strict-messages-and-f
                  Windows and Linux OS Adapters
 ```
 
-The user-worker backend is represented because interfaces are Version 1.0 work. Its runtime implementation is post-Version 1.0.
+The user-worker backend is represented because interfaces are Version 1.0 work. BL-240 owns its separate runtime implementation and activation.
 
 The [technical backlog implementation contract](planning/implementation-contract.md) makes each planned owner inherit this target architecture; [architecture traceability](planning/architecture-traceability.md) records prerequisites, current implementation retrofit targets, validation owners, and closure state. SPR-053 establishes named roots, profiles/capabilities, central authorization, configuration, audit/correlation, backend-neutral dispatch, and context binding before Operations, filesystem expansion, and search consume those interfaces. BL-103 owns profile-based exposure, and BL-236 owns migration of direct MCP-to-filesystem dispatch.
 
@@ -180,7 +180,7 @@ runtime consumers and supplies an immutable effective configuration. Domain
 owners add their fields to that model. Current STDIO uses the role default
 or explicit source described in [client setup](client-setup.md).
 
-Post-1.0 BL-373 owns transport-neutral configuration management in the same
+BL-373 owns transport-neutral configuration management in the same
 core, with explicit server-side authorization and catalog exposure. BL-370
 connects the future Streamable HTTP adapter directly to the shared core and
 consumes its configuration. HTTP access to management remains subject to
@@ -234,7 +234,7 @@ Go components in this repository reuse the core directly. Future MCPs built on F
 
 ### Filesystem
 
-Owns files, directories, metadata, ranged reads, text/media/binary classification, writes, edits, copying, moving, deletion, hashing, fingerprints/content identities, directory size, bounded plans, and Version 1.0 deterministic file/tree comparison plus batch expected-state verification through `BL-346`. BL-346 reuses the `BL-048` hashing/fingerprint and `BL-049` bounded-tree primitives and adds no second hash engine. Accepted post-Version-1.0 work adds local placeholder state (`BL-345`), filesystem event watch (`BL-347`), archive operations (`BL-348`), and scoped path compression (`BL-351`). Shared hashing/tree primitives and Operations/Job lifecycle are reused without transferring filesystem business ownership.
+Owns files, directories, metadata, ranged reads, text/media/binary classification, writes, edits, copying, moving, deletion, hashing, fingerprints/content identities, directory size, bounded plans, and Version 1.0 deterministic file/tree comparison plus batch expected-state verification through `BL-346`. BL-346 reuses the `BL-048` hashing/fingerprint and `BL-049` bounded-tree primitives and adds no second hash engine. Separate accepted owners plan local placeholder state (`BL-345`), filesystem event watch (`BL-347`), archive operations (`BL-348`), and scoped path compression (`BL-351`). Shared hashing/tree primitives and Operations/Job lifecycle are reused without transferring filesystem business ownership.
 
 ### Search
 
@@ -252,7 +252,7 @@ Execution does not expose a general shell. A command definition can fix subcomma
 
 ### System information
 
-Owns only explicitly released OS/architecture/resource facts, scoped disk use, filtered environment fields, and redaction. Network information remains post-Version 1.0. `BL-349` separately owns future allowlisted semantic OS-settings reads with platform backends; a general Registry/sysctl editor or settings mutation is outside that read contract.
+Owns only explicitly released OS/architecture/resource facts, scoped disk use, filtered environment fields, and redaction. Network information has separate acceptance and activation under BL-158. `BL-349` separately owns future allowlisted semantic OS-settings reads with platform backends; a general Registry/sysctl editor or settings mutation is outside that read contract.
 
 ### Operations and jobs
 
@@ -423,9 +423,9 @@ The root model includes current and planned rules for:
 - process working-directory permission;
 - service execution backend.
 
-For Version 1.0 system services, supported backend is `service-account`. A reserved `user-worker` selection fails closed until post-Version-1.0 implementation. Tool calls cannot choose the backend.
+For Version 1.0 system services, supported backend is `service-account`. A reserved `user-worker` selection fails closed until the BL-240 backend passes its activation gates. Tool calls cannot choose the backend.
 
-Deprecated MCP Roots is not authoritative. Optional compatibility for a demonstrated supported `2025-11-25` client need is post-Version 1.0 and can never override server configuration.
+Deprecated MCP Roots is not authoritative. Optional compatibility for a demonstrated supported `2025-11-25` client need requires separate activation and can never override server configuration.
 
 ## Hybrid execution identity
 
@@ -563,7 +563,7 @@ Additional mismatch details are bounded and optional. When a caller requires
 a fresh or strong proof, the filesystem domain re-evaluates the current
 metadata or content evidence required for that proof.
 
-Conditional read/not-modified contracts remain post-Version 1.0 under `BL-217`. They may accept a prior content identity/snapshot and omit unchanged payload, but every call still repeats current principal/profile/root/capability/path checks. An internal identity/content cache is an optional bounded implementation optimization: it is scoped to the relevant execution context, safely invalidated, semantically transparent when disabled, and never turns knowledge of a hash into access.
+Conditional read/not-modified contracts are release-unassigned under `BL-217`. They may accept a prior content identity/snapshot and omit unchanged payload, but every call still repeats current principal/profile/root/capability/path checks. An internal identity/content cache is an optional bounded implementation optimization: it is scoped to the relevant execution context, safely invalidated, semantically transparent when disabled, and never turns knowledge of a hash into access.
 
 See [Efficiency Improvement Plan](planning/efficiency.md).
 
@@ -615,7 +615,7 @@ Version 1.0 modes:
 - `auto`;
 - system `service`.
 
-Post-Version-1.0 modes:
+Release-unassigned modes:
 
 - Linux user service;
 - Windows per-user host;
@@ -746,10 +746,10 @@ and [release boundary](planning/release-scope.md#accepted-distribution-target-fo
 The completed SPR-048 release foundation is `BL-255 -> BL-262 -> BL-363`, reusing
 completed BL-245 version/tag/changelog semantics and BL-248 verification.
 BL-255 owns candidate verification and local exact-byte promotion; BL-262 owns
-supply-chain and rollback evidence; BL-363 owns persistent public pre-1.0 GitHub
-prerelease distribution through a separate explicit external-write boundary.
-BL-263 alone owns the later stable Version 1.0 gate and stable publication.
-Successful prerelease publication does not satisfy that gate.
+supply-chain and rollback evidence. BL-363 established the explicit GitHub
+publication boundary. [Regular publication](planning/implementation-contract.md#regular-release-publication)
+uses that boundary before Version 1.0 with the same verified assets and one-shot
+controls. BL-263 owns the separate Version 1.0 product gate.
 
 The BL-255 candidate lane reads root `VERSION`, runs the existing BL-248
 platform validators, reproduction comparison and leak scan, then binds four
@@ -773,7 +773,7 @@ candidate and BL-262 evidence, without publication-time build/rebuild/repackagin
 or silent asset replacement. Finalize release-relevant source and dated
 canonical changelog notes before public candidate freeze; `v<VERSION>` must
 point exactly to its SourceCommitSHA. Remote readback binds release, tag,
-`prerelease=true`, evidence and assets. The existing releaseaudit CLI owns the
+the explicitly approved publication class, Latest status, evidence and assets. The existing releaseaudit CLI owns the
 preflight and state machine; a narrow GitHub adapter owns provider calls.
 Build and verification jobs retain read-only permissions; only the manual
 publication job requests release-write permission. Its job token cannot satisfy
@@ -816,7 +816,7 @@ See [Build and release metadata](build-metadata.md) and [File and product metada
 
 The Version 1.0 core and all public FlashGate contracts remain vendor and consumer neutral. They have no organization-specific infrastructure, private control-plane, machine-local workflow, proprietary credential or permission, or particular agent-product prerequisite. Consumer policies may use FlashGate above this boundary but have no product authorization role; historical development provenance is non-operative.
 
-External FlashGate providers/modules are post-Version 1.0. Their future origin or support label never weakens central identity, capability, root, limit, audit, and adapter controls.
+External FlashGate providers and modules are release-unassigned. Their future origin or support label never weakens central identity, capability, root, limit, audit, and adapter controls.
 
 MCP protocol extensions are separate negotiated wire features and do not imply a FlashGate provider runtime.
 
@@ -832,7 +832,7 @@ Authoritative tasks and status are in [BACKLOG.md](../BACKLOG.md).
 4. Extend filesystem, search, process, typed execution, and system domains on that foundation.
 5. Implement local runtime/service modes and pass Version 1.0 security, performance, supply-chain verification, compatibility, and documentation gates.
 
-## Post-Version-1.0 decisions
+## Separate architecture decisions
 
 - conditional read/not-modified optimization;
 - per-user worker implementation;
@@ -864,7 +864,7 @@ source inventory and four in-toto Candidate-Verification statements to BL-255 id
 verification/reproduction evidence. A separate complete bundle carries original
 candidate files and committed source inventory inputs; immutable promotion bytes
 are preserved. Consumer verification requires externally pinned digest anchors.
-BL-363 consumes this authority for prerelease publication; BL-263 owns stable
+The publication path consumes this authority for both channels. BL-263 owns stable
 release closure. Signing providers and deployment/service rollback are separate
 boundaries. See [artifact verification](artifact-verification.md#native-supply-chain-evidence).
 

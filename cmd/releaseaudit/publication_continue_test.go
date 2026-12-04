@@ -84,6 +84,45 @@ func TestPublicationContinuationAuthorization(t *testing.T) {
 	}
 }
 
+func TestPublicationRegularContinuationClassification(t *testing.T) {
+	plan := publicationUnitPlan(t)
+	bindRegularPublication(t, &plan, 123)
+	manifest, err := supplyJSON(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	manifestPath := filepath.Join(dir, "original-plan.json")
+	if err := os.WriteFile(manifestPath, manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, schema, action string
+		valid                bool
+	}{
+		{"regular", continueAuthorizationV2, continueRegularLatestAction, true},
+		{"prerelease downgrade", continueAuthorizationV2, continuePrereleaseAction, false},
+		{"legacy schema", continueAuthorizationV1, continueRegularLatestAction, false},
+		{"legacy prerelease", continueAuthorizationV1, continuePrereleaseAction, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := publicationContinuationAuthorization{tc.schema, tc.action, publicationRepository, 123, "EXACT_EMPTY_DRAFT", "fixture-continuation", supplyDigest(manifest)}
+			data, err := supplyJSON(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "continuation.json")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, _, original, err := readPublicationRequest(path, supplyDigest(data), manifestPath)
+			if (err == nil) != tc.valid || tc.valid && (!original.Authorization.regularLatest() || !original.Authorization.matchesLatestPrestate(123) || original.Authorization.matchesLatestPrestate(0)) {
+				t.Fatalf("unexpected continuation classification: %v", err)
+			}
+		})
+	}
+}
+
 type publicationContinuationMock struct {
 	*publicationMock
 	creates, publicReads                    int
@@ -121,6 +160,47 @@ func publicationEmptyDraft(t *testing.T, plan publicationPlan) *publicationConti
 	}
 	m.writes = 0
 	return &publicationContinuationMock{publicationMock: m}
+}
+
+func TestPublicationRegularContinuationLatestPrestate(t *testing.T) {
+	dir, plan := publicationFixture(t)
+	bindRegularPublication(t, &plan, 123)
+	for _, tc := range []struct {
+		name         string
+		latestID     int64
+		initialDrift int
+		wantWrites   int
+		wantError    string
+	}{
+		{"unchanged predecessor", 123, -1, 6, ""},
+		{"drift before continuation", 124, -1, 0, "PREFLIGHT HOLD empty draft"},
+		{"drift after continuation staging", 123, 5, 5, "HOLD before publication"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			empty := publicationEmptyDraft(t, plan)
+			empty.state.LatestID = tc.latestID
+			m := publicationLatestDriftMock{empty.publicationMock, tc.initialDrift}
+			journal := filepath.Join(t.TempDir(), "continuation.jsonl")
+			id := empty.state.Release.ID
+			err := executePublicationTarget(context.Background(), m, plan, dir, journal, id, supplyDigest([]byte("new-approval")))
+			if m.writes != tc.wantWrites || m.state.Release.ID != id {
+				t.Fatalf("unexpected continuation writes: %v, %d writes", err, m.writes)
+			}
+			data, readErr := os.ReadFile(journal)
+			if bytes.Contains(data, []byte("CREATE_ONCE")) {
+				t.Fatal("continuation attempted draft creation")
+			}
+			if tc.wantError == "" {
+				if err != nil || readErr != nil || m.publishes != 1 || m.state.LatestID != id {
+					t.Fatalf("unchanged Latest predecessor blocked continuation: %v, %v", err, readErr)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "RELEASE_LATEST_PRESTATE") || m.publishes != 0 || bytes.Contains(data, []byte("PUBLISH_ONCE")) {
+				t.Fatalf("Latest drift crossed continuation write boundary: %v, %d publishes", err, m.publishes)
+			}
+		})
+	}
 }
 
 func TestPublicationContinuationExactOriginalManifest(t *testing.T) {

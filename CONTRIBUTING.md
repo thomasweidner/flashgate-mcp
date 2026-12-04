@@ -2,8 +2,9 @@
 
 ## Before contributing
 
-Read the current repository state, identify the owning `BACKLOG.md` task, and
-review the directly affected architecture, security, testing, and ADR material.
+Read the current repository state, identify the owning product backlog item or
+maintenance assignment, and review the directly affected architecture,
+security, testing, and ADR material.
 Keep the change focused and preserve completed backlog entries as history.
 
 Validation is directly affected first: run focused tests while developing,
@@ -20,16 +21,30 @@ development environment.
 
 FlashGate is a native, local-first MCP server optimized for low latency, low token use, low RAM/CPU consumption, and strict server-side security. Contributions must preserve those objectives and must not silently introduce an interpreter, remote listener, broad shell, unbounded operation, or security bypass.
 
-`BACKLOG.md` is the authoritative implementation plan. `docs/planning/release-scope.md` defines which accepted work is required before Version 1.0 and which work is deliberately deferred.
+`BACKLOG.md` is the authoritative implementation plan for product work. A new
+product backlog item binds a concrete FlashGate requirement and verifiable
+acceptance. This includes functionality, architecture, defects, security,
+performance, resource use, compatibility and runtime behavior. The item's
+acceptance includes any required tests, CI, documentation and release changes.
+
+Maintain standalone documentation, CI/CD, build and release tooling, release
+strategy and publication, project governance, planning rules, and development
+infrastructure through the corresponding maintenance or release assignment.
+Use the applicable technical, security, validation and review contracts for
+that work. Preserve the acceptance and history of existing backlog entries.
+
+[Release scope](docs/planning/release-scope.md) defines the Version 1.0
+requirements and what is deliberately deferred.
 
 ## Before changing code or contracts
 
-1. Identify the canonical backlog task and sprint.
+1. Identify the owning product backlog item and any assigned sprint, or the
+   applicable maintenance or release assignment.
 2. Read the relevant ADRs, architecture, security, tool conventions, and testing plan.
 3. Bind the task to [the implementation contract](docs/planning/implementation-contract.md) and its family, then inspect [architecture traceability](docs/planning/architecture-traceability.md). A new or materially changed technical BL updates both in the same planning change; resolve architecture role, prerequisites/reuse, retrofit targets, public delta, invariants, validation, and completion before implementation.
 4. For a new architecture or security decision, add or amend an ADR before implementation.
 5. Keep current implementation facts separate from target Version 1.0 behavior.
-6. Do not move a Post-1.0 workstream item into Version 1.0 without an explicit backlog and documentation decision; status alone does not determine release placement.
+6. Record sprint and optional release assignments through explicit backlog and documentation decisions. Prioritize by product value and technical prerequisites, independently of status. Preserve each owner's acceptance and activation gates.
 7. Before completing a backlog item, update its backlog status and either satisfy the complete acceptance scope or bind every intentionally deferred deliverable to one concrete existing successor BL and add that deliverable to the successor's own acceptance scope.
 8. Explicitly disposition affected documentation, `CHANGELOG.md`/`VERSION`, tests/CI, candidate artifacts, release/distribution, migration, and security impact; use not-applicable only when the area is genuinely unaffected.
 
@@ -105,12 +120,12 @@ applicable migration notes. From 1.0 onward, apply SemVer major/minor/patch
 rules. See [build metadata](docs/build-metadata.md#product-versioning-policy) for the
 freeze procedure and maintenance-line rules.
 
-Public pre-1.0 GitHub prerelease publication uses the completed BL-363 path
-after BL-255 candidate verification and local promotion with BL-262 evidence.
-Stable Version 1.0 publication remains BL-263 and includes verification of
-the public security policy. Ordinary `0.x.y` stays unsuffixed: `0.4.0` uses
-VERSION `0.4.0`, tag `v0.4.0`, artifact version `0.4.0`, and GitHub
-`prerelease=true`. This publication flag does not change SemVer identity.
+GitHub publication uses the existing BL-363 path after BL-255 candidate
+verification and local promotion with BL-262 evidence. Explicitly approve
+either a regular Latest release or a prerelease for the exact candidate. Apply
+the public security policy to regular releases, including `0.x.y`. BL-263
+retains the separate Version 1.0 product gate. Ordinary `0.x.y` stays unsuffixed
+with the same VERSION, `v<VERSION>` tag and archive version in either channel.
 Only an intentionally separate candidate version uses a suffix such as
 `0.4.0-rc.1`; then VERSION, `v0.4.0-rc.1`, the changelog version section and
 artifact names all carry it. A publisher never invents a version or suffix.

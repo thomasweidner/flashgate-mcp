@@ -10,6 +10,11 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Changed
+
+- Support explicitly authorized regular releases before Version 1.0 through the existing verified publisher. Retain the separate prerelease channel, five-asset delivery and one-shot readback gates.
+- Plan accepted backlog work by priority and dependencies, with sprint placement independent of the Version 1.0 milestone and optional release assignment.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

@@ -56,7 +56,7 @@ The architecture is hybrid per root:
 
 - `current-process`: active for direct STDIO filesystem dispatch under the inherited process credentials;
 - `service-account`: planned Version 1.0 system-service backend for administratively ACL-granted roots;
-- `user-worker`: reserved backend contract, rejected safely in Version 1.0, implemented post-Version-1.0;
+- `user-worker`: reserved backend contract, rejected safely until BL-240 implementation and activation;
 - in-process impersonation: prohibited.
 
 Every request carries an authenticated caller principal separately from its effective execution backend. Authorization, quotas, state ownership, and audit use the caller principal; OS access uses the selected backend. Backend selection is administrative configuration, never a normal tool argument.
@@ -80,7 +80,7 @@ Required bounded capabilities include metadata, pages, ranges, text/media/binary
 
 ### Search
 
-Required bounded capabilities include path/name/metadata/literal/regex search, include/exclude patterns, depth/file/scanned-byte/match/context limits, binary behavior, deterministic ordering, pagination, and a pure-Go baseline. Optional ripgrep and persistent indexing are post-Version-1.0.
+Required bounded capabilities include path/name/metadata/literal/regex search, include/exclude patterns, depth/file/scanned-byte/match/context limits, binary behavior, deterministic ordering, pagination, and a pure-Go baseline. Optional ripgrep and persistent indexing are release-unassigned with separate acceptance.
 
 ### Operations and jobs
 
@@ -88,7 +88,7 @@ Required capabilities include opaque handles, lifecycle, status, cancellation, d
 
 ### Process observation and management
 
-Required capabilities include bounded observation, process identity/start-time protection, managed process startup without shell, separate stdout/stderr ring buffers, cursor reads, process-tree cleanup, environment/working-directory/timeout/output controls, and job integration. External PID control and interactive input are post-Version-1.0.
+Required capabilities include bounded observation, process identity/start-time protection, managed process startup without shell, separate stdout/stderr ring buffers, cursor reads, process-tree cleanup, environment/working-directory/timeout/output controls, and job integration. External PID control and interactive input require separate tool, policy and activation acceptance.
 
 ### Typed command execution
 
@@ -96,7 +96,7 @@ Commands use server-defined IDs and closed typed arguments. Executable resolutio
 
 ### System information
 
-Only explicit, bounded, redacted, capability-gated facts are exposed. Privacy-sensitive network information is post-Version-1.0.
+Only explicit, bounded, redacted, capability-gated facts are exposed. Privacy-sensitive network information requires separate BL-158 approval and activation.
 
 ## Security requirements
 
@@ -192,7 +192,7 @@ These exclusions do not permit Version 1.0 interfaces to block the accepted late
 
 ## Acceptance
 
-Version 1.0 is accepted only when tasks assigned to Version 1.0 by the sprint sequence and [release scope](planning/release-scope.md) are complete or covered by an explicitly approved waiver in the reviewed release record. Planned Post-1.0 work does not independently block this gate. Acceptance also requires that every public contract matches documentation, security and efficiency budgets pass, Variant B configuration is rejected safely, Variant C is absent, and the release artifacts are reproducible, traceable, and rollback-capable.
+Version 1.0 acceptance requires the product and compatibility target in the [release scope](planning/release-scope.md) and completion or an explicit approved waiver for the tasks necessary to meet it. Regular releases can ship earlier with their applicable acceptance. Acceptance also requires that every public contract matches documentation, security and efficiency budgets pass, Variant B configuration is rejected safely, Variant C is absent, and the release artifacts are reproducible, traceable, and rollback-capable.
 
 ## Related documents
 

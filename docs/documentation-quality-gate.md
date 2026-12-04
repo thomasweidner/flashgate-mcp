@@ -52,7 +52,7 @@ The automated rules cover:
 - relative inline and reference links, including destinations and labels
   continued on subsequent lines, target path spelling and case, and Markdown
   heading or explicit HTML-anchor destinations;
-- complete public-document coverage, stable backlog and sprint IDs, the six canonical semantic human-status values, exact Markdown status-cell rendering (bold for non-terminal values and plain for terminal values), and separate Post-1.0 placement parity;
+- complete public-document coverage, stable backlog and sprint IDs, the six canonical semantic human-status values, exact Markdown status-cell rendering (bold for non-terminal values and plain for terminal values), and consistent sprint and release-unassigned references;
 - current versus planned product/protocol behavior and release boundaries;
 - the root [public security policy](../SECURITY.md), its required sections,
   rendered navigation links, the absolute README link used in release archives,
@@ -157,7 +157,7 @@ anchors, reference links, case mismatches, path escapes, ignored/vendor files,
 and failed Git inventory. The normal full Go tests include these regressions.
 
 The composite PowerShell gate runs a deterministic positive and negative
-fixture matrix for human status and Post-1.0 placement, then checks the real
+fixture matrix for human status and independent sprint placement, then checks the real
 backlog and sprint tables. It keeps technical result and protocol states outside
 the human-status contract.
 

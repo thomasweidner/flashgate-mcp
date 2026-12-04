@@ -2,22 +2,23 @@
 
 ## Supported Versions
 
-The latest published stable release receives regular security maintenance. Its
-predecessor leaves regular support as soon as a newer stable release is
-published, including when only the patch number changes. Support applies to
-one release at a time. FlashGate does not currently offer long-term support.
+The latest published regular release receives security maintenance, including
+for versions below 1.0. Its predecessor leaves regular support as soon as a
+newer regular release is published, including when only the patch number
+changes. Support applies to one release at a time. FlashGate does not currently
+offer long-term support.
 
 The latest published prerelease receives best-effort security support. Older
 prereleases do not receive regular maintenance. A prerelease or release
-candidate does not end support for the latest stable release. Development
-builds and release candidates carry no stable support commitment. We accept
+candidate does not end support for the latest regular release. Development
+builds and release candidates carry no regular support commitment. We accept
 security reports for any version.
 
 Use the [published releases](https://github.com/thomasweidner/flashgate-mcp/releases)
 and the [publication contract](docs/prerelease-publication.md) to identify what
 was published. A development branch, a version file, a tag or a draft alone
-does not establish support. Public pre-1.0 releases can have ordinary `0.x.y`
-version numbers and use GitHub's prerelease flag.
+does not establish support. GitHub's prerelease flag identifies the publication
+channel independently of the product version.
 
 ## Reporting a Vulnerability
 
@@ -98,9 +99,10 @@ mitigation and move to a maintained release when one is available.
 
 ## Release Policy
 
-Stable release validation must confirm that this policy applies to the exact
-candidate and intended stable publication. The release owner must verify the
+Regular release validation must confirm that this policy applies to the exact
+candidate and intended regular publication. The release owner must verify the
 private reporting channel, supported-release rules, disclosure responsibility
-and applicable evidence before publishing. See the
-[stable release gate](docs/planning/release-scope.md#version-10-release-gate).
-Unconfirmed required evidence blocks stable publication.
+and applicable evidence before publishing. Unconfirmed required evidence blocks
+regular publication. See the [public release strategy](docs/planning/release-scope.md#public-release-strategy).
+The [Version 1.0 release gate](docs/planning/release-scope.md#version-10-release-gate)
+includes these policy obligations in that milestone's acceptance.

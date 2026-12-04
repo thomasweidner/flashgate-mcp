@@ -105,6 +105,7 @@ type publicationMock struct {
 	state     remotePublicationState
 	data      map[int64][]byte
 	writes    int
+	publishes int
 	failWrite int
 	failRead  bool
 	corrupt   bool
@@ -123,6 +124,9 @@ func (m *publicationMock) Inspect(_ context.Context, _ publicationPlan) (remoteP
 }
 func (m *publicationMock) InspectRelease(ctx context.Context, plan publicationPlan, _ int64) (remotePublicationState, error) {
 	return m.Inspect(ctx, plan)
+}
+func (m *publicationMock) LatestReleaseID(context.Context) (int64, error) {
+	return m.state.LatestID, nil
 }
 func (m *publicationMock) ReadAsset(_ context.Context, id int64) (io.ReadCloser, error) {
 	data := m.data[id]
@@ -150,7 +154,7 @@ func (m *publicationMock) CreateDraft(_ context.Context, p publicationPlan) (int
 	if err := m.write(); err != nil {
 		return 0, err
 	}
-	m.state.Release = &remotePublicationRelease{ID: 789, Tag: p.Tag, Target: p.Authorization.SourceCommit, Name: "FlashGate MCP " + p.Authorization.Version, Body: p.Notes, Draft: true, Prerelease: !m.stable}
+	m.state.Release = &remotePublicationRelease{ID: 789, Tag: p.Tag, Target: p.Authorization.SourceCommit, Name: p.Authorization.title(), Body: p.Notes, Draft: true, Prerelease: !m.stable && !p.Authorization.regularLatest()}
 	return 789, nil
 }
 func (m *publicationMock) Upload(_ context.Context, _ int64, a publicationAsset, r io.Reader) error {
@@ -166,13 +170,194 @@ func (m *publicationMock) Upload(_ context.Context, _ int64, a publicationAsset,
 	m.state.Release.Assets = append(m.state.Release.Assets, remotePublicationAsset{id, a.Name, int64(len(data)), "uploaded", "sha256:" + supplyDigest(data)})
 	return nil
 }
-func (m *publicationMock) Publish(_ context.Context, _ int64, _ publicationPlan) error {
+func (m *publicationMock) Publish(_ context.Context, id int64, p publicationPlan) error {
+	m.publishes++
 	if err := m.write(); err != nil {
 		return err
 	}
 	m.state.Release.Draft = false
 	m.state.Release.PublishedAt = "2026-10-25T00:00:00Z"
+	if p.Authorization.regularLatest() {
+		m.state.LatestID = id
+	}
 	return nil
+}
+
+func TestPublicationClassificationAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name, schema, action, version string
+		valid, regular                bool
+	}{
+		{"regular below 1.0", publicationAuthorizationV2, publishRegularLatestAction, "0.4.0", true, true},
+		{"regular build metadata", publicationAuthorizationV2, publishRegularLatestAction, "0.4.0+build-1", true, true},
+		{"deliberate prerelease", publicationAuthorizationV2, publishPrereleaseAction, "0.4.0", true, false},
+		{"suffixed prerelease", publicationAuthorizationV2, publishPrereleaseAction, "1.1.0-rc.1", true, false},
+		{"historical prerelease", publicationAuthorizationV1, publishPrereleaseAction, "0.4.0", true, false},
+		{"legacy regular denied", publicationAuthorizationV1, publishRegularLatestAction, "0.4.0", false, false},
+		{"legacy scope unchanged", publicationAuthorizationV1, publishPrereleaseAction, "1.0.0", false, false},
+		{"suffixed regular denied", publicationAuthorizationV2, publishRegularLatestAction, "0.4.0-rc.1+build", false, false},
+		{"missing action", publicationAuthorizationV2, "", "0.4.0", false, false},
+		{"unauthorized Latest", publicationAuthorizationV2, "MAKE_LATEST", "0.4.0", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := publicationUnitPlan(t).Authorization
+			a.Schema, a.Action, a.Version = tc.schema, tc.action, tc.version
+			if tc.action == publishRegularLatestAction {
+				a.ExpectedLatestID = json.RawMessage("0")
+			}
+			err := validatePublicationAuthorization(a)
+			if (err == nil) != tc.valid || tc.valid && a.regularLatest() != tc.regular {
+				t.Fatalf("unexpected authorization classification: %v", err)
+			}
+		})
+	}
+}
+
+func TestPublicationLatestAuthorizationBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, schema, action, field string
+		valid                       bool
+	}{
+		{"absent on provider", publicationAuthorizationV2, publishRegularLatestAction, "0", true},
+		{"specific provider ID", publicationAuthorizationV2, publishRegularLatestAction, "468231323", true},
+		{"missing field", publicationAuthorizationV2, publishRegularLatestAction, "", false},
+		{"null", publicationAuthorizationV2, publishRegularLatestAction, "null", false},
+		{"negative", publicationAuthorizationV2, publishRegularLatestAction, "-1", false},
+		{"signed zero", publicationAuthorizationV2, publishRegularLatestAction, "-0", false},
+		{"exponent", publicationAuthorizationV2, publishRegularLatestAction, "1e1", false},
+		{"string", publicationAuthorizationV2, publishRegularLatestAction, `"1"`, false},
+		{"overflow", publicationAuthorizationV2, publishRegularLatestAction, "9223372036854775808", false},
+		{"v1 prerelease null", publicationAuthorizationV1, publishPrereleaseAction, "null", false},
+		{"v2 prerelease zero", publicationAuthorizationV2, publishPrereleaseAction, "0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := publicationUnitPlan(t).Authorization
+			a.Schema, a.Action = tc.schema, tc.action
+			a.ExpectedLatestID = json.RawMessage(tc.field)
+			data, err := supplyJSON(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "approval.json")
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			actual, err := readPublicationAuthorization(path, supplyDigest(data))
+			if (err == nil) != tc.valid || tc.valid && string(actual.ExpectedLatestID) != tc.field {
+				t.Fatalf("unexpected Latest authorization binding: %v", err)
+			}
+		})
+	}
+}
+
+func bindRegularPublication(t *testing.T, plan *publicationPlan, latestID int64) {
+	t.Helper()
+	plan.Authorization.Schema = publicationAuthorizationV2
+	plan.Authorization.Action = publishRegularLatestAction
+	plan.Authorization.ExpectedLatestID = json.RawMessage(strconv.FormatInt(latestID, 10))
+	data, err := supplyJSON(plan.Authorization)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.AuthorizationSHA256 = supplyDigest(data)
+}
+
+func TestPublicationClassificationPayloadAndReadback(t *testing.T) {
+	dir, plan := publicationFixture(t)
+	bindRegularPublication(t, &plan, 0)
+	for _, draft := range []bool{true, false} {
+		payload := publicationReleasePayload(plan, draft)
+		if payload["name"] != "FlashGate MCP v"+plan.Authorization.Version || payload["tag_name"] != plan.Tag ||
+			payload["target_commitish"] != plan.Authorization.SourceCommit || payload["body"] != plan.Notes ||
+			payload["draft"] != draft || payload["prerelease"] != false || payload["make_latest"] != strconv.FormatBool(!draft) {
+			t.Fatalf("unexpected regular publication payload for draft=%v: %v", draft, payload)
+		}
+	}
+
+	mock := newPublicationMock(plan)
+	journal := filepath.Join(t.TempDir(), "regular-attempt.jsonl")
+	if err := executePublication(context.Background(), mock, plan, dir, journal); err != nil {
+		t.Fatal(err)
+	}
+	id := mock.state.Release.ID
+	if mock.writes != 7 || len(mock.state.Release.Assets) != 5 || mock.state.LatestID != id {
+		t.Fatal("regular publication did not preserve five-asset delivery and Latest")
+	}
+	data, err := os.ReadFile(journal)
+	if err != nil || !bytes.Contains(data, []byte("VERIFIED_PUBLIC_REGULAR_LATEST")) {
+		t.Fatal("regular publication confirmation missing", err)
+	}
+	mock.state.LatestID = id + 1
+	if err := publicationReadback(context.Background(), mock, plan, id, false, plan.Assets); err == nil || !strings.Contains(err.Error(), "RELEASE_EXPECTED_LATEST") {
+		t.Fatal("incorrect Latest release remained acceptable", err)
+	}
+	mock.state.LatestID = id
+	mock.state.Release.Prerelease = true
+	if err := publicationReadback(context.Background(), mock, plan, id, false, plan.Assets); err == nil || !strings.Contains(err.Error(), "RELEASE_PRERELEASE") {
+		t.Fatal("contradictory release class remained acceptable", err)
+	}
+	mock.state.Release.Prerelease = false
+	stagedIDs := make(map[string]int64, len(mock.state.Release.Assets))
+	for _, asset := range mock.state.Release.Assets {
+		stagedIDs[asset.Name] = asset.ID
+	}
+	replaced := &mock.state.Release.Assets[0]
+	mock.data[1000] = mock.data[replaced.ID]
+	replaced.ID = 1000
+	if err := publicationFinalReadback(context.Background(), mock, plan, id, plan.Assets, stagedIDs); err == nil || !strings.Contains(err.Error(), "identity changed") {
+		t.Fatal("replacement with identical bytes remained acceptable", err)
+	}
+}
+
+type publicationLatestDriftMock struct {
+	*publicationMock
+	afterWrites int
+}
+
+func (m publicationLatestDriftMock) LatestReleaseID(ctx context.Context) (int64, error) {
+	if m.afterWrites >= 0 && m.writes >= m.afterWrites {
+		m.state.LatestID = 124
+	}
+	return m.publicationMock.LatestReleaseID(ctx)
+}
+
+func TestPublicationLatestPrestateAtWriteBoundaries(t *testing.T) {
+	dir, plan := publicationFixture(t)
+	bindRegularPublication(t, &plan, 123)
+	for _, tc := range []struct {
+		name             string
+		latestID         int64
+		driftAfterWrites int
+		expectedWrites   int
+		expectedError    string
+	}{
+		{"unchanged predecessor", 123, -1, 7, ""},
+		{"predecessor absent", 0, -1, 0, "PREFLIGHT HOLD"},
+		{"different before create", 124, -1, 0, "PREFLIGHT HOLD"},
+		{"drift before create intent", 123, 0, 0, "HOLD before draft creation"},
+		{"drift during staging", 123, 2, 2, "HOLD before transfer"},
+		{"drift after staged byte readback", 123, 6, 6, "HOLD before publication"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := publicationLatestDriftMock{newPublicationMock(plan), tc.driftAfterWrites}
+			m.state.LatestID = tc.latestID
+			journal := filepath.Join(t.TempDir(), "attempt.jsonl")
+			err := executePublication(context.Background(), m, plan, dir, journal)
+			if tc.expectedError == "" {
+				if err != nil || m.writes != tc.expectedWrites || m.publishes != 1 || m.state.LatestID != m.state.Release.ID {
+					t.Fatalf("unexpected successful execution: %v, %d writes, %d publishes", err, m.writes, m.publishes)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.expectedError) || !strings.Contains(err.Error(), "RELEASE_LATEST_PRESTATE") || m.writes != tc.expectedWrites || m.publishes != 0 {
+				t.Fatalf("Latest drift crossed write boundary: %v, %d writes, %d publishes", err, m.writes, m.publishes)
+			}
+			data, readErr := os.ReadFile(journal)
+			if (readErr != nil && !errors.Is(readErr, os.ErrNotExist)) || bytes.Contains(data, []byte("PUBLISH_ONCE")) {
+				t.Fatal("unexpected publication intent on Latest drift", readErr)
+			}
+		})
+	}
 }
 
 func TestPublicationExactByteSequence(t *testing.T) {

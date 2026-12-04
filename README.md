@@ -18,8 +18,9 @@ request's security context. Direct calls use the same available tool set and
 still require authorization for the paths and effects in the request.
 
 Check [GitHub Releases](https://github.com/thomasweidner/flashgate-mcp/releases)
-for available prereleases. The examples below target v0.4.0. Use them once the
-matching prerelease and its verified assets are available. For v0.3.0, use its
+for regular releases and prereleases. The examples below use the verified assets
+for [v0.4.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0).
+For v0.3.0, use its
 [tagged startup guide](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 
 ## Contents
@@ -37,7 +38,7 @@ matching prerelease and its verified assets are available. For v0.3.0, use its
 ## Download and verify
 
 Choose a release on the [Releases page](https://github.com/thomasweidner/flashgate-mcp/releases).
-Pre-1.0 releases are prereleases. Download **your platform archive and
+Download **your platform archive and
 `SHA256SUMS` from the same release**, keeping their original filenames in one
 directory. You do not need the other three platform archives.
 
@@ -447,7 +448,7 @@ bounded search, managed processes, typed allowlisted execution, system
 information, Operations/Jobs, large-result resource handoff, and optional local
 service/proxy/auto roles. Generic shell/terminal
 execution, remote MCP, installers, and automatic updates are not provided.
-Future modules/providers are post-Version-1.0 work, separate from MCP protocol
+Future modules/providers have separate acceptance criteria from MCP protocol
 extensions. Planned runtime flags are not current CLI arguments.
 
 ## Documentation and roadmap
@@ -466,14 +467,14 @@ The [documentation index](docs/README.md) links to detailed guidance, including
 | Product identifiers and vendor-neutral scope | [Project identity](docs/project-identity.md) |
 | Release history | [Changelog](CHANGELOG.md) |
 | Authoritative work status and sequence | [Backlog](BACKLOG.md) and [roadmap](docs/roadmap.md) |
-| Initial stable release boundary | [Version 1.0 scope](docs/planning/release-scope.md) |
+| Release strategy and Version 1.0 scope | [Release scope](docs/planning/release-scope.md) |
 | Payload/resource targets and measurement | [Efficiency plan](docs/planning/efficiency.md) |
 | Future runtime and execution identity | [Runtime plan](docs/planning/runtime-modes.md) and [identity backends](docs/execution-identity-backends.md) |
 | Consolidated target requirements | [Specification](docs/specification.md) |
 
-The backlog owns task status and milestones. Planned features and accepted ADRs
-do not establish current availability. Stable Version 1.0 publication has its
-own BL-263 gate; a prerelease does not pass it.
+The backlog records task status, sprint assignment and intended release scope.
+Regular releases can ship before Version 1.0 under their applicable quality and
+security gates. BL-263 owns the separate Version 1.0 milestone.
 
 ## Development, testing, and contributing
 
@@ -537,7 +538,7 @@ Further contributor references:
   [manual metadata checks](docs/metadata-validation.md): deterministic archives,
   repeated builds, native metadata, hashes, and
   [portable Windows-to-WSL leak checks](docs/testing.md#windows-to-wsl-metadata-and-leak-validation).
-- [Prerelease publication](docs/prerelease-publication.md): frozen version/source/
+- [Public release publication](docs/prerelease-publication.md): frozen version/source/
   artifact identity, five public assets, complete internal unsigned evidence,
   and separately authorized publication/recovery.
 

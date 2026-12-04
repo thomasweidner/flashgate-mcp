@@ -407,7 +407,7 @@ below before completion.
 ## Required Quality Checks
 
 The documentation composite gate includes positive and negative fixtures for
-all six human work-item statuses and the separate Post-1.0 placement table.
+all six human work-item statuses, stable sprint IDs and consistent assignment references.
 Run it for backlog, sprint, or release-scope changes; its status checks do not
 alter technical result, review, authorization, artifact, or protocol states.
 
@@ -1313,7 +1313,7 @@ Version 1.0 tests Variant A only:
 - `auto` never falls back after managed denial or incompatibility;
 - proxy/client stdout remains MCP-only.
 
-Variant B worker tests are post-Version 1.0 and require a separate implementation gate.
+Variant B worker tests follow the separate BL-240 implementation and activation gate.
 
 ### BL-241 additive multi-client and host-process lifecycle matrix
 
@@ -1426,9 +1426,10 @@ remote write.
 
 <a id="bl-363-public-prerelease-gates"></a>
 
-#### Public prerelease gates
+#### Public publication gates
 
-Backlog applicability: BL-363.
+These gates cover the historical BL-363 prerelease path and the regular
+publication path under the [release engineering contract](planning/implementation-contract.md#regular-release-publication).
 
 Local stage-promotion tests inject rename, clock and sleep operations to prove
 immediate success, exact Win32 5/32 classification, eight-call and two-second
@@ -1445,7 +1446,7 @@ separate publication path, reusing BL-248 verification, BL-255 candidate identit
 and BL-262 evidence. Local provider doubles validate the implemented publisher;
 the first real publication and provider readback remain separate acceptance.
 
-- require GitHub `prerelease=true` and a canonical version below 1.0.0;
+- require an explicit approved publication class, with regular Latest allowed for unsuffixed `0.x.y` and denied for SemVer prerelease versions. Verify legacy prerelease-only scope and reject unknown or inconsistent authorization actions.
 - reject automatic publication on ordinary main merges;
 - reject unverified candidates and publication-time build, rebuild or repackaging;
 - bind VERSION, exact `v<VERSION>` tag target, SourceCommitSHA and ArtifactSHA256;
@@ -1457,12 +1458,12 @@ the first real publication and provider readback remain separate acceptance.
   needed BL-262 evidence, including its public-distribution binding;
 - test permission minimization, permission drift, separate release-write rights,
   read-only build/verification rights and secret-free diagnostics/evidence;
-- verify remote release identity, tag target, prerelease flag, evidence and exact
+- verify remote release identity, exact title, tag target, release class, Latest status, evidence and exact
   asset inventory/hashes by readback, including failed/ambiguous write outcomes
   with no blind retry;
 - preserve ordinary `0.x.y` without invented suffixes; an explicitly separate
   SemVer candidate version must match every canonical version surface;
-- reject stable/latest Version 1.0 claims; BL-363 success never passes BL-263.
+- keep the separate BL-263 Version 1.0 product and compatibility acceptance.
 
 #### BL-364 five-asset distribution target
 

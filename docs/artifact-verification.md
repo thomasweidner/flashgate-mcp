@@ -215,8 +215,8 @@ bytes locally without an additional remote upload. BL-262 owns supply-chain
 and rollback evidence; BL-363 consumes and carries or unambiguously binds the
 public-distribution evidence alongside the verified archives and checksums.
 
-BL-363 implements the manual path for persistent GitHub prereleases below 1.0.0 with
-`prerelease=true`. It must publish exactly the verified Windows/Linux x64/ARM64
+The BL-363 manual path publishes verified GitHub releases in the explicitly
+approved class. It must publish exactly the verified Windows/Linux x64/ARM64
 archive bytes, without build, rebuild, repackaging, or silent asset replacement.
 For a public candidate, release-relevant source and the dated canonical
 changelog entry are final before freeze; the exact `v<VERSION>` tag must target

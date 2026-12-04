@@ -39,7 +39,7 @@ Version 1.0 targets **Variant A: service-account roots** under BL-237.
 
 Version 1.0 also defines and implements backend-neutral interfaces, configuration validation, execution-context binding, and threat-model contracts required for **Variant B: per-user workers**, but does not implement the worker runtime.
 
-### Post-Version 1.0
+### Release-unassigned user-worker implementation
 
 Variant B may add broker-managed worker processes using the same native FlashGate binary under the authenticated user's OS identity. It requires a separate implementation gate, platform threat models, benchmark evidence, and cross-user security tests.
 
