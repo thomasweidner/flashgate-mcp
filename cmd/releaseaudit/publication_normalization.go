@@ -53,7 +53,7 @@ type normalizationProvider interface {
 
 func normalizationOriginal(dir string, original publicationPlan, anchor string) ([]publicationAsset, []publicationAsset, error) {
 	data, err := supplyJSON(original)
-	if err != nil || !hashPattern.MatchString(anchor) || supplyDigest(data) != anchor || original.Schema != "flashgate-publication-manifest/v1" || original.Authorization.Version != "0.3.0" || original.Tag != "v0.3.0" || original.Tag != "v"+original.Authorization.Version || validatePublicationAuthorization(original.Authorization) != nil || !hashPattern.MatchString(original.AuthorizationSHA256) || supplyDigest([]byte(original.Notes)) != original.Authorization.NotesSHA256 {
+	if err != nil || !hashPattern.MatchString(anchor) || supplyDigest(data) != anchor || original.Schema != "flashgate-publication-manifest/v1" || original.Authorization.Schema != publicationAuthorizationV1 || original.Authorization.Version != "0.3.0" || original.Tag != "v0.3.0" || original.Tag != "v"+original.Authorization.Version || validatePublicationAuthorization(original.Authorization) != nil || !hashPattern.MatchString(original.AuthorizationSHA256) || supplyDigest([]byte(original.Notes)) != original.Authorization.NotesSHA256 {
 		return nil, nil, errors.New("original v0.3.0 publication binding required")
 	}
 	a := original.Authorization

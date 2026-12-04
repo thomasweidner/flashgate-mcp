@@ -7,7 +7,8 @@ portable contributor documentation.
 
 Before a material change, inspect the current repository state and read:
 
-1. `BACKLOG.md` for the owning task and status;
+1. `BACKLOG.md` for product ownership and status, or the maintainer's assignment
+   for standalone maintenance and release work;
 2. `CONTRIBUTING.md` for contributor and validation requirements;
 3. `docs/architecture.md`, `docs/security.md`, and `docs/testing.md`;
 4. directly affected ADRs and technical documentation.
@@ -24,6 +25,11 @@ before retiring a document.
 
 ## Working rules
 
+- Admit a product backlog item only for a concrete FlashGate product requirement
+  with verifiable acceptance. Include the relevant tests, CI, documentation and
+  release work in that product item's acceptance. Track standalone development
+  infrastructure, documentation, release engineering and planning-rule work as
+  maintainer assignments under the [contributor scope](CONTRIBUTING.md#scope).
 - Keep changes inside one coherent, reviewable acceptance boundary.
 - For every new or materially changed technical BL, apply [the implementation contract](docs/planning/implementation-contract.md) and update [architecture traceability](docs/planning/architecture-traceability.md) in the same planning change. Identify architecture role, prerequisites/reuse, existing retrofit targets, and acceptance before implementation; an architecture change names affected current controls.
 - Preserve completed backlog work as history; do not reopen it implicitly.

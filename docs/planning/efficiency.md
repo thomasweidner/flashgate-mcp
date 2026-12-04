@@ -397,7 +397,7 @@ serves callers with a manifest-like set of path and identity expectations.
 
 A caller-requested fresh/strong verification re-evaluates the current metadata/content evidence required by the request. Reusable identity evidence or an internal cache may accelerate ordinary work, but a cached proof must not silently satisfy a request whose contract requires current bytes/state to be rechecked.
 
-Conditional read/not-modified behavior remains accepted post-Version 1.0 under `BL-217` because it is an optimization rather than a functional prerequisite. The later design may accept content identities or snapshot IDs for:
+Conditional read/not-modified behavior is a release-unassigned optimization under `BL-217`. The later design may accept content identities or snapshot IDs for:
 
 - full files and file ranges;
 - directory pages;
@@ -418,7 +418,7 @@ Efficiency validation should record physical-read/hash work, cache/identity reus
 
 ## Portable agent guidance
 
-Post-Version-1.0 `BL-350` publishes one optional FlashGate skill, not separate competing file/cache/search/process skills. Its small core teaches selection strategy—batch before scalar repetition, fields/ranges/pages before broad retrieval, verify-before-reread, conditional retrieval when supported, and resource handoff for large results—while progressive capability references hold filesystem, verification, search, process/execution, platform-storage, and recipe detail. Tool schemas remain the API authority and are not copied into the skill.
+`BL-350` owns one optional FlashGate skill, not separate competing file/cache/search/process skills. Its small core teaches selection strategy—batch before scalar repetition, fields/ranges/pages before broad retrieval, verify-before-reread, conditional retrieval when supported, and resource handoff for large results—while progressive capability references hold filesystem, verification, search, process/execution, platform-storage, and recipe detail. Tool schemas remain the API authority and are not copied into the skill.
 
 The skill detects released protocol/features and degrades to older supported behavior when an optimization is unavailable. It has no dependency on private governance, consumer `AGENTS.md`, task/handoff conventions, local organization paths, or a particular agent/orchestrator product, and it never grants authorization.
 
@@ -459,7 +459,7 @@ The efficiency architecture is accepted only when:
 - memory and CPU remain within approved Windows/Linux budgets;
 - cross-project results are reproducible and source versions are pinned;
 - safe read-only is the default profile;
-- optional post-Version-1.0 accelerators are not pulled into the initial release without evidence.
+- the owning accelerator passes its applicable acceptance and activation gates before it is shipped.
 
 ## Related documents
 

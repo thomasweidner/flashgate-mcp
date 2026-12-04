@@ -137,7 +137,7 @@ func adapterFixture(inventory string, families map[string]string, backlog string
 func TestAdapterBindings(t *testing.T) {
 	const inventory = "| Family | Public names | Owner | Milestone / state | Eligible capability / class | Adapter acceptance |\n" +
 		"|---|---|---|---|---|---|\n" +
-		"| Test | `future_tool` | BL-987 | Post-1.0 / CANDIDATE | Scoped / O | [Acceptance](#bl-220-native-tools) |\n" +
+		"| Test | `future_tool` | BL-987 | Unassigned / CANDIDATE | Scoped / O | [Acceptance](#bl-220-native-tools) |\n" +
 		"| Historical | `existing_tool` | BL-986 | 1.0 / IMPLEMENTED | Scoped / R | — |\n"
 	const native = "[Adapter acceptance](docs/planning/tool-adapters.md#bl-220-native-tools)"
 	const operations = "[Adapter acceptance](docs/planning/tool-adapters.md#bl-220-operations)"
@@ -167,7 +167,7 @@ func TestAdapterBindings(t *testing.T) {
 		{"missing applicability", strings.Replace(plan, "BL-988–BL-989", "BL-989", 1), backlog, "no matching applicability declaration: BL-988"},
 		{"duplicate applicability", strings.Replace(plan, "BL-988–BL-989", "BL-987–BL-989", 1), backlog, "Multiple adapter applicability declarations for BL-987"},
 		{"code example", plan, strings.Replace(backlog, native, "`"+native+"`", 1), "link to #adapter-acceptance-native-tools for BL-987"},
-		{"active implementation still requires acceptance", strings.Replace(plan, "Post-1.0 / CANDIDATE", "Post-1.0 / IMPLEMENTED", 1),
+		{"active implementation still requires acceptance", strings.Replace(plan, "Unassigned / CANDIDATE", "Unassigned / IMPLEMENTED", 1),
 			strings.Replace(strings.Replace(backlog, "**Planned**", "**In Progress**", 1), native, "Reuse BL-220", 1), "link to #adapter-acceptance-native-tools for BL-987"},
 		{"missing security evidence", strings.Replace(plan, "**authorization**", "**unrelated**", 1), backlog, "Missing or incorrect adapter acceptance evidence: authorization"},
 		{"weakened protected effects", strings.Replace(plan, "Deny protected reads, mutations and disclosure", "Log protected reads, mutations and disclosure", 1), backlog, "Missing or incorrect adapter acceptance evidence: protected-effects"},

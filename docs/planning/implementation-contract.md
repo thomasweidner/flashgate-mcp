@@ -3,8 +3,8 @@
 ## Authority and use
 
 This stable contract applies to every technical FlashGate backlog item, including
-protocol, security, domain, runtime, release, validation, and accepted Post-1.0
-work. [BACKLOG.md](../../BACKLOG.md) owns the ID, status, sprint or Post-1.0
+protocol, security, domain, runtime, release, validation, and future
+work. [BACKLOG.md](../../BACKLOG.md) owns the ID, status, sprint and optional release
 placement, and task-specific acceptance. [Architecture](../architecture.md),
 [security](../security.md), the relevant [ADRs](../adr/README.md), and detailed
 plans own their respective designs. The [architecture traceability matrix](architecture-traceability.md)
@@ -26,9 +26,10 @@ BL-173 obligations in canonical consumer rows. BL-170, BL-177 through BL-180,
 BL-187, BL-243, BL-306 and BL-313 own their respective documentation and
 governance dispositions. BL-315 owns later closure-evidence checks, BL-368
 owns navigation preservation and BL-369 consumes applicable release evidence.
-BL-263 alone implements and activates the reusable stable release check,
-with positive and negative tests bound to the exact candidate and release
-state. See [release acceptance](release-scope.md#version-10-release-gate).
+Regular publication requires exact-candidate verification of the public policy
+and its operational evidence under the [release acceptance](release-scope.md#public-release-strategy).
+BL-263 owns the reusable check in the Version 1.0 gate, with positive and
+negative tests bound to the exact candidate and release state.
 
 ### Technical readiness
 
@@ -85,8 +86,8 @@ gate. Keep each completed owner closed.
 Any owner that adds or materially changes a public tool, schema, effective
 profile or capability composition, protocol revision, entry instructions, or
 adapter that affects the public wire contract inherits
-[BL-215 catalog acceptance](#bl-215-catalog-and-entry-budget-binding), including
-Post-1.0 owners. An internal-only adapter records that its catalog and entry
+[BL-215 catalog acceptance](#bl-215-catalog-and-entry-budget-binding). An
+internal-only adapter records that its catalog and entry
 delta is absent and measures its own affected cost under its existing contract.
 
 ## Release-unassigned protocol, integrity, and capabilities
@@ -1608,14 +1609,14 @@ creates no universal tool requirement or new hard prerequisites.
 | Filesystem — BL-036–BL-067, BL-346 | Extend `internal/fs` and the existing `internal/security` path guard. Use named root IDs and relative paths, bounded reads/writes/trees, existing hash and tree primitives, and the shared result lifecycle. Migrate the current eight-tool contracts where their owners require it. |
 | Search — BL-068–BL-082 | Extend the accepted `search_paths` and `search_text` public families over confined roots, bounded scanning, pages, and context-bound cursors. Pure Go is the portable baseline. Do not add a public tool per backlog row. |
 | Operations and jobs — BL-084–BL-099, BL-164 | Own one generic bounded lifecycle, quotas, cancellation, TTL, cleanup, and fair scheduling. Consume policy and execution context before creating state. Keep domain meaning in domains; reuse BL-090 storage. |
-| Process — BL-113–BL-135, BL-162, BL-165, BL-252–BL-254 | Reuse execution context and Operations for owned handles, bounded output, cancellation, and cleanup. External PID control is separate Post-1.0 scope. Do not use a PID alone as authority. |
+| Process — BL-113–BL-135, BL-162, BL-165, BL-252–BL-254 | Reuse execution context and Operations for owned handles, bounded output, cancellation, and cleanup. External PID control requires its own separate acceptance. Do not use a PID alone as authority. |
 | Typed execution and Native Tool adapters — BL-136–BL-152, BL-167–BL-170, BL-220, BL-353 | Resolve server-approved command IDs to executables and typed argv, with limits, redaction, and OS isolation. Native Tool adapters are optional, policy-constrained accelerators, never public aliases or interpreter/raw-shell passthrough. |
-| System information — BL-062, BL-153–BL-158 | Expose only scoped, explicitly released facts through domain and OS adapters; filter environment and identity data, bound results, and retain Post-1.0 network/administrative decisions outside Version 1.0. |
+| System information — BL-062, BL-153–BL-158 | Expose only scoped, explicitly released facts through domain and OS adapters; filter environment and identity data, bound results, and keep separate network and administrative decisions with their respective owners. |
 | Runtime and service modes — BL-221–BL-232, BL-234–BL-238, BL-240–BL-244, BL-341, BL-370 | Keep one core behind direct STDIO and local proxy/service transports. Consume BL-233's validated configuration per runtime role. BL-236 owns backend-neutral dispatch. Variant A service account is the Version 1.0 backend; unsupported user-worker selection fails closed. Preserve host ownership and stdout purity. |
 | Release, artifacts, and validation — BL-203–BL-204, BL-215–BL-216, BL-241–BL-263, BL-305–BL-315, BL-363, BL-364, BL-366, BL-367, BL-369 | Reuse root `VERSION`, BL-245 changelog/tag semantics, BL-248 verification and current CI gates. BL-255 builds/verifies candidates, then promotes the exact bytes locally with immutable identity and no additional remote publication. BL-262 supplies evidence/rollback controls. BL-363 consumes verified candidates and evidence for explicit persistent public pre-1.0 GitHub prereleases with `prerelease=true`, exact version/source/artifact identity, no publication-time rebuild or silent asset replacement, minimal separate release-write permissions, and remote readback. Finalize release-relevant source and dated changelog notes before public candidate freeze. BL-263 separately requires stable Version 1.0 traceability/gate closure and reuses the publication foundation; prerelease success never passes that gate. Retrofit the tag-gated build/validation path, transient Actions-artifact handoff and public download guidance. BL-364 owns the accepted five-asset distribution target for all releases including v0.3.0: four original archives and shared SHA256SUMS, preserving complete verification and required temporary evidence within regular Actions retention. Release-unassigned BL-366 owns SBOM security management; release-unassigned BL-367 owns GitHub-native signed attestations. Neither blocks a release or is implicitly implemented here; see the task bindings below. |
 | Response and benchmark quality — BL-172–BL-173, BL-177–BL-179, BL-205, BL-317–BL-323, BL-325–BL-329 | Reuse current benchmark schemas, deterministic workflow/corpus controls, host/platform evidence, and documentation gates. Strengthen checks at their existing owners without weakening result, supply-chain, platform, or public documentation truth; no benchmark result itself authorizes product behavior. |
 | Platform claims and native release validation — BL-331, BL-384 | BL-331 applies the existing metadata, verification and test authorities to distinguish current ARM64 cross-build evidence from planned native evidence. BL-384 retrofits the existing CI and release paths and supplies evidence for the same contracts. See the [BL-384 binding](#bl-384-native-arm64-ci-and-release-validation). |
-| Accepted Post-1.0 capabilities — Post-1.0 workstream BLs in BACKLOG.md | Inherit the same context, root, authorization, domain, state, result, adapter, and validation contracts. A later milestone does not relax them or imply current implementation. Detailed names and adapter boundaries live in [tool adapters](tool-adapters.md). |
+| Accepted future capabilities — release-unassigned workstreams in BACKLOG.md | Inherit the same context, root, authorization, domain, state, result, adapter, and validation contracts. Apply the same gates whenever the capability is scheduled. Detailed names and adapter boundaries live in [tool adapters](tool-adapters.md). |
 | Documentation navigation tooling — BL-368 | Independent release-unassigned development tooling, outside the product runtime and release-security owners. Reuse completed documentation validation and extend its local/read-only CI consumers under the [BL-368 binding](#bl-368-documentation-navigation); no hard dependency on BL-365 or release obligation. |
 
 <a id="bl-100-functional-capability-model"></a>
@@ -1905,7 +1906,7 @@ and an identified owner. BL-373 owns authorized configuration changes.
 
 Backlog applicability: BL-373.
 
-**Role and prerequisites.** Post-1.0 application and authorization owner.
+**Role and prerequisites.** Release-unassigned application and authorization owner.
 Implementation requires BL-233 (typed model and validation), BL-374
 (protected source binding), BL-236 (trusted
 caller and execution context), BL-159 (central authorization), BL-110
@@ -2002,7 +2003,7 @@ release-unassigned owner does not block existing prereleases or stable BL-263.
 
 Backlog applicability: BL-370.
 
-**Architecture role and prerequisites.** Separate accepted Post-1.0
+**Architecture role and prerequisites.** Separate accepted
 transport/host/security implementation owner. Reuse BL-224 transport/core
 separation, BL-233 effective configuration, BL-204 exact-revision
 conformance/snapshot tests, BL-212 schema
@@ -2051,7 +2052,7 @@ before adding behavior. Extend these owners rather than creating a second
 general documentation engine. BL-365 is the separate onboarding owner in SPR-048;
 its manual README navigation can change without this tooling. Neither BL is a
 hard predecessor of the other, and neither may block the other's completion.
-No sprint, Version 1.0 or Post-1.0
+No sprint or product release
 commitment or release gate is introduced.
 
 **Retrofits and public contract.** Later separately authorized implementation
@@ -2098,6 +2099,30 @@ concrete successor. The present registration closes only its planning action;
 BL-368 remains Planned until separately authorized implementation and validation
 complete. It creates no product/release artifact, migration or active security
 change and leaves BL-365 and completed owners unchanged.
+
+## Regular release publication
+
+Release engineering operates the existing GitHub publication adapter. Regular
+publication reuses the version, artifact, exact-candidate, supply-chain,
+publisher and distribution contracts from BL-245, BL-248, BL-255, BL-262,
+BL-363, BL-364 and BL-372. The manual workflow on main, authorization and
+continuation readers, release metadata readback, public download verifier and
+documentation checks cover the same original archives and five-asset inventory.
+
+The authorization schema and exact action bind the publication class. Legacy
+actions retain their prerelease scope. A regular Latest release requires the
+new explicit action and a version without a SemVer prerelease identifier.
+Check class, title and Latest by provider readback. Bind continuations to the
+original manifest, its class and an independently approved empty draft. Keep
+the run-history and one-shot guards, workflow identity and permissions. Review
+and test all provider effects offline. Shipped functionality must satisfy its
+applicable gates. BL-263 retains its distinct Version 1.0 product acceptance.
+
+Keep placement validation aligned with optional release assignments, existing
+sprint identities and hard prerequisites. Independently review and integrate
+publisher changes before using them. For a separately authorized metadata
+reclassification, complete the [release acceptance](release-scope.md#public-release-strategy)
+against the original release, notes, platform maturity and five asset identities.
 
 <a id="bl-363-implementation-binding"></a>
 
@@ -2151,7 +2176,7 @@ and the canonical full-work-item completion transition. No product,
 VERSION, CHANGELOG, candidate or binary bytes change in this closure; accepted
 technical/platform evidence remains applicable. Historical failed-attempt causes
 remain unproven without leaving a current publication-acceptance failure.
-This prerelease does not satisfy BL-263; stable publication remains BL-263.
+This prerelease is historical evidence. BL-263 retains Version 1.0 acceptance.
 
 ## BL-364 planning binding
 
@@ -2412,7 +2437,7 @@ ID detail reads are separate. No provider call is authorized by local developmen
 Use offline fixtures and local HTTP servers for validation. Existing Dependabot
 remains complementary without an alert API, new scopes or credentials.
 
-Candidate verification and confirmed successful prerelease publication each
+Candidate verification and confirmed successful publication each
 invoke a separate informative assessment. The existing candidate dispatch and
 local CLI are the manual routes. Findings of every severity and provider errors
 create no commit, PR, merge or release gate; existing integrity/build/test gates

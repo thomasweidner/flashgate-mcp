@@ -2,7 +2,7 @@
 
 ## Authority and dependency semantics
 
-This living matrix maps accepted Version 1.0, Post-1.0, and release-unassigned
+This living matrix maps accepted and release-unassigned
 architecture requirements to technical prerequisites, reuse, retrofit,
 validation and closure evidence. [BACKLOG.md](../../BACKLOG.md) owns the
 implementation items, statuses, milestones and task-specific acceptance.
@@ -28,6 +28,11 @@ also inherits its owner's focused tests and `T`.
 
 ## Release and protocol contracts
 
+The [regular publication contract](implementation-contract.md#regular-release-publication)
+traces maintainer-owned release engineering to the existing candidate,
+supply-chain, publisher and distribution controls. The release acceptance uses
+the exact candidate and preserves the independent BL-263 product milestone.
+
 | Requirement / authority | Owner BL | Hard predecessors | Reuse / later consumers | Current retrofit target | Validation / gate | Target closure |
 |---|---|---|---|---|---|---|
 | Exact revision conformance and schema snapshots (A, R, ADR MCP compatibility) | BL-204 | BL-200, BL-201 | Reuse completed BL-202/207/208; BL-257 consumes snapshots; BL-219 later consumes the revision contract | Runtime registry, `internal/protocol` and `cmd/server` default/read-only wire paths; no unsupported advertisement | [BL-204 binding](implementation-contract.md#bl-204-conformance-binding), native wire/snapshot/completeness mutations and pinned official applicability | Reviewed complete snapshots per revision/profile; official execution limitations explicit; candidate remains disabled until BL-212/219 pass |
@@ -36,7 +41,7 @@ also inherits its owner's focused tests and `T`.
 | MCP contract enforcement in CI (T, R) | BL-257 | BL-204, BL-212 | Reuse `mcpcheck`, registry and catalog parity, schema validation, and the owner-maintained conformance matrix | Existing Windows/Linux test job and workflow policy checks | [BL-257 binding](implementation-contract.md#bl-257-ci-enforcement-binding) | Missing executable coverage, failed/skipped checks, or unaccepted contract drift blocks CI; intentional diffs require independent review |
 | Typed result contracts and single transmission (A, R, ADR efficiency contracts) | BL-213 | BL-201, BL-204, BL-212, BL-257 | BL-214 metrics and BL-218 handoff consume the contract. BL-090 supplies storage to BL-218 | Tool interface, registry, result adapter, `read_file`, `list_directory`, and six metadata tools | [BL-213 binding](implementation-contract.md#bl-213-tool-result-contract), per-variant wire coverage and existing CI gate | Adapter-derived payload metadata, lossless UTF-8, pre-serialization bounds, bounded metadata parity, and fail-closed registration |
 | Useful-byte and wire-amplification metrics (A, T) | BL-214 | BL-213 | Reuse BL-189–BL-199 and BL-204/212/257. BL-258 extends enforcement to resource delivery | Existing MCP conformance harness, serializers and benchmarks | BL-214, BL-258 | Exact executable variant, profile, revision, fixture and budget parity in ordinary Go tests |
-| Exact response-size and error regressions (A, T) | BL-205 | BL-203, BL-213, BL-214, BL-215 | Reuse conformance, typed results, wire measurement and hard budgets. Each Version 1.0 and Post-1.0 wire owner extends its own coverage | Existing MCP conformance cases, STDIO capture and wire budget bindings | [BL-205 binding](implementation-contract.md#bl-205-response-size-regressions), then each implementing BL | Exact framed bytes, independent semantics and redaction, applicable error cases and fail-closed fixture parity |
+| Exact response-size and error regressions (A, T) | BL-205 | BL-203, BL-213, BL-214, BL-215 | Reuse conformance, typed results, wire measurement and hard budgets. Each wire owner extends its own coverage | Existing MCP conformance cases, STDIO capture and wire budget bindings | [BL-205 binding](implementation-contract.md#bl-205-response-size-regressions), then each implementing BL | Exact framed bytes, independent semantics and redaction, applicable error cases and fail-closed fixture parity |
 | Catalog and entry budgets (A, R, TA) | BL-215 | — | Reuse the available BL-214 wire harness, existing benchmark references and BL-204/207/208/212/213/257 contracts. BL-103/110 compositions, BL-216 instructions, BL-219 metadata/fingerprints, BL-256 comprehensive enforcement, and each later public wire owner consume the budgets | Extend existing catalog, initialize and discover wire gate and planned public inventory | BL-215, then the owning BL | Actual path and field budgets, finite effective composition, owner/milestone parity and fail-closed fixture coverage |
 | Native adapter policy and no-interpreter source gate (A, S, T, TA; [binding](implementation-contract.md#bl-220-adapter-acceptance-binding)) | BL-220 | — | Existing Go filesystem, PathGuard, domain interfaces and doccheck/CI. [Successor families](tool-adapters.md#bl-220-successor-acceptance) bind actual owners in BACKLOG.md. | Check current product dependency graphs and exact family applicability against all bound backlog owners and the public inventory. BL-102/107/224/236 retain their runtime retrofits. | Source graph, wrong-family, missing internal acceptance and inventory drift negatives, native Windows/Linux gates and independent review. BL-151/152 add launch-specific coverage and BL-242 adds artifact/mode evidence. | Policy and static evidence delivered early. BL-163 and the Managed Process/typed execution owners implement effective runtime policy. Native Tool, platform and provider owners prove their own activation. |
 | Current-version candidate and exact-byte local promotion (R, T) | BL-255 | BL-245, BL-248 | BL-262 later consumes verified identity; `current` is an optional alias | `current-version-candidate.yml`, existing BL-248 verifiers and `cmd/releaseaudit` record/manifest/promotion commands; release workflow naming parity | Focused source, matrix, report-binding and exact-byte tests; local quality gates; hosted four-target run and independent review passed for PR #303 | Verified VERSION/commit/hash bytes promoted unchanged; local step makes no additional remote/public upload |
@@ -157,7 +162,7 @@ emit a derived result or trigger an indirect effect must prove protection.
 | Synchronous command wrapper (A, S, TA) | BL-143 | BL-142, BL-151, BL-163, BL-220, BL-239 | Reuse the one activated launch boundary | No current command engine | Synchronous results, matching denial and lifecycle | Productive wrapper over Managed Process. |
 | Scoped system information (A, S, TA) | BL-062, BL-153–BL-157 | BL-159, BL-236 | Reuse domain/context/redaction | No current system-information domain | BL-158, BL-241 | Explicit fields and bounded redacted results |
 | Direct/proxy/service host modes (A, R, ADR runtime modes/host lifecycle) | BL-221–BL-231, BL-234–BL-235, BL-237–BL-238, BL-341 | BL-166, BL-233, BL-236, BL-239, BL-374 | One core behind STDIO/local IPC; BL-223 explicit CLI creation using the BL-233 template and shared schema; BL-228/229 endpoint policy; BL-230/231 OS-provisioned installation paths and role-bound protection; Variant A only for Version 1.0 | Current `cmd/server` direct STDIO | BL-241–BL-244, BL-263 | Local-only modes, trusted peer identity, stdout purity and cleanup |
-| User-scoped persistent host (A, S, R, ADR runtime modes) | BL-232 | BL-233 | Reuse native host/lifecycle contracts and load under the executing user's identity | Current direct user STDIO bootstrap; no persistent user host | BL-232 native identity, lifecycle, configuration and orphan tests | Post-1.0 host with the user-role default or an explicitly bound trusted path |
+| User-scoped persistent host (A, S, R, ADR runtime modes) | BL-232 | BL-233 | Reuse native host/lifecycle contracts and load under the executing user's identity | Current direct user STDIO bootstrap; no persistent user host | BL-232 native identity, lifecycle, configuration and orphan tests | Persistent user host with the user-role default or an explicitly bound trusted path |
 | Multi-client security/lifecycle integration (A, S, T) | BL-241 | BL-090, BL-159, BL-166, BL-239, BL-341, BL-374 | Validates integrated host and domains | Direct-mode smoke baseline | BL-241, BL-263 | Cross-client, ownership, host-lifecycle and native configuration-protection evidence |
 | Native ARM64 platform CI and release validation (A, S, R, T; [BL-384 contract](implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)) | BL-384 | BL-331, BL-110/111, BL-159/160/161/166/171/220/236/239, BL-248/255/262/352/363/364/372 | Reuse the shared native test, effective catalog, discovery, security, artifact and exact-byte publication contracts | x64-hosted product CI, candidate and tagged build jobs, and platform/archive verifier consumers | BL-384, BL-242, BL-263; BL-369 consumes actual platform results when available | Preserve x64 gates and cross-build. Execute applicable native Windows/Linux ARM64 tests and verify exact candidate bytes before separate platform promotion. BL-367 attestations remain separate. |
 | Windows/Linux mode release validation (R, T) | BL-242 | BL-241, BL-384 | Consumes direct/proxy/service artifacts and shared native platform CI | Platform CI and service asset plans | BL-242, BL-263 | Native mode parity, no interpreter and assets verified |
@@ -203,7 +208,7 @@ release asset.
 
 ## Future HTTP MCP transport
 
-BL-370 is explicitly Post-Version-1.0. Its later implementation must decide
+BL-370 is release-unassigned. Its implementation must decide
 HTTP-facing architecture and security separately, reuse the conformance test
 contract and block activation until every advertised revision/transport pair
 passes.
@@ -216,7 +221,7 @@ passes.
 
 | Requirement / authority | Owner BL | Hard predecessors | Reuse / later consumers | Current retrofit target | Validation / gate | Target closure |
 |---|---|---|---|---|---|---|
-| [Authorized MCP configuration management](implementation-contract.md#bl-373-authorized-mcp-configuration-management) (A, S, T, TA) | BL-373 | BL-110, BL-159, BL-166, BL-233, BL-236, BL-374 | Extend the one typed model, trusted context, root/profile/capability policy, effective catalog and audit; BL-370 may consume the management API after HTTP gates | Extend BL-233's typed configuration and BL-374's protected immutable snapshot and the existing authorized MCP dispatch; no current management API | [BL-220 context and policy](tool-adapters.md#bl-220-context-and-policy); native Windows/Linux security, negatives, conflict/CAS and readback, failure/restart consistency, authorized transport integration | Post-1.0 dedicated server-authorized redacted views and previewed, server-authorized snapshot activation and optional persistence through one core; optional MCP Apps UI uses the same policy |
+| [Authorized MCP configuration management](implementation-contract.md#bl-373-authorized-mcp-configuration-management) (A, S, T, TA) | BL-373 | BL-110, BL-159, BL-166, BL-233, BL-236, BL-374 | Extend the one typed model, trusted context, root/profile/capability policy, effective catalog and audit; BL-370 may consume the management API after HTTP gates | Extend BL-233's typed configuration and BL-374's protected immutable snapshot and the existing authorized MCP dispatch; no current management API | [BL-220 context and policy](tool-adapters.md#bl-220-context-and-policy); native Windows/Linux security, negatives, conflict/CAS and readback, failure/restart consistency, authorized transport integration | Dedicated server-authorized redacted views and previewed, server-authorized snapshot activation and optional persistence through one core; optional MCP Apps UI uses the same policy |
 
 ## Release-unassigned security contracts
 
@@ -232,7 +237,7 @@ authorization.
 ## Release-unassigned documentation tooling
 
 BL-368 is an independent Planned development-tooling owner, with no sprint,
-Version 1.0 or Post-1.0 assignment and no release-blocking role. BL-365 remains
+product release assignment and no release-blocking role. BL-365 remains
 the separate onboarding owner in SPR-048; neither is a hard predecessor of the other. Registration
 implements no generator, README change or CI behavior.
 
@@ -258,7 +263,7 @@ delivery order.
 | Process, typed command and system | BL-113–BL-118 and BL-122–BL-128 apply BL-162's process separation. BL-136/137/143/150–BL-152/163 apply typed execution requirements. BL-062 and BL-153–BL-158 apply system and future network requirements. | BL-135 checks managed handle and grant lifetime. BL-151 uses the same inputs at activation. BL-152/253 verify denial with real support. Native isolation and egress controls remain separate. |
 | Named-root and typed-command discovery | BL-352/353 consume existing authorized root and command mappings. | Verify that available but unauthorized roots and commands stay hidden. |
 | Service, transport and providers | BL-224/225/228/229/234/236/241/370 preserve common requirements. BL-184 owns approved provider declarations. BL-169/181/183/188/313 bind trust and dispatch separately. | Exercise denial across transport and backend changes. Test available, installed or trusted providers with missing grants. |
-| Post-1.0 domain rights | BL-345/347–BL-349/351/354–BL-362/373 own any new functional definitions and concrete operation mappings. | Retain read/mutation, platform and risk distinctions. Combine applicable operand rights and verify that technical support confers no grants. |
+| Future domain rights | BL-345/347–BL-349/351/354–BL-362/373 own any new functional definitions and concrete operation mappings. | Retain read/mutation, platform and risk distinctions. Combine applicable operand rights and verify that technical support confers no grants. |
 
 Every material Version 1.0 architecture/contract/gate has an explicit row or
 validation/closure reference. Documentation-only and continuous maintenance
@@ -267,7 +272,7 @@ prove an architecture requirement is traced. BL-315 task-local validation
 checks hard-edge cycles and sprint inversions separately from exact sprint
 ownership, contract-family coverage, and material matrix coverage.
 
-Accepted Post-1.0 workstream owners inherit the same context, root,
+Accepted release-unassigned workstream owners inherit the same context, root,
 authorization, state, result, adapter, and validation contracts when
 scheduled. They remain outside BL-263's Version 1.0 feature scope and are not
 hard predecessors in the Version 1.0 graph.

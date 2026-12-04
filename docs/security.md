@@ -406,7 +406,7 @@ Version 1.0 security work includes:
 - audit lifecycle and end-to-end correlation;
 - supply-chain and release evidence.
 
-Post-Version-1.0 security work includes the Variant B user-worker implementation, user-scoped persistent hosts, BL-217 conditional-read/cache semantics, optional accelerators, and any external provider ecosystem. Future owners `BL-345`, `BL-347`–`BL-349`, and `BL-351` require separate threat models and negative tests before implementation: placeholder hydration/offline and reparse escapes; watch queue overflow, owner binding and restart; archive traversal, link escape, expansion bombs and partial cleanup; allowlisted settings disclosure; and compression mutation authorization/inheritance. BL-217 additionally requires cross-principal/profile/root/backend cache-partition tests, stale/invalidation races, current-authorization rechecks, hash-as-capability negatives, and proof that fresh/strong requests do not accept cached evidence when current state is required. The portable agent skill `BL-350` may explain these controls but grants none of them.
+Accepted future security work includes the Variant B user-worker implementation, user-scoped persistent hosts, BL-217 conditional-read/cache semantics, optional accelerators, and any external provider ecosystem. Future owners `BL-345`, `BL-347`–`BL-349`, and `BL-351` require separate threat models and negative tests before implementation: placeholder hydration/offline and reparse escapes; watch queue overflow, owner binding and restart; archive traversal, link escape, expansion bombs and partial cleanup; allowlisted settings disclosure; and compression mutation authorization/inheritance. BL-217 additionally requires cross-principal/profile/root/backend cache-partition tests, stale/invalidation races, current-authorization rechecks, hash-as-capability negatives, and proof that fresh/strong requests do not accept cached evidence when current state is required. The portable agent skill `BL-350` may explain these controls but grants none of them.
 
 ## Accepted Target Security Architecture
 
@@ -511,7 +511,7 @@ Later owners reuse the common contract and supply additional evidence under
 their own BL. FlashGate covers actions it initiates. Independent OS actions
 and out-of-band administration remain under OS and administrator control.
 
-Planned Post-1.0 [BL-373 configuration management](planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management)
+Planned [BL-373 configuration management](planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management)
 requires an explicitly authorized effective catalog and server-side checks for
 viewing, preparing, and committing changes. Enforce current authorization and
 configuration version at commit time. Only the dedicated management route
@@ -648,9 +648,9 @@ The root model includes current and planned controls for:
 - process working-directory permission;
 - service execution backend.
 
-Version 1.0 system-service roots support `service-account`. A reserved `user-worker` root must fail closed until the post-Version-1.0 backend exists. Tool input cannot choose the backend.
+Version 1.0 system-service roots support `service-account`. A reserved `user-worker` root must fail closed until the BL-240 backend passes its activation gates. Tool input cannot choose the backend.
 
-Deprecated MCP Roots is never authoritative and is post-Version-1.0 compatibility work only.
+Deprecated MCP Roots is never authoritative and remains a separately gated compatibility option.
 
 #### Path exclusion boundary
 
@@ -753,7 +753,7 @@ The server enforces:
 
 Server-started processes receive opaque handles. PIDs are diagnostic only and cannot be the sole authority because PID reuse may target the wrong process.
 
-Default control is limited to server-managed processes. External PID control is post-Version 1.0 and requires a separate high-risk capability and threat model.
+Default control is limited to server-managed processes. External PID control requires a separate high-risk capability and threat model.
 
 stdout and stderr are separately bounded. Command lines, environments, and output are minimized and redacted.
 
@@ -825,7 +825,7 @@ Version 1.0 command execution uses server-defined command IDs. A definition fixe
 
 The server constructs argv. Standard profiles do not accept a free shell string, response files, arbitrary config overrides, unapproved hooks/plugins/loaders, or uncontrolled environment inheritance.
 
-Interactive shell and process input remain post-Version 1.0.
+Interactive shell and process input require separate approval and activation.
 
 ### Native OS and interpreter boundary
 
@@ -864,7 +864,7 @@ Version 1.0 plans Variant A service-account roots:
 - OS operation under the service account;
 - audit records include caller and effective backend identity.
 
-Version 1.0 defines interfaces and the threat model for Variant B user workers, but the worker is post-Version 1.0.
+Version 1.0 defines interfaces and the threat model for Variant B user workers, and BL-240 owns separate worker implementation and activation.
 
 Variant C shared-process impersonation is prohibited. FlashGate does not switch caller credentials inside the shared Go service process.
 
@@ -970,8 +970,9 @@ and candidate rollback must not remove an exchanged stage or unknown target.
 Caller-controlled roots must remain free of concurrent writes. These checks do
 not turn a path-based rename into an atomic defense against a concurrent owner.
 
-BL-363 implements the SPR-048 public pre-1.0 GitHub prerelease path after BL-255
-verified candidates and BL-262 supply-chain/rollback evidence. Publication is
+BL-363 established the GitHub prerelease path after BL-255 verified candidates
+and BL-262 supply-chain and rollback evidence. [Regular releases](planning/release-scope.md#public-release-strategy)
+use the same path with explicit regular release approval. Publication is
 an explicit external/remote write boundary. Build and verification keep minimal
 read-only repository permissions; the separate manual publication job receives
 only the release-write rights it needs, never `write-all` or unnecessary
@@ -991,7 +992,7 @@ Reject release, tag, hash, asset, required-evidence and permission drift
 fail-closed before writing; never silently overwrite, replace or delete a
 published asset. Publication performs no build, rebuild or repackaging.
 Remote readback verifies release identity, exact `v<VERSION>` target,
-`prerelease=true`, evidence and asset inventory/hashes. A failed or ambiguous
+the explicitly authorized publication class, Latest status, evidence and asset inventory/hashes. A failed or ambiguous
 write stops automatic retries and requires readback/reconciliation before a
 separately authorized attempt. BL-363 owns these implementation and negative
 test obligations. The releaseaudit adapter uses an exclusively created,
@@ -1017,8 +1018,9 @@ The [publication contract](prerelease-publication.md) describes the external
 authorization and recovery boundary. Version 0.3.0 has independently accepted
 public release and exact-byte download evidence; future releases must establish
 their own complete evidence.
-BL-263 retains the independent stable Version 1.0 gate and stable publication;
-pre-1.0 publication permits no stable/latest claim.
+Regular releases can publish as GitHub Latest before Version 1.0 after their
+applicable security and release gates pass. BL-263 retains the independent
+Version 1.0 milestone gate.
 
 The accepted BL-364 target preserves full BL-248/255/262 verification while
 changing public distribution to exactly five assets for every release, including
@@ -1100,7 +1102,7 @@ Version 1.0 requires:
 - atomic update/rollback guidance;
 - no silent automatic update;
 - verification of the [public security policy](../SECURITY.md#release-policy)
-  and its operational evidence under the [stable release gate](planning/release-scope.md#version-10-release-gate).
+  and its operational evidence for the exact regular release.
 
 Build identity is provenance metadata, not a code signature. Release mode
 fails closed unless the exact version tag is checked out and the tree is
@@ -1187,7 +1189,7 @@ Version 1.0 cannot release until:
 
 ## Deferred Security Decisions
 
-Post-Version-1.0 decisions include:
+Separate security decisions include:
 
 - Variant B user-worker implementation details;
 - user-scoped persistent hosting;

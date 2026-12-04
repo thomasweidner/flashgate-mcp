@@ -15,7 +15,7 @@ FlashGate expands host functionality only when the result remains consistent wit
 - optional adapters add implementation capability, not authorization authority;
 - no mandatory interpreter runtime, remote listener, implicit elevation, or arbitrary plugin loading.
 
-The implemented baseline has eight filesystem operations and two named-root discovery tools. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog's sprint sequence and Post-1.0 workstream table determine release placement independently of owner status.
+The implemented baseline has eight filesystem operations and two named-root discovery tools. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog records sprint and optional release placement independently of owner status. Release-unassigned capabilities keep their technical and activation gates.
 
 ## 2. Public naming contract
 
@@ -404,7 +404,7 @@ Backlog applicability: BL-153–BL-158.
 
 The canonical planned public name is `get_system_info`, not `system_info`. Related V1 candidates remain `get_disk_usage` and `get_environment_info` with strict field allowlists/redaction.
 
-`BL-158` owns post-Version-1.0 network observation/probe planning and must separate:
+`BL-158` owns release-unassigned network observation/probe planning and must separate:
 
 - `network.observe`;
 - `network.probe`;
@@ -492,7 +492,7 @@ A local write inside a sync root may later propagate externally. FlashGate may r
 
 ### 7.4 Availability mutation
 
-Post-1.0 candidate public tool:
+Release-unassigned candidate public tool:
 
 - `set_path_availability`
 
@@ -806,7 +806,7 @@ audit_integrity = none | hash_chain
 
 `none` preserves the base audit lifecycle without chain evidence. `hash_chain` adds the integrity evidence described below without changing authorization or making the audit store immutable.
 
-Post-Version-1.0 candidates:
+Release-unassigned candidates:
 
 - `get_audit_status`
 - `query_audit_events`
@@ -885,7 +885,7 @@ narrower gate. All planned platform availability remains subject to proof.
 | Path/filesystem | `hash_paths` | BL-048 | 1.0 / PLANNED | Filesystem read / F | [Acceptance](#bl-220-filesystem) |
 | Path/filesystem | `compare_paths`, `verify_paths` | BL-346 | 1.0 / PLANNED | Filesystem read / F | [Acceptance](#bl-220-filesystem) |
 | Path/filesystem | `apply_filesystem_plan` | BL-056 | 1.0 / PLANNED | Bounded filesystem plan and operation-specific permissions / F | [Acceptance](#bl-220-filesystem) |
-| Path/filesystem | `get_path_security`, `set_path_security` | BL-359 | Post-1.0 / PLANNED | Separate security inspection and high-risk mutation / O | [Acceptance](#bl-220-system-and-platform) |
+| Path/filesystem | `get_path_security`, `set_path_security` | BL-359 | Unassigned / PLANNED | Separate security inspection and high-risk mutation / O | [Acceptance](#bl-220-system-and-platform) |
 | Directory | `list_directory` | BL-002 | 1.0 / IMPLEMENTED | Filesystem read / R | — |
 | Directory | `create_directory` | BL-002 | 1.0 / IMPLEMENTED | Filesystem write / F | — |
 | Directory | `get_directory_size` | BL-061 | 1.0 / PLANNED | Filesystem read / F | [Acceptance](#bl-220-filesystem) |
@@ -895,11 +895,11 @@ narrower gate. All planned platform availability remains subject to proof.
 | File | `edit_file` | BL-050 | 1.0 / PLANNED | Filesystem write / F | [Acceptance](#bl-220-filesystem) |
 | Search | `search_paths` | BL-069 | 1.0 / PLANNED | Root-scoped search / O | [Acceptance](#bl-220-search) |
 | Search | `search_text` | BL-072 | 1.0 / PLANNED | Root-scoped content search / O | [Acceptance](#bl-220-search) |
-| Path watch | `start_path_watch`, `read_path_watch_events`, `stop_path_watch` | BL-347 | Post-1.0 / PLANNED | Root-confined watch and handle ownership / O | [Acceptance](#bl-220-system-and-platform) |
-| Archive | `list_archive_formats`, `get_archive_info`, `list_archive_entries`, `read_archive_entry`, `verify_archive`, `create_archive`, `extract_archive` | BL-348 | Post-1.0 / PLANNED | Format and operation capability, including destination write for mutations / O | [Acceptance](#bl-220-native-tools) |
-| Content compression | `list_compression_formats`, `compress_file`, `decompress_file` | BL-354 | Post-1.0 / PLANNED | Codec capability and operation-specific read/write / O | [Acceptance](#bl-220-native-tools) |
-| Storage/path attributes | `set_path_compression`, `set_path_encryption` | BL-351 | Post-1.0 / PLANNED | Filesystem support and explicit mutation, with separate high-risk encryption / O | [Acceptance](#bl-220-system-and-platform) |
-| Storage/path attributes | `set_path_availability` | BL-345 | Post-1.0 / CANDIDATE | Cloud availability mutation with proven platform/provider support / O | [Acceptance](#bl-220-system-and-platform) |
+| Path watch | `start_path_watch`, `read_path_watch_events`, `stop_path_watch` | BL-347 | Unassigned / PLANNED | Root-confined watch and handle ownership / O | [Acceptance](#bl-220-system-and-platform) |
+| Archive | `list_archive_formats`, `get_archive_info`, `list_archive_entries`, `read_archive_entry`, `verify_archive`, `create_archive`, `extract_archive` | BL-348 | Unassigned / PLANNED | Format and operation capability, including destination write for mutations / O | [Acceptance](#bl-220-native-tools) |
+| Content compression | `list_compression_formats`, `compress_file`, `decompress_file` | BL-354 | Unassigned / PLANNED | Codec capability and operation-specific read/write / O | [Acceptance](#bl-220-native-tools) |
+| Storage/path attributes | `set_path_compression`, `set_path_encryption` | BL-351 | Unassigned / PLANNED | Filesystem support and explicit mutation, with separate high-risk encryption / O | [Acceptance](#bl-220-system-and-platform) |
+| Storage/path attributes | `set_path_availability` | BL-345 | Unassigned / CANDIDATE | Cloud availability mutation with proven platform/provider support / O | [Acceptance](#bl-220-system-and-platform) |
 | Process observation | `list_processes` | BL-114 | 1.0 / PLANNED | Process observation / O | [Acceptance](#bl-220-managed-execution) |
 | Process observation | `get_process_info` | BL-116 | 1.0 / PLANNED | Process observation / O | [Acceptance](#bl-220-managed-execution) |
 | Process observation | `get_process_tree` | BL-117 | 1.0 / PLANNED | Process observation / O | [Acceptance](#bl-220-managed-execution) |
@@ -907,26 +907,26 @@ narrower gate. All planned platform availability remains subject to proof.
 | Managed process | `wait_process` | BL-123 / activation BL-151 | 1.0 / PLANNED | Managed process and handle ownership / O | [Acceptance](#bl-220-managed-execution) |
 | Managed process | `read_process_output` | BL-124 / activation BL-151 | 1.0 / PLANNED | Managed process and handle ownership / O | [Acceptance](#bl-220-managed-execution) |
 | Managed process | `stop_process` | BL-126 / activation BL-151 | 1.0 / PLANNED | Managed process and handle ownership / O | [Acceptance](#bl-220-managed-execution) |
-| Managed process | `write_process_input` | BL-128 | Post-1.0 / CANDIDATE | Explicit process input policy and handle ownership / O | [Acceptance](#bl-220-managed-execution) |
-| Managed process | `stop_external_process` | BL-127 | Post-1.0 / CANDIDATE | High-risk external PID control / O | [Acceptance](#bl-220-managed-execution) |
+| Managed process | `write_process_input` | BL-128 | Unassigned / CANDIDATE | Explicit process input policy and handle ownership / O | [Acceptance](#bl-220-managed-execution) |
+| Managed process | `stop_external_process` | BL-127 | Unassigned / CANDIDATE | High-risk external PID control / O | [Acceptance](#bl-220-managed-execution) |
 | Typed execution | `run_command` | BL-143 | 1.0 / PLANNED | Typed command execution over managed process / O | [Acceptance](#bl-220-managed-execution) |
 | System | `get_system_info` | BL-153 | 1.0 / PLANNED | Allowlisted system read / O | [Acceptance](#bl-220-system-and-platform) |
 | System | `get_disk_usage` | BL-154 | 1.0 / PLANNED | Scoped system read using BL-062 / O | [Acceptance](#bl-220-system-and-platform) |
 | System | `get_environment_info` | BL-155 | 1.0 / PLANNED | Allowlisted and redacted system read / O | [Acceptance](#bl-220-system-and-platform) |
-| Network | `get_network_info`, `list_network_connections` | BL-158 | Post-1.0 / CANDIDATE | Network observation / O | [Acceptance](#bl-220-system-and-platform) |
-| Network | `resolve_host`, `test_tcp_connection` | BL-158 | Post-1.0 / CANDIDATE | Explicit bounded network probe / O | [Acceptance](#bl-220-system-and-platform) |
-| System logs | `list_system_log_sources`, `query_system_logs` | BL-356 | Post-1.0 / PLANNED | Bounded log read with Event Log or journald / O | [Acceptance](#bl-220-system-and-platform) |
-| Services | `list_services`, `get_service_info`, `start_service`, `stop_service`, `restart_service` | BL-357 | Post-1.0 / PLANNED | Separate service observation and high-risk control with SCM or systemd / O | [Acceptance](#bl-220-system-and-platform) |
-| Scheduled jobs | `list_scheduled_jobs`, `get_scheduled_job_info`, `create_scheduled_job`, `update_scheduled_job`, `delete_scheduled_job`, `enable_scheduled_job`, `disable_scheduled_job`, `run_scheduled_job` | BL-358 | Post-1.0 / PLANNED | Separate schedule observation and persistence/control with Task Scheduler or systemd timers / O | [Acceptance](#bl-220-system-and-platform) |
-| Windows Registry | `list_registry_keys`, `list_registry_values`, `get_registry_value` | BL-349 | Post-1.0 / PLANNED | Windows allowlisted Registry read / O | [Acceptance](#bl-220-system-and-platform) |
-| Windows Registry | `create_registry_key`, `set_registry_value`, `delete_registry_value`, `delete_registry_key` | BL-355 | Post-1.0 / PLANNED | Windows high-risk allowlisted Registry mutation / O | [Acceptance](#bl-220-system-and-platform) |
-| Linux sysctl | `list_sysctls`, `get_sysctl` | BL-349 | Post-1.0 / PLANNED | Linux allowlisted sysctl read / O | [Acceptance](#bl-220-system-and-platform) |
-| Linux sysctl | `set_sysctl` | BL-355 | Post-1.0 / PLANNED | Linux high-risk allowlisted sysctl mutation / O | [Acceptance](#bl-220-system-and-platform) |
-| Windows ADS | `list_file_streams`, `read_file_stream`, `write_file_stream`, `delete_file_stream` | BL-359 | Post-1.0 / PLANNED | Windows stream read/write with root and identity checks / O | [Acceptance](#bl-220-system-and-platform) |
-| Linux xattr | `list_extended_attributes`, `read_extended_attribute`, `write_extended_attribute`, `delete_extended_attribute` | BL-359 | Post-1.0 / PLANNED | Linux attribute read/write with root and identity checks / O | [Acceptance](#bl-220-system-and-platform) |
-| Git first-party Native Tool adapter | `get_git_status`, `get_git_diff`, `list_git_branches`, `list_git_commits`, `get_git_commit`, `get_git_blame` | BL-360 | Post-1.0 / PLANNED | Local authorized repository read and approved executable / O | [Acceptance](#bl-220-native-tools) |
-| Audit administration | `get_audit_status`, `query_audit_events`, `verify_audit_integrity` | BL-361 | Post-1.0 / PLANNED | Administrative audit access / O | [Acceptance](#bl-220-system-and-platform) |
-| User session | `list_clipboard_formats`, `read_clipboard`, `write_clipboard`, `clear_clipboard`, `send_desktop_notification` | BL-362 | Post-1.0 / PLANNED | Separate clipboard and notification permissions in a verified user session / O | [Acceptance](#bl-220-system-and-platform) |
+| Network | `get_network_info`, `list_network_connections` | BL-158 | Unassigned / CANDIDATE | Network observation / O | [Acceptance](#bl-220-system-and-platform) |
+| Network | `resolve_host`, `test_tcp_connection` | BL-158 | Unassigned / CANDIDATE | Explicit bounded network probe / O | [Acceptance](#bl-220-system-and-platform) |
+| System logs | `list_system_log_sources`, `query_system_logs` | BL-356 | Unassigned / PLANNED | Bounded log read with Event Log or journald / O | [Acceptance](#bl-220-system-and-platform) |
+| Services | `list_services`, `get_service_info`, `start_service`, `stop_service`, `restart_service` | BL-357 | Unassigned / PLANNED | Separate service observation and high-risk control with SCM or systemd / O | [Acceptance](#bl-220-system-and-platform) |
+| Scheduled jobs | `list_scheduled_jobs`, `get_scheduled_job_info`, `create_scheduled_job`, `update_scheduled_job`, `delete_scheduled_job`, `enable_scheduled_job`, `disable_scheduled_job`, `run_scheduled_job` | BL-358 | Unassigned / PLANNED | Separate schedule observation and persistence/control with Task Scheduler or systemd timers / O | [Acceptance](#bl-220-system-and-platform) |
+| Windows Registry | `list_registry_keys`, `list_registry_values`, `get_registry_value` | BL-349 | Unassigned / PLANNED | Windows allowlisted Registry read / O | [Acceptance](#bl-220-system-and-platform) |
+| Windows Registry | `create_registry_key`, `set_registry_value`, `delete_registry_value`, `delete_registry_key` | BL-355 | Unassigned / PLANNED | Windows high-risk allowlisted Registry mutation / O | [Acceptance](#bl-220-system-and-platform) |
+| Linux sysctl | `list_sysctls`, `get_sysctl` | BL-349 | Unassigned / PLANNED | Linux allowlisted sysctl read / O | [Acceptance](#bl-220-system-and-platform) |
+| Linux sysctl | `set_sysctl` | BL-355 | Unassigned / PLANNED | Linux high-risk allowlisted sysctl mutation / O | [Acceptance](#bl-220-system-and-platform) |
+| Windows ADS | `list_file_streams`, `read_file_stream`, `write_file_stream`, `delete_file_stream` | BL-359 | Unassigned / PLANNED | Windows stream read/write with root and identity checks / O | [Acceptance](#bl-220-system-and-platform) |
+| Linux xattr | `list_extended_attributes`, `read_extended_attribute`, `write_extended_attribute`, `delete_extended_attribute` | BL-359 | Unassigned / PLANNED | Linux attribute read/write with root and identity checks / O | [Acceptance](#bl-220-system-and-platform) |
+| Git first-party Native Tool adapter | `get_git_status`, `get_git_diff`, `list_git_branches`, `list_git_commits`, `get_git_commit`, `get_git_blame` | BL-360 | Unassigned / PLANNED | Local authorized repository read and approved executable / O | [Acceptance](#bl-220-native-tools) |
+| Audit administration | `get_audit_status`, `query_audit_events`, `verify_audit_integrity` | BL-361 | Unassigned / PLANNED | Administrative audit access / O | [Acceptance](#bl-220-system-and-platform) |
+| User session | `list_clipboard_formats`, `read_clipboard`, `write_clipboard`, `clear_clipboard`, `send_desktop_notification` | BL-362 | Unassigned / PLANNED | Separate clipboard and notification permissions in a verified user session / O | [Acceptance](#bl-220-system-and-platform) |
 
 <!-- /public-tool-inventory -->
 
@@ -953,10 +953,10 @@ and operation or variant even when the public inventory gains no new name.
 
 - STDIO uses the current Go transport. BL-224 retains it during runtime wiring.
 - Windows Named Pipe (BL-226) and Unix Domain Socket (BL-227) bind OS peer identity.
-- Streamable HTTP (BL-370) has a separate Post-1.0 transport decision and
+- Streamable HTTP (BL-370) has a separate transport decision and
   connects directly to the shared Go core and BL-233 configuration.
 
-Post-1.0 [BL-373](implementation-contract.md#bl-373-authorized-mcp-configuration-management)
+[BL-373](implementation-contract.md#bl-373-authorized-mcp-configuration-management)
 owns configuration management across explicitly authorized direct, proxy, and
 service transports. The eventual HTTP adapter may expose the same core
 operations only after its own activation gates and an explicit effective
@@ -972,7 +972,7 @@ Public tool names and schemas belong to BL-373's later implementation planning.
 
 - Current process and service-account backends use BL-236 context and BL-237
   least-privilege service identity.
-- User-worker contract (BL-238) and Post-1.0 implementation (BL-240) use
+- User-worker contract (BL-238) and separately gated implementation (BL-240) use
   identity-bound native launch and supervised broker IPC.
 
 ### Platform adapters
@@ -1327,8 +1327,7 @@ for each effective profile and exact revision where it can execute.
 The owning BL also applies the [BL-215 catalog and entry acceptance](implementation-contract.md#bl-215-catalog-and-entry-budget-binding)
 to each affected effective catalog and route before activation.
 Apply the [BL-205 response-size gate](implementation-contract.md#bl-205-response-size-regressions)
-to each affected executable path. This obligation applies to Version 1.0
-and Post-1.0, including changes to existing tools and activation of new result
+to each affected executable path, including changes to existing tools and activation of new result
 variants, profiles, revisions, transports and delivery mechanisms. Each owning
 BL extends its own tests, fixtures, hard budgets and documentation before
 activation. Accepted work leaves BL-205 closed.

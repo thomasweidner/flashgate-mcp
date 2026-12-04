@@ -90,14 +90,14 @@ cannot be reassigned to changed source or artifact bytes.
 
 ### Pre-1.0 publication identity
 
-DEC-FP-002 defines the canonical version identity. BL-363 implements public
-pre-1.0 GitHub prereleases after `BL-255 -> BL-262`; it creates no second
-version source. Ordinary `0.x.y` remains a normal SemVer product version:
-`VERSION=0.4.0`, tag `v0.4.0`, artifact version `0.4.0`, and GitHub
-`prerelease=true`. The flag classifies the publication channel without a suffix.
+DEC-FP-002 defines the canonical version identity. The existing BL-363
+publisher uses BL-255 and BL-262 evidence for explicitly approved regular and
+prerelease publication. With `VERSION=0.4.0`, both channels use tag `v0.4.0`
+and artifact version `0.4.0`. The GitHub flag records the channel independently.
 An explicit `0.4.0-rc.1` is allowed only for a deliberately separate candidate
 version; VERSION, tag `v0.4.0-rc.1`, changelog heading and artifact names must
-match. Publishers never generate `-rc.N` or another version. The
+match. Versions with a SemVer prerelease identifier can only use the prerelease
+channel. Publishers never generate `-rc.N` or another version. The
 [manual publication path](prerelease-publication.md) consumes frozen verified
 bytes; local implementation is not proof of an available public download.
 
@@ -109,7 +109,7 @@ point to SourceCommitSHA. Revise and reverify the freeze before tagging if
 the notes or date change. Changes after tagging require a new product version.
 Publication uses only verified frozen bytes
 and notes derived from that commit's CHANGELOG.md, with no rebuild or repackaging.
-BL-263 alone retains stable Version 1.0 gate/publication ownership.
+BL-263 retains the separate Version 1.0 milestone and publication ownership.
 
 
 SemVer and `SOURCE_DATE_EPOCH` use one versioned fixture contract in
@@ -302,7 +302,7 @@ exercise the bounded CLI checks under the
 | [Tagged release build](../.github/workflows/release-build.yml) | Validates the exact tag and source, then builds and validates the archives. Each target compares binary, archive, checksum and inventory reproducibility across two builds and leak-scans release content. It uploads validated archives, checksums and audit reports as temporary Actions artifacts. |
 
 Archive verification belongs to the candidate and tagged release build
-paths. The tagged build uses `contents: read`. Persistent public prereleases
+paths. The tagged build uses `contents: read`. Persistent public releases
 use the separate [publication workflow](prerelease-publication.md) and its
 verified-byte handoff.
 

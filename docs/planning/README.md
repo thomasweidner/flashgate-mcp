@@ -1,9 +1,10 @@
 # Product planning
 
 These documents contain accepted product targets, not claims that all listed
-features are implemented. `BACKLOG.md` remains authoritative for task owner,
-status, and milestone. Keep each plan consistent with its owning backlog rows
-and the accepted architecture decisions.
+features are implemented. `BACKLOG.md` remains authoritative for product task
+ownership, status, and milestones. Keep product plans consistent with their
+owning backlog rows and the accepted architecture decisions. Release procedures
+and tooling follow the [contributor scope](../../CONTRIBUTING.md#scope).
 
 | Plan | Purpose |
 |---|---|
@@ -12,7 +13,7 @@ and the accepted architecture decisions.
 | [Tool adapters](tool-adapters.md) | Future public tool names, capability detail, adapter taxonomy, security, and resource constraints. |
 | [Runtime modes](runtime-modes.md) | Direct STDIO, local proxy/auto, and operating-system service targets. |
 | [Efficiency](efficiency.md) | Payload, catalog, latency, resource, and benchmark requirements. |
-| [Release scope](release-scope.md) | Required Version 1.0 work and deliberately deferred capabilities. |
+| [Release scope](release-scope.md) | Regular and prerelease publication, Version 1.0 acceptance and release-unassigned capabilities. |
 
 See the [roadmap](../roadmap.md) for workstream orientation and the
 [backlog](../../BACKLOG.md) for canonical implementation ownership. Accepted

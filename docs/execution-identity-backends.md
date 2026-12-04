@@ -154,7 +154,7 @@ Execution-backend selector
         |                       |
         v                       v
 Service-account backend     User-worker backend
-Version 1.0                 post-Version 1.0
+Version 1.0 target           separate BL-240 activation
         |                       |
         +-----------+-----------+
                     v
@@ -259,7 +259,7 @@ The Version 1.0 design must specify:
 - prohibition of cross-user worker reuse;
 - failure behavior when no valid user session/token can be obtained.
 
-### Post-Version-1.0 implementation gate
+### User-worker implementation gate
 
 Variant B may be implemented only after:
 
@@ -364,7 +364,7 @@ Version 1.0 tests include:
 - no impersonation APIs or shared-process credential switching path exists;
 - Windows and Linux endpoint identity cannot be spoofed by payload fields.
 
-Post-Version-1.0 Variant B tests additionally cover worker identity, session/token behavior, groups, environment, crash isolation, resource isolation, and cross-user denial.
+Variant B activation tests additionally cover worker identity, session/token behavior, groups, environment, crash isolation, resource isolation, and cross-user denial.
 
 ## Related documents
 

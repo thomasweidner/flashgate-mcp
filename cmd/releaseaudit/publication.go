@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,31 +23,40 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
-const publicationRepository = "thomasweidner/flashgate-mcp"
+const (
+	publicationRepository      = "thomasweidner/flashgate-mcp"
+	publicationAuthorizationV1 = "flashgate-publication-authorization/v1"
+	publicationAuthorizationV2 = "flashgate-publication-authorization/v2"
+	publishPrereleaseAction    = "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE"
+	publishRegularLatestAction = "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST"
+)
 
 var publicationApprovalPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 
 // This document is an external human authorization assertion, not a credential
 // or a machine attestation. Its digest must arrive through a trusted channel.
 type publicationAuthorization struct {
-	Schema              string `json:"schema"`
-	Action              string `json:"action"`
-	Repository          string `json:"repository"`
-	Version             string `json:"version"`
-	SourceCommit        string `json:"sourceCommit"`
-	ManifestSHA256      string `json:"manifestSha256"`
-	IndexSHA256         string `json:"indexSha256"`
-	ChangelogSHA256     string `json:"changelogSha256"`
-	NotesSHA256         string `json:"notesSha256"`
-	AssetsSHA256        string `json:"assetsSha256"`
-	CandidateRunID      int64  `json:"candidateRunId"`
-	CandidateRunAttempt int64  `json:"candidateRunAttempt"`
-	EvidenceArtifactID  int64  `json:"evidenceArtifactId"`
-	EvidenceOrigin      string `json:"evidenceOrigin"`
-	PreState            string `json:"preState"`
-	OriginalApproval    string `json:"originalApproval"`
+	Schema              string          `json:"schema"`
+	Action              string          `json:"action"`
+	Repository          string          `json:"repository"`
+	Version             string          `json:"version"`
+	SourceCommit        string          `json:"sourceCommit"`
+	ManifestSHA256      string          `json:"manifestSha256"`
+	IndexSHA256         string          `json:"indexSha256"`
+	ChangelogSHA256     string          `json:"changelogSha256"`
+	NotesSHA256         string          `json:"notesSha256"`
+	AssetsSHA256        string          `json:"assetsSha256"`
+	CandidateRunID      int64           `json:"candidateRunId"`
+	CandidateRunAttempt int64           `json:"candidateRunAttempt"`
+	EvidenceArtifactID  int64           `json:"evidenceArtifactId"`
+	EvidenceOrigin      string          `json:"evidenceOrigin"`
+	PreState            string          `json:"preState"`
+	ExpectedLatestID    json.RawMessage `json:"expectedLatestId,omitempty"`
+	OriginalApproval    string          `json:"originalApproval"`
 }
 
 type publicationAsset struct {
@@ -65,6 +75,31 @@ type publicationPlan struct {
 	Assets              []publicationAsset       `json:"assets"`
 }
 
+func strictPublicationBytes(data []byte, target any) error {
+	if err := strictjson.Validate(data, strictjson.Limits{Bytes: 1 << 20}); err != nil {
+		return err
+	}
+	if err := jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return errors.New("invalid publication document fields")
+	}
+	return nil
+}
+
+func (a publicationAuthorization) regularLatest() bool {
+	return a.Schema == publicationAuthorizationV2 && a.Action == publishRegularLatestAction
+}
+
+func (a publicationAuthorization) matchesLatestPrestate(id int64) bool {
+	return !a.regularLatest() || string(a.ExpectedLatestID) == strconv.FormatInt(id, 10)
+}
+
+func (a publicationAuthorization) title() string {
+	if a.regularLatest() {
+		return "FlashGate MCP v" + a.Version
+	}
+	return "FlashGate MCP " + a.Version
+}
+
 func readPublicationAuthorization(name, anchor string) (publicationAuthorization, error) {
 	var auth publicationAuthorization
 	root, err := supplyOpen(filepath.Dir(name))
@@ -79,21 +114,34 @@ func readPublicationAuthorization(name, anchor string) (publicationAuthorization
 	if !hashPattern.MatchString(anchor) || supplyDigest(data) != anchor {
 		return auth, errors.New("external authorization digest mismatch")
 	}
-	if err := strictCandidateBytes(data, &auth); err != nil {
+	if err := strictPublicationBytes(data, &auth); err != nil {
 		return auth, err
 	}
 	return auth, validatePublicationAuthorization(auth)
 }
 
 func validatePublicationAuthorization(a publicationAuthorization) error {
-	if a.Schema != "flashgate-publication-authorization/v1" || a.Action != "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE" || a.Repository != publicationRepository || a.PreState != "RELEASE_ABSENT" {
+	isPrerelease := a.Action == publishPrereleaseAction && (a.Schema == publicationAuthorizationV1 || a.Schema == publicationAuthorizationV2)
+	if (!isPrerelease && !a.regularLatest()) || a.Repository != publicationRepository || a.PreState != "RELEASE_ABSENT" {
 		return errors.New("publication authorization action/repository/prestate mismatch")
 	}
 	if err := validateCandidateIdentity(a.Version, a.SourceCommit); err != nil {
 		return err
 	}
-	if !strings.HasPrefix(a.Version, "0.") && !strings.HasPrefix(a.Version, "1.0.0-") {
-		return errors.New("only pre-1.0 publication is supported; BL-263 owns stable releases")
+	if a.Schema == publicationAuthorizationV1 && !strings.HasPrefix(a.Version, "0.") && !strings.HasPrefix(a.Version, "1.0.0-") {
+		return errors.New("version outside legacy prerelease authorization scope")
+	}
+	withoutBuild, _, _ := strings.Cut(a.Version, "+")
+	if a.regularLatest() && strings.Contains(withoutBuild, "-") {
+		return errors.New("SemVer prerelease cannot be published as regular Latest")
+	}
+	if a.regularLatest() {
+		id, err := strconv.ParseInt(string(a.ExpectedLatestID), 10, 64)
+		if err != nil || id < 0 || !a.matchesLatestPrestate(id) {
+			return errors.New("regular Latest authorization requires expectedLatestId as a nonnegative decimal integer")
+		}
+	} else if a.ExpectedLatestID != nil {
+		return errors.New("prerelease authorization must omit expectedLatestId")
 	}
 	for _, h := range []string{a.ManifestSHA256, a.IndexSHA256, a.ChangelogSHA256, a.NotesSHA256, a.AssetsSHA256} {
 		if !hashPattern.MatchString(h) {
@@ -328,6 +376,25 @@ type publicationProvider interface {
 	Publish(context.Context, int64, publicationPlan) error
 }
 
+type publicationLatestProvider interface {
+	publicationProvider
+	LatestReleaseID(context.Context) (int64, error)
+}
+
+func verifyPublicationLatestPrestate(ctx context.Context, p publicationLatestProvider, a publicationAuthorization) error {
+	if !a.regularLatest() {
+		return nil
+	}
+	id, err := p.LatestReleaseID(ctx)
+	if err != nil {
+		return errors.New("Latest release prestate unavailable")
+	}
+	if !a.matchesLatestPrestate(id) {
+		return errors.New("RELEASE_LATEST_PRESTATE")
+	}
+	return nil
+}
+
 // Only these scalar values may cross the download diagnostic boundary.
 // Never retain a response, URL, header, body or wrapped transport error here.
 type publicationDownloadHTTPError struct {
@@ -385,7 +452,7 @@ func publicationParityReleaseEvidence(r *remotePublicationRelease) *publicationP
 
 func publicationParityError(codes []string, state remotePublicationState, plan publicationPlan, id int64, draft bool, assetCount int) error {
 	expected := remotePublicationRelease{ID: id, Tag: plan.Tag, Target: plan.Authorization.SourceCommit,
-		Name: "FlashGate MCP " + plan.Authorization.Version, Body: plan.Notes, Draft: draft, Prerelease: true}
+		Name: plan.Authorization.title(), Body: plan.Notes, Draft: draft, Prerelease: !plan.Authorization.regularLatest()}
 	expectedEvidence := publicationParityReleaseEvidence(&expected)
 	expectedEvidence.AssetCount = assetCount
 	// This closed scalar structure cannot fail JSON marshaling. Its encoded size
@@ -422,16 +489,22 @@ func publicationReadbackState(ctx context.Context, p publicationProvider, plan p
 	}
 	check(state.TagCommit != plan.Authorization.SourceCommit, "TAG_COMMIT")
 	check(r == nil, "RELEASE_PRESENT")
+	regular := plan.Authorization.regularLatest()
 	if r != nil {
 		check(r.ID != id, "RELEASE_ID")
 		check(r.Tag != plan.Tag, "RELEASE_TAG")
 		check(r.Target != plan.Authorization.SourceCommit, "RELEASE_TARGET")
-		check(r.Name != "FlashGate MCP "+plan.Authorization.Version, "RELEASE_NAME")
+		check(r.Name != plan.Authorization.title(), "RELEASE_NAME")
 		check(r.Body != plan.Notes, "RELEASE_BODY")
 		check(r.Draft != draft, "RELEASE_DRAFT")
-		check(!r.Prerelease, "RELEASE_PRERELEASE")
+		check(r.Prerelease == regular, "RELEASE_PRERELEASE")
 	}
-	check(state.LatestID == id, "RELEASE_NOT_LATEST")
+	if regular && !draft {
+		check(state.LatestID != id, "RELEASE_EXPECTED_LATEST")
+	} else {
+		check(state.LatestID == id, "RELEASE_NOT_LATEST")
+		check(!plan.Authorization.matchesLatestPrestate(state.LatestID), "RELEASE_LATEST_PRESTATE")
+	}
 	if r != nil {
 		check(len(r.Assets) != len(assets), "ASSET_COUNT")
 	}
@@ -503,13 +576,13 @@ func publicationJournal(name, planHash, attemptAnchor string) (*os.File, func(st
 	return log, intent, nil
 }
 
-func executePublication(ctx context.Context, p publicationProvider, plan publicationPlan, dir, journal string) (result error) {
+func executePublication(ctx context.Context, p publicationLatestProvider, plan publicationPlan, dir, journal string) (result error) {
 	return executePublicationTarget(ctx, p, plan, dir, journal, 0, plan.AuthorizationSHA256)
 }
 
 // A positive target is supplied only by a separately bound continuation. The
 // original publication manifest is identical in the create and continue paths.
-func executePublicationTarget(ctx context.Context, p publicationProvider, plan publicationPlan, dir, journal string, target int64, attemptAnchor string) (result error) {
+func executePublicationTarget(ctx context.Context, p publicationLatestProvider, plan publicationPlan, dir, journal string, target int64, attemptAnchor string) (result error) {
 	if err := validatePublicationAuthorization(plan.Authorization); err != nil {
 		return err
 	}
@@ -534,6 +607,9 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 		if err != nil || state.TagCommit != plan.Authorization.SourceCommit || state.Release != nil {
 			return errors.New("PREFLIGHT HOLD: tag/release prestate conflict or unavailable")
 		}
+		if !a.matchesLatestPrestate(state.LatestID) {
+			return errors.New("PREFLIGHT HOLD: RELEASE_LATEST_PRESTATE")
+		}
 	} else {
 		if target < 1 {
 			return errors.New("PREFLIGHT HOLD: positive continuation release ID required")
@@ -554,6 +630,9 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 	defer func() { result = errors.Join(result, log.Close()) }()
 	id := target
 	if target == 0 {
+		if err := verifyPublicationLatestPrestate(ctx, p, a); err != nil {
+			return fmt.Errorf("HOLD before draft creation: %w", err)
+		}
 		if err := intent("DRAFT_STAGING", "CREATE_ONCE", 0); err != nil {
 			return err
 		}
@@ -574,6 +653,10 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 		if err != nil {
 			return errors.New("HOLD: frozen asset unavailable")
 		}
+		if err := verifyPublicationLatestPrestate(ctx, p, a); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("HOLD before transfer: %w", err)
+		}
 		if err := intent("EXACT_ASSET_TRANSFER", asset.Name, id); err != nil {
 			_ = file.Close()
 			return err
@@ -589,8 +672,16 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 		}
 		transferred = append(transferred, asset)
 	}
-	if err := publicationReadback(ctx, p, plan, id, true, all); err != nil {
+	staged, err := publicationReadbackState(ctx, p, plan, id, true, all)
+	if err != nil {
 		return fmt.Errorf("HOLD independent readback: %w", err)
+	}
+	stagedIDs := make(map[string]int64, len(staged.Release.Assets))
+	for _, asset := range staged.Release.Assets {
+		stagedIDs[asset.Name] = asset.ID
+	}
+	if err := verifyPublicationLatestPrestate(ctx, p, a); err != nil {
+		return fmt.Errorf("HOLD before publication: %w", err)
 	}
 	if err := intent("PUBLICATION", "PUBLISH_ONCE", id); err != nil {
 		return err
@@ -598,7 +689,7 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 	if err := p.Publish(ctx, id, plan); err != nil {
 		return errors.New("HOLD: publication write failed or ambiguous; no retry")
 	}
-	if err := publicationReadback(ctx, p, plan, id, false, all); err != nil {
+	if err := publicationFinalReadback(ctx, p, plan, id, all, stagedIDs); err != nil {
 		return fmt.Errorf("HOLD final readback: %w", err)
 	}
 	for _, asset := range all {
@@ -611,10 +702,26 @@ func executePublicationTarget(ctx context.Context, p publicationProvider, plan p
 			return errors.New("HOLD public download byte parity failed")
 		}
 	}
-	if err := publicationReadback(ctx, p, plan, id, false, all); err != nil {
+	if err := publicationFinalReadback(ctx, p, plan, id, all, stagedIDs); err != nil {
 		return fmt.Errorf("HOLD after public download: %w", err)
 	}
+	if a.regularLatest() {
+		return intent("FINAL_READBACK", "VERIFIED_PUBLIC_REGULAR_LATEST", id)
+	}
 	return intent("FINAL_READBACK", "VERIFIED_PUBLIC_PRERELEASE", id)
+}
+
+func publicationFinalReadback(ctx context.Context, p publicationProvider, plan publicationPlan, id int64, assets []publicationAsset, stagedIDs map[string]int64) error {
+	state, err := publicationReadbackState(ctx, p, plan, id, false, assets)
+	if err != nil {
+		return err
+	}
+	for _, asset := range state.Release.Assets {
+		if stagedIDs[asset.Name] != asset.ID {
+			return errors.New("remote asset identity changed after staging")
+		}
+	}
+	return nil
 }
 
 func runPublication(arguments []string, mode string) error {

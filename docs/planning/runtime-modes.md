@@ -5,7 +5,7 @@
 **Accepted Version 1.0 target architecture.** Direct STDIO is available
 today. Proxy, auto and system service are target modes.
 
-The authoritative service tasks are `BL-221` through `BL-244` plus BL-341 in [BACKLOG.md](../../BACKLOG.md), with post-Version-1.0 tasks `BL-232` and `BL-240`. ADR-014 defines the multi-mode runtime, ADR-015 defines the hybrid execution-identity architecture, and ADR-017 defines host-process ownership and lifecycle.
+The authoritative service tasks are `BL-221` through `BL-244` plus BL-341 in [BACKLOG.md](../../BACKLOG.md), with release-unassigned tasks `BL-232` and `BL-240`. ADR-014 defines the multi-mode runtime, ADR-015 defines the hybrid execution-identity architecture, and ADR-017 defines host-process ownership and lifecycle.
 
 Version 1.0 delivers direct STDIO and system-service operation with Variant A service-account roots. It includes the interfaces and threat model for Variant B but does not implement user workers or persistent user-scoped hosts.
 
@@ -145,7 +145,7 @@ Version 1.0 discovery order:
 2. platform system-service endpoint;
 3. direct STDIO fallback when permitted and safe.
 
-The post-Version-1.0 user-host endpoint may later be inserted before direct fallback.
+The proposed user-host endpoint may later be inserted before direct fallback.
 
 Safe fallback rules:
 
@@ -179,7 +179,7 @@ Version 1.0 service execution uses Variant A only:
 - no shared-process impersonation;
 - unsupported user-worker roots fail closed.
 
-## Post-Version-1.0 runtime modes
+## Release-unassigned runtime modes
 
 ### User-scoped persistent host
 
@@ -499,7 +499,7 @@ status
 
 Exact syntax remains a CLI contract task. State-changing commands are explicit, never auto-elevate, never print secrets, and return stable exit categories.
 
-User-scope management and internal worker syntax are post-Version-1.0.
+User-scope management and internal worker syntax require their respective owner acceptance.
 
 ## Packaging and supply chain
 
@@ -631,7 +631,7 @@ Deliverables:
 - cross-mode host-process ownership, deterministic shutdown, instance
   diagnostics, typed exit classification, and orphan prevention.
 
-`BL-232` user-scoped hosts and `BL-240` user workers remain post-Version-1.0.
+`BL-232` user-scoped hosts and `BL-240` user workers have separate release-unassigned implementation and activation.
 
 <a id="spr-061--validation-and-release-readiness"></a>
 
