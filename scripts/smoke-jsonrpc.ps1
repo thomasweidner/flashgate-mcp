@@ -120,8 +120,8 @@ try {
         '{"jsonrpc":"2.0","method":"notifications/initialized"}'
         '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
         '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_directory","arguments":{"root_id":"work","path":"."}}}'
-        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_file","arguments":{"root_id":"work","path":"README.md"}}}'
-        '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"README.md"}}}'
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_file","arguments":{"root_id":"work","path":"scripts/testdata/smoke-read.txt"}}}'
+        '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"scripts/testdata/smoke-read.txt"}}}'
         '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"smoke-missing-path"}}}'
     )
 
@@ -218,21 +218,22 @@ try {
         }
     }
 
-    $readmeBytes = [System.IO.File]::ReadAllBytes((Join-Path $repoRoot "README.md"))
-    $readmeText = [System.Text.Encoding]::UTF8.GetString($readmeBytes)
+    $readFixtureRelative = "scripts/testdata/smoke-read.txt"
+    $fixtureBytes = [System.IO.File]::ReadAllBytes((Join-Path $repoRoot $readFixtureRelative))
+    $fixtureText = [System.Text.Encoding]::UTF8.GetString($fixtureBytes)
     $listResult = Get-CallToolStructuredContent -Response $listDirectory -ExpectedId 3 -ExpectedText "See structuredContent for the result."
-    $readResult = Get-CallToolStructuredContent -Response $readFile -ExpectedId 4 -ExpectedText $readmeText
+    $readResult = Get-CallToolStructuredContent -Response $readFile -ExpectedId 4 -ExpectedText $fixtureText
     $existingResult = Get-CallToolStructuredContent -Response $existingPathInfo -ExpectedId 5
     $missingResult = Get-CallToolStructuredContent -Response $missingPathInfo -ExpectedId 6
     if ($null -eq $listResult.entries) {
         throw "list_directory did not return entries"
     }
     $readFields = @($readResult.PSObject.Properties.Name)
-    if ($readFields.Count -ne 1 -or $readFields[0] -cne "size" -or $readResult.size -ne $readmeBytes.Length) {
+    if ($readFields.Count -ne 1 -or $readFields[0] -cne "size" -or $readResult.size -ne $fixtureBytes.Length) {
         throw "read_file structuredContent must contain only the file size"
     }
-    if (-not $existingResult.exists -or $existingResult.path -ne "README.md") {
-        throw "get_path_info did not report README.md as existing"
+    if (-not $existingResult.exists -or $existingResult.path -ne $readFixtureRelative) {
+        throw "get_path_info did not report the read fixture as existing"
     }
     if ($missingResult.exists -or $missingResult.path -ne "smoke-missing-path" -or @($missingResult.PSObject.Properties).Count -ne 2) {
         throw "get_path_info did not report the missing path correctly"

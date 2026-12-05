@@ -8,6 +8,7 @@ import json
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -67,11 +68,12 @@ class ValidationTests(unittest.TestCase):
         binding = {'sources': [['README.md', 'old', 420], ['script.sh', 'script', 493]],
                    'git_modes': [['README.md', '100644'], ['script.sh', '100755']],
                    'git_blobs': [['README.md', 'old-blob'], ['script.sh', 'script-blob']],
-                   'environment': {'PATH': 'original'}, 'native_config': {}, 'shell_markdown': ['README.md']}
+                   'environment': {'PATH': 'original'}, 'native_config': {}}
         rows = [self.gate_fixture(run, name) for name in completed]
         if status == 'HOLD':
             rows.append({'name': 'coordinator', 'status': 'HOLD', 'error': 'busy'})
-        proof = {'schema': 1, 'mode': 'CANDIDATE', 'status': status, 'platform': v.platform.system(),
+        proof = {'schema': v.LOCAL_EVIDENCE_SCHEMA, 'mode': 'CANDIDATE', 'run': run.name,
+                 'status': status, 'platform': v.platform.system(),
                  'checkout': str(self.work), 'source_base': 'a' * 40, 'deleted_sources': [],
                  'resumable': True, 'binding': binding, 'binding_sha256': v.identity(binding),
                  'plan': steps, 'results': rows, 'artifacts': v.artifact_inventory(run)}
@@ -109,32 +111,33 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(list(reused), ['native-linux'])
         self.assertEqual(invalidated, {})
 
-    def test_resume_source_drift_invalidates_vet_but_not_bound_shell_parse(self):
+    def test_resume_readme_drift_invalidates_shell_and_vet(self):
         summary, target, current, plan, proof = self.resume_fixture(completed=('shell', 'vet'))
         current = copy.deepcopy(current)
         current['sources'][0][1] = 'new-markdown'
         current['git_blobs'][0][1] = 'new-blob'
         reused, invalidated, _ = self.consume_resume(summary, target, current, plan)
-        self.assertEqual(list(reused), ['shell'])
-        self.assertEqual(invalidated, {'vet': 'platform binding changed'})
+        self.assertEqual(reused, {})
+        self.assertEqual(invalidated, {'shell': 'platform binding changed', 'vet': 'platform binding changed'})
         self.assertNotEqual(proof['binding_sha256'], v.identity(current))
 
-    def test_resume_markdown_shebang_invalidates_shell_discovery(self):
-        summary, target, current, plan, _ = self.resume_fixture()
-        current = {**current, 'shell_markdown': []}
+    def test_legacy_evidence_cannot_be_promoted_to_split_validation(self):
+        summary, target, current, plan, proof = self.resume_fixture()
+        proof['schema'] = 3
+        summary.write_text(json.dumps(proof), encoding='utf-8')
         reused, invalidated, _ = self.consume_resume(summary, target, current, plan)
         self.assertEqual(reused, {})
-        self.assertEqual(invalidated, {'shell': 'platform binding changed'})
+        self.assertEqual(invalidated, {'shell': 'prior evidence predates the local and integration contract'})
 
-    def test_shell_discovery_marks_headings_from_the_hashed_source_bytes(self):
-        readme, changelog = self.work / 'README.md', self.work / 'CHANGELOG.md'
-        readme.write_bytes(b'# Heading\nEdited content\n')
-        changelog.write_bytes(b'#!/usr/bin/env bash\n')
-        eligible = []
-        with patch.object(v, 'git', side_effect=[b'CHANGELOG.md\0README.md\0', b'']):
-            hashes = {name: digest for name, digest, _ in v.sources(self.work, shell_markdown=eligible)}
-        self.assertEqual(eligible, ['README.md'])
-        self.assertEqual(hashes, {'README.md': v.digest(readme), 'CHANGELOG.md': v.digest(changelog)})
+    def test_documentation_selection_keeps_exact_bytes_and_rejects_shebangs(self):
+        prose, script = self.work / 'docs/testing.md', self.work / 'docs/mcp-conformance.md'
+        prose.parent.mkdir()
+        prose.write_bytes(b'# Heading\nEdited content\n')
+        script.write_bytes(b'#!/usr/bin/env bash\n')
+        with patch.object(v, 'git', side_effect=[b'docs/testing.md\0docs/mcp-conformance.md\0', b'']):
+            hashes = {name: digest for name, digest, _ in v.sources(self.work)}
+        self.assertEqual(hashes, {'docs/testing.md': v.digest(prose), 'docs/mcp-conformance.md': v.digest(script)})
+        self.assertEqual(v.document_scope('docs/mcp-conformance.md', None, script.read_bytes(), set(), set()), 'unknown')
 
     def test_resume_rejects_ambiguous_ownership_base_and_corrupt_artifacts(self):
         summary, target, binding, plan, proof = self.resume_fixture()
@@ -166,7 +169,8 @@ class ValidationTests(unittest.TestCase):
         reused, _, _ = self.consume_resume(first, target, binding, plan)
         self.assertEqual((target / 'mcp.md.tests.jsonl').read_bytes(), b'original output')
         next_summary = target / 'summary.json'
-        v.write(next_summary, {**proof, 'results': list(reused.values()), 'artifacts': v.artifact_inventory(target)})
+        v.write(next_summary, {**proof, 'run': target.name, 'results': list(reused.values()),
+                               'artifacts': v.artifact_inventory(target)})
         later = self.work / 'validation-deadbeef0123'
         later.mkdir()
         repeated, _, _ = self.consume_resume(next_summary, later, binding, plan)
@@ -405,7 +409,9 @@ class ValidationTests(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for name, value in {
                 '__file__': str(fixture_root / 'scripts/validation.py'), 'environment': lambda *a, **k: {},
-                'binding': lambda *a, **k: binding, 'plan': lambda *a: plan[:-1],
+                'binding': lambda *a, **k: binding,
+                'plan': lambda *a, **k: plan[:-1], 'change_scopes': lambda *a: {},
+                'needs_native': lambda *a, **k: True,
                 'native_config': lambda *a: config, 'source_hygiene': lambda *a: {},
                 'git': lambda *a: b'a' * 40, 'deleted_sources': lambda *a: [],
                 'verify_absent': lambda *a: None, 'verify_git_postimage': lambda *a: None,
@@ -422,7 +428,7 @@ class ValidationTests(unittest.TestCase):
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
                     code = v.main(['--mode', 'CANDIDATE', '--work-root', str(self.work),
-                                   '--changed', 'README.md', '--native-config', 'fixture',
+                                   '--native-config', 'fixture',
                                    '--resume', str(summary), '--resume-sha256', v.digest(summary)])
                 terminal = json.loads(output.getvalue().splitlines()[-1])
                 self.assertEqual((code, terminal['status']), (0 if status == 'PASS' else 2, status))
@@ -544,7 +550,7 @@ class ValidationTests(unittest.TestCase):
                 if state == 'committed':
                     git(*commit, 'deletion')
                 else:
-                    self.assertEqual(v.changed_paths(root), ['obsolete'])
+                    self.assertEqual(v.change_scopes(root, binding(), base), {'obsolete': 'unknown'})
                 actual = binding()
                 v.verify_evidence(path, anchor, actual, steps, root=root)
 
@@ -997,9 +1003,9 @@ class ValidationTests(unittest.TestCase):
 
     def test_fast_test_only_is_focused_and_unknown_changes_are_conservative(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
-        focused = v.plan('FAST', ['internal/fs/read_test.go'], self.work, self.work, tools)
-        self.assertEqual(focused[-1]['argv'], ['go', 'test', '-json', './internal/fs'])
-        broad = v.plan('FAST', ['internal/fs/read.go'], self.work, self.work, tools)
+        focused = v.plan('FAST', ['internal/version/read_test.go'], self.work, self.work, tools)
+        self.assertEqual(focused[-1]['argv'], ['go', 'test', '-json', './internal/version'])
+        broad = v.plan('FAST', ['scripts/unknown.go'], self.work, self.work, tools)
         self.assertEqual(broad[-1]['argv'][-1], './...')
         with self.assertRaises(v.Hold):
             v.plan('FAST', [], self.work, self.work, tools)
@@ -1018,6 +1024,450 @@ class ValidationTests(unittest.TestCase):
         }])
         self.assertEqual('snapshot-fixtures' in names, os.name == 'nt')
 
+    def test_scopes_use_the_bound_postimage_and_git_base(self):
+        root = self.work / 'checkout'
+        root.mkdir()
+        initial = {
+            'README.md': b'# Readme\nExisting prose\n',
+            'BACKLOG.md': b'# Backlog\nPlanned\n',
+            'docs/guide.md': b'# Guide\n[Readme](../README.md)\n',
+            'docs/protocol.md': b'# Protocol\nInitial runtime input\n',
+            'docs/embedded/input.md': b'# Embedded input\nInitial bytes\n',
+            'docs/embedded/resource.go': b'package resource\nimport _ "embed"\n\t //go:embed *.md\nvar body string\n',
+            'docs/generated/reference.md': b'# Generated reference\nInitial bytes\n',
+            'CHANGELOG.md': b'# Changelog\n\n## [Unreleased]\n',
+            'VERSION': b'0.4.0\n',
+            'cmd/releaseaudit/publication.go': b'package main\n',
+            'cmd/doccheck/main.go': b'package main\n',
+            'cmd/server/run.go': b'package main\nconst input = "docs/protocol.md"\n',
+            'internal/version/version_test.go': b'package version\n',
+            'internal/security/route.go': b'package security\n',
+            'vendor/modules.txt': b'# Inventory\n',
+        }
+        v.git(root, 'init', '--quiet')
+        v.git(root, 'config', 'core.autocrlf', 'false')
+        v.git(root, 'config', 'core.filemode', 'false')
+        for name, payload in initial.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+        v.git(root, 'add', '.')
+        v.git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+              '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Fixture base')
+        base = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+
+        def detect(extra=()):
+            with patch.object(v, 'tools_binding', return_value={}), patch.object(v, 'validation_helpers', return_value={}):
+                current = v.binding(root, {'FLASHGATE_WORK_ROOT': str(self.work)})
+            v.verify_git_postimage(root, current, base)
+            return v.change_scopes(root, current, base, extra)
+
+        cases = {
+            'README.md': 'documentation-contract',
+            'BACKLOG.md': 'documentation',
+            'docs/guide.md': 'documentation',
+            'docs/protocol.md': 'technical-documentation',
+            'docs/embedded/input.md': 'technical-documentation',
+            'docs/generated/reference.md': 'technical-documentation',
+            'cmd/releaseaudit/publication.go': 'release-tool',
+            'cmd/doccheck/main.go': 'development-tool',
+            'cmd/server/run.go': 'product',
+            'internal/version/version_test.go': 'product-test',
+            'internal/security/route.go': 'platform-security',
+            'vendor/modules.txt': 'unknown',
+            'VERSION': 'release-freeze',
+        }
+        for name, scope in cases.items():
+            with self.subTest(path=name):
+                (root / name).write_bytes(initial[name] + b'Edited\n')
+                self.assertEqual(detect(), {name: scope})
+                (root / name).write_bytes(initial[name])
+        (root / 'docs/guide.md').write_bytes(b'# Guide\n[Backlog](../BACKLOG.md)\n![Example](images/diagram.png)\n')
+        artwork = root / 'docs/images/diagram.png'
+        artwork.parent.mkdir()
+        artwork.write_bytes(b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDRfixture')
+        (root / 'cmd/releaseaudit/publication.go').write_bytes(b'package main\n// Changed\n')
+        self.assertEqual(detect(['README.md']), {'docs/guide.md': 'documentation',
+                         'docs/images/diagram.png': 'documentation', 'README.md': 'documentation-contract',
+                         'cmd/releaseaudit/publication.go': 'release-tool'})
+        artwork.write_bytes(b'#!/usr/bin/env bash\n')
+        self.assertEqual(detect()['docs/images/diagram.png'], 'unknown')
+        (root / 'docs/protocol.md').unlink()
+        v.git(root, 'add', '-u', '--', 'docs/protocol.md')
+        self.assertEqual(detect()['docs/protocol.md'], 'technical-documentation')
+        (root / 'docs/guide.md').unlink()
+        self.assertEqual(detect()['docs/guide.md'], 'documentation')
+        (root / 'docs/new.md').write_bytes(b'# New guide\n')
+        self.assertEqual(detect()['docs/new.md'], 'documentation')
+        v.git(root, 'update-index', '--chmod=+x', 'BACKLOG.md')
+        self.assertEqual(detect()['BACKLOG.md'], 'unknown-mode-change')
+        (root / 'CHANGELOG.md').write_bytes(initial['CHANGELOG.md'] + b'\n## [0.4.1] - 2026-01-01\n')
+        self.assertEqual(detect()['CHANGELOG.md'], 'release-freeze')
+
+    def test_plan_unions_documentation_release_tool_and_product(self):
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        def gates(mode, scopes):
+            return {row['name']: row['argv'] for row in
+                    v.plan(mode, list(scopes), self.work, self.work, tools, scopes=scopes)}
+
+        docs = {'docs/testing.md': 'documentation'}
+        readme = {'README.md': 'documentation-contract'}
+        release = {'cmd/releaseaudit/publication.go': 'release-tool'}
+        product = {'cmd/server/run.go': 'product'}
+        for mode in ('FAST', 'CANDIDATE'):
+            with self.subTest(mode=mode):
+                documentation = gates(mode, docs)
+                self.assertTrue(v.DOCUMENT_GATES.intersection(documentation))
+                self.assertFalse({'coverage', 'mcp', 'build', 'race', 'shell', 'focused-tests'}.intersection(documentation))
+                focused = gates(mode, release)
+                self.assertIn('release-audit', focused)
+                self.assertEqual(focused['focused-tests'][-1], './cmd/releaseaudit')
+                self.assertFalse({'coverage', 'build', 'mcp'}.intersection(focused))
+                mixed = gates(mode, {**docs, **release})
+                self.assertEqual(set(mixed), set(documentation) | set(focused))
+                self.assertIn('./cmd/releaseaudit', mixed['focused-tests'])
+        for mode in ('FAST', 'CANDIDATE'):
+            self.assertEqual(set(gates(mode, readme)), {next(iter(gates(mode, docs))), 'release-doc-contract'})
+        self.assertTrue({'coverage', 'mcp', 'build'} <= gates('CANDIDATE', product).keys())
+        self.assertNotIn('shell-fixtures', gates('CANDIDATE', product))
+        for scope in ('unknown', 'release-freeze', 'platform-security', 'validation-infrastructure'):
+            self.assertTrue({'coverage', 'mcp', 'shell', 'shell-fixtures', 'build'}
+                            <= gates('CANDIDATE', {'fixture': scope}).keys())
+        if os.name == 'nt':
+            self.assertFalse(v.needs_native('CANDIDATE', docs))
+            self.assertFalse(v.needs_native('CANDIDATE', readme))
+            self.assertTrue(v.needs_native('CANDIDATE', release))
+            self.assertTrue(v.needs_native('CANDIDATE', product))
+
+    def test_indirect_document_and_tool_consumers_remain_required_at_integration(self):
+        root = self.work / 'checkout'
+        root.mkdir()
+        docs = root / 'docs'
+        docs.mkdir()
+        testing = docs / 'testing.md'
+        testing.write_bytes(b'# Test\naccepted\n')
+        (root / 'go.mod').write_text('module example.invalid/fixture\n\ngo 1.21\n', encoding='utf-8')
+        package = root / 'cmd/server'
+        package.mkdir(parents=True)
+        (package / 'main.go').write_text('package main\n', encoding='utf-8')
+        release_tool = root / 'cmd/releaseaudit/publication.go'
+        release_tool.parent.mkdir()
+        release_tool.write_text('package main\nconst publication = "accepted"\n', encoding='utf-8')
+        workflow = root / v.CI_WORKFLOW
+        workflow.parent.mkdir(parents=True)
+        workflow.write_bytes((Path(__file__).resolve().parents[1] / v.CI_WORKFLOW).read_bytes())
+        v.git(root, 'init', '--quiet')
+        v.git(root, 'config', 'core.autocrlf', 'false')
+        commit = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                  '-c', 'commit.gpgsign=false', 'commit', '-qm')
+        v.git(root, 'add', '.')
+        v.git(root, *commit, 'fixture base')
+        base = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        env = v.environment(Path(os.environ['FLASHGATE_WORK_ROOT']))
+
+        def bind():
+            with patch.object(v, 'tools_binding', return_value=tools), patch.object(v, 'validation_helpers', return_value={}):
+                return v.binding(root, env)
+
+        def steps(scopes):
+            return v.plan('CANDIDATE', list(scopes), root, self.work, tools, scopes=scopes)
+
+        testing.write_bytes(b'#!/usr/bin/env bash\n')
+        self.assertEqual(v.change_scopes(root, bind(), base), {'docs/testing.md': 'unknown'})
+        testing.write_bytes(b'# Test\naccepted\n')
+
+        # All consumers survive an ordinary new Git base. The document readers
+        # build the path or enumerate it without a contiguous source path.
+        (package / 'contract_test.go').write_bytes(b'''package main
+import ("os"; "path/filepath"; "strings"; "testing")
+func checkDoc(t *testing.T, path string) {
+    t.Helper()
+    data, err := os.ReadFile(path)
+    if err != nil || !strings.Contains(string(data), "\\naccepted\\n") {
+        t.Fatalf("document contract rejected: %v", err)
+    }
+}
+func TestRelativeContract(t *testing.T) {
+    checkDoc(t, filepath.Join("..", "..", "docs", "testing.md"))
+}
+func TestDynamicContract(t *testing.T) {
+    dir := filepath.Join("..", "..", "docs")
+    files, err := os.ReadDir(dir)
+    if err != nil || len(files) != 1 { t.Fatalf("fixtures unavailable: %v", err) }
+    checkDoc(t, filepath.Join(dir, files[0].Name()))
+}
+func TestPublisherConsumer(t *testing.T) {
+    data, err := os.ReadFile(filepath.Join("..", "releaseaudit", "publication.go"))
+    if err != nil || !strings.Contains(string(data), "accepted") {
+        t.Fatalf("publisher contract rejected: %v", err)
+    }
+}
+''')
+        v.git(root, 'add', '.')
+        v.git(root, *commit, 'add relative and dynamic readers')
+        consumer_base = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        prior = bind()
+        go_executable = shutil.which('go', path=env['PATH'])
+        if not go_executable:
+            raise v.Hold('Required executable unavailable: go')
+        go = [go_executable, 'test', '-count=1']
+
+        def test_go(package_name):
+            return subprocess.run([*go, package_name], cwd=root, env=env, capture_output=True, timeout=300)
+
+        baseline = test_go('./cmd/server')
+        self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
+        testing.write_bytes(b'# Test\nrejected\n')
+        changed = bind()
+        broken = test_go('./cmd/server')
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn(b'FAIL: TestRelativeContract', broken.stdout)
+        self.assertIn(b'FAIL: TestDynamicContract', broken.stdout)
+        scopes = v.change_scopes(root, changed, consumer_base)
+        self.assertEqual(scopes, {'docs/testing.md': 'documentation'})
+        required = steps(scopes)
+        self.assertTrue({row['name'] for row in required} <= v.DOCUMENT_GATES)
+        integration = v.integration_requirements(changed)
+        self.assertEqual(integration['state'], 'PENDING_HOSTED_CI')
+        self.assertIn('Test (linux)', integration['jobs'])
+        self.assertIn('Test (windows)', integration['jobs'])
+        for name in ('coverage', 'race', 'shell', 'build'):
+            self.assertNotEqual(v.phase_binding(prior, name), v.phase_binding(changed, name))
+
+        testing.write_bytes(b'# Test\naccepted\n')
+        release_tool.write_text('package main\nconst publication = "rejected"\n', encoding='utf-8')
+        selected = test_go('./cmd/releaseaudit')
+        self.assertEqual(selected.returncode, 0, selected.stdout + selected.stderr)
+        missed = test_go('./cmd/server')
+        self.assertNotEqual(missed.returncode, 0)
+        self.assertIn(b'FAIL: TestPublisherConsumer', missed.stdout)
+        tool_candidate = bind()
+        tool_scope = v.change_scopes(root, tool_candidate, consumer_base)
+        self.assertEqual(tool_scope, {'cmd/releaseaudit/publication.go': 'release-tool'})
+        tool_plan = steps(tool_scope)
+        self.assertIn('focused-tests', {row['name'] for row in tool_plan})
+        self.assertNotEqual(v.phase_binding(prior, 'coverage'), v.phase_binding(tool_candidate, 'coverage'))
+        self.assertEqual(v.integration_requirements(tool_candidate), integration)
+        withheld = v.plan('CANDIDATE', list(tool_scope), root, self.work, tools,
+                          scopes=tool_scope, integration_bound=False)
+        self.assertIn('coverage', {row['name'] for row in withheld})
+
+    def test_resume_reuses_matching_gates_when_candidate_and_plan_change(self):
+        summary, target, original, steps, proof = self.resume_fixture(
+            names=('shell', 'vet', 'documentation'), completed=('shell', 'vet', 'documentation'), status='PASS')
+        original['sources'].append(['docs/testing.md', 'before', 420])
+        original['git_blobs'].append(['docs/testing.md', 'before'])
+        original['git_modes'].append(['docs/testing.md', '100644'])
+        proof['binding_sha256'] = v.identity(original)
+        summary.write_text(json.dumps(proof), encoding='utf-8')
+        current = copy.deepcopy(original)
+        steps = [*steps[1:], {'name': 'format', 'argv': ['format'], 'heavy': False}]
+        reused, invalidated, _ = v.resume_results(summary, v.digest(summary), self.work, self.work,
+            target, current, steps, 'a' * 40, [], allow_native=False, native_probe=None, strict=True)
+        self.assertEqual(list(reused), ['vet', 'documentation'])
+        self.assertEqual(invalidated, {})
+        projected = {**proof, 'binding': current, 'plan': steps, 'run': target.name,
+                     'binding_sha256': v.identity(current), 'results': list(reused.values()),
+                     'artifacts': v.artifact_inventory(target)}
+        with v.source_boundary(target) as fd:
+            v.verify_resume_origins(projected, target, fd)
+            current['environment']['PATH'] = 'changed'
+            with self.assertRaisesRegex(v.Hold, 'Original gate inputs'):
+                v.verify_resume_origins(projected, target, fd)
+
+    def test_reduced_publish_requires_candidate_and_every_applicable_gate(self):
+        _, proof, current, steps = self.proof()
+        scopes = {'docs/guide.md': 'documentation'}
+        integration = {'state': 'PENDING_HOSTED_CI'}
+        proof.update(schema=v.LOCAL_EVIDENCE_SCHEMA, mode='CANDIDATE', scopes=scopes,
+                     binding_sha256=v.identity(current), integration=integration)
+        v.verify_evidence_results(proof, current, steps, scopes=scopes, integration=integration)
+        with self.assertRaisesRegex(v.Hold, 'Hosted-CI contract'):
+            v.verify_evidence_results({**proof, 'integration': {'state': 'PASS'}}, current, steps,
+                                      scopes=scopes, integration=integration)
+        with self.assertRaisesRegex(v.Hold, 'gate/argument scope'):
+            v.verify_evidence_results(proof, current, steps + [
+                {'name': 'required', 'argv': ['required'], 'heavy': True}], scopes=scopes)
+        with self.assertRaisesRegex(v.Hold, 'change scope'):
+            v.verify_evidence_results(proof, current, steps, scopes={'unknown': 'unknown'})
+        with self.assertRaisesRegex(v.Hold, 'bound candidate'):
+            v.verify_evidence_results({**proof, 'mode': 'FAST'}, current, steps, scopes=scopes)
+
+    def test_integration_workflow_and_merge_readback_are_bound(self):
+        workflow = Path(__file__).resolve().parents[1] / v.CI_WORKFLOW
+        contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.digest(workflow), 0o644]]})
+        self.assertEqual(contract['state'], 'PENDING_HOSTED_CI')
+        self.assertEqual(v.integration_requirements({'sources': []})['state'], 'HOLD')
+        source = workflow.read_text(encoding='utf-8')
+        for gate in ('pull_request:', 'Project quality (exact PR head)', 'Test (${{ matrix.platform }})',
+                     'name: Lint', 'go test -race -json ./...', 'python -B scripts/test-validation.py',
+                     'minimum_coverage: "90.0"', 'scripts/Test-GoCoverage.ps1', 'go run -mod=vendor ./cmd/mcpcheck',
+                     'go vet ./...', 'golangci-lint run', 'smoke-startup-negative.ps1', 'smoke-startup-negative.sh'):
+            self.assertIn(gate, source)
+        self.assertEqual(source.count('git cat-file -p HEAD'), 2)
+
+        head, base, tree = 'a' * 40, 'b' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        jobs = readback['jobs']
+        binding = dict(pr_base=base, pr_number=42, expected_tree=tree)
+        self.assertEqual(v.verify_hosted_readback(contract, readback, head, **binding)['state'], 'PASS')
+        for section, key, value in (
+                ('target', 'base', 'd' * 40),
+                ('target', 'head', 'd' * 40),
+                ('target', 'merge_parents', [head, base]),
+                ('target', 'merge_tree', 'd' * 40),
+                ('target', 'workflow_sha256', 'd' * 64),
+                ('target', 'repository', 'other/flashgate-mcp'),
+                ('target', 'latest_run_attempt', 3),
+                ('target', 'draft', True),
+                ('run', 'head', 'd' * 40),
+                ('run', 'base', 'd' * 40),
+                ('run', 'merge', 'd' * 40),
+                ('run', 'event', 'push'),
+                ('run', 'status', 'in_progress'),
+                ('run', 'conclusion', 'cancelled'),
+        ):
+            with self.subTest(section=section, key=key, value=value), self.assertRaises(v.Hold):
+                changed = {**readback, section: {**readback[section], key: value}}
+                v.verify_hosted_readback(contract, changed, head, **binding)
+        for value in ('failure', 'skipped', 'cancelled', 'neutral', None):
+            with self.subTest(conclusion=value), self.assertRaisesRegex(v.Hold, 'jobs'):
+                failed = [{**jobs[0], 'conclusion': value}, *jobs[1:]]
+                v.verify_hosted_readback(contract, {**readback, 'jobs': failed}, head, **binding)
+        for job_set in ([*jobs, jobs[0]], jobs[1:], [{**jobs[0], 'run_attempt': 1}, *jobs[1:]]):
+            with self.assertRaisesRegex(v.Hold, 'jobs'):
+                v.verify_hosted_readback(contract, {**readback, 'jobs': job_set}, head, **binding)
+
+    def hosted_fixture(self, head, base, tree):
+        contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]})
+        merge = 'c' * 40
+        commit = {'repository': contract['repository'], 'number': 42, 'head': head, 'base': base, 'merge': merge}
+        target = {**commit, 'state': 'open', 'draft': False, 'base_ref': 'main', 'merge_parents': [base, head],
+                  'merge_tree': tree, 'latest_run_id': 42, 'latest_run_attempt': 2,
+                  'workflow_sha256': v.CI_WORKFLOW_SHA256}
+        outcome = {'status': 'completed', 'conclusion': 'success'}
+        run = {**commit, **outcome, 'id': 42, 'attempt': 2, 'path': v.CI_WORKFLOW, 'event': 'pull_request'}
+        jobs = [{**outcome, 'name': name, 'run_id': 42, 'run_attempt': 2} for name in contract['jobs']]
+        return {'target': target, 'run': run, 'jobs': jobs}
+
+    @contextlib.contextmanager
+    def hosted_publish_fixture(self, head, tree):
+        path, proof, current, steps = self.proof()
+        blob = 'f' * 40
+        current.update(tools={}, sources=[[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]],
+                       git_modes=[[v.CI_WORKFLOW, '100644']], git_blobs=[[v.CI_WORKFLOW, blob]])
+        repository = {'head': head, 'blob': blob}
+        proof.update(schema=v.LOCAL_EVIDENCE_SCHEMA, mode='CANDIDATE', scopes={}, deleted_sources=[],
+                     integration=v.integration_requirements(current), binding_sha256=v.identity(current))
+        hosted = self.work / 'hosted.json'
+
+        def git_read(root, *args):
+            if args == ('rev-parse', 'HEAD'):
+                return repository['head'].encode()
+            if args == ('rev-parse', repository['head'] + '^{tree}'):
+                return tree.encode()
+            if args[:3] == ('ls-tree', '-r', '-z'):
+                return f"100644 blob {repository['blob']}\t{v.CI_WORKFLOW}\0".encode()
+            if args[:4] == ('ls-tree', '-r', '--name-only', '-z'):
+                return (v.CI_WORKFLOW + '\0').encode()
+            raise AssertionError(f'Unexpected Git read: {args}')
+
+        def publish(historical, readback=None, *options, missing_gate=False, bad_digest=False):
+            candidate = {**proof, 'source_base': historical, 'results': [] if missing_gate else proof['results']}
+            path.write_text(json.dumps(candidate), encoding='utf-8')
+            args = ['--mode', 'PUBLISH', '--work-root', str(self.work), '--evidence', str(path),
+                    '--evidence-sha256', v.digest(path)]
+            if readback is not None:
+                hosted.write_text(json.dumps(readback), encoding='utf-8')
+                args += ['--hosted-readback', str(hosted), '--hosted-readback-sha256',
+                         'f' * 64 if bad_digest else v.digest(hosted), *options]
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(v.main(args), 0)
+            return json.loads(output.getvalue())
+
+        # Local inputs and the Classic approval are doubles in this contract
+        # fixture. The entry point, evidence reader and Hosted verifier are real.
+        with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
+                patch.object(v, 'change_scopes', return_value={}), patch.object(v, 'plan', return_value=steps), \
+                patch.object(v, 'needs_native', return_value=False), patch.object(v, 'git', side_effect=git_read), \
+                patch.object(v, 'git_index', return_value={v.CI_WORKFLOW: ('100644', blob)}), \
+                patch.object(v, 'verify_classic_review'), \
+                patch.object(v, 'run_process', side_effect=AssertionError('no quality process')):
+            yield publish, repository
+
+    def test_publish_distinguishes_committed_candidate_from_current_pr_base(self):
+        head, base, historical, tree = 'a' * 40, 'b' * 40, 'd' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        binding = ('--hosted-pr-base', base, '--hosted-pr-number', '42')
+        with self.hosted_publish_fixture(head, tree) as (publish, _):
+            for source_base in (base, head, historical):
+                with self.subTest(source_base=source_base):
+                    proof = publish(source_base, readback, *binding)
+                    self.assertEqual(proof['status'], 'PASS')
+                    self.assertEqual(proof['integration']['state'], 'PASS')
+                    self.assertEqual(proof['integration']['base'], base)
+                    self.assertEqual(proof['integration']['merge_tree'], tree)
+                    self.assertEqual(proof['quality_processes_started'], 0)
+                    self.assertIs(proof['external_operations_authorized'], False)
+            self.assertEqual(publish(head)['integration']['state'], 'PENDING_HOSTED_CI')
+
+    def test_publish_rejects_hosted_evidence_and_operations_drift(self):
+        head, base, drift, tree = 'a' * 40, 'b' * 40, 'd' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        binding = ('--hosted-pr-base', base, '--hosted-pr-number', '42')
+        with self.hosted_publish_fixture(head, tree) as (publish, repository):
+            for options in (('--hosted-pr-number', '42'), ('--hosted-pr-base', 'invalid', '--hosted-pr-number', '42'),
+                            ('--hosted-pr-base', base), ('--hosted-pr-base', base, '--hosted-pr-number', '0')):
+                with self.subTest(options=options), self.assertRaisesRegex(v.Hold, 'independently bound'):
+                    publish(head, readback, *options)
+            with self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                publish(head, readback, '--hosted-pr-base', drift, '--hosted-pr-number', '42')
+            for changed in (
+                    self.hosted_fixture(head, drift, tree),
+                    self.hosted_fixture(drift, base, tree),
+                    {**readback, 'target': {**readback['target'], 'merge_parents': [head, base]}},
+                    {**readback, 'target': {**readback['target'], 'merge_tree': drift}},
+                    {**readback, 'target': {**readback['target'], 'number': 99},
+                     'run': {**readback['run'], 'number': 99}},
+            ):
+                with self.subTest(target=changed['target']), self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                    publish(head, changed, *binding)
+            stale = {**readback, 'run': {**readback['run'], 'attempt': 1}}
+            with self.assertRaisesRegex(v.Hold, 'stale'):
+                publish(head, stale, *binding)
+            with self.assertRaisesRegex(v.Hold, 'Hosted readback bytes differ'):
+                publish(head, readback, *binding, bad_digest=True)
+            with self.assertRaises(v.Hold):
+                publish(head, readback, *binding, missing_gate=True)
+            repository['head'] = drift
+            with self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                publish(head, readback, *binding)
+            repository.update(head=head, blob=drift)
+            with self.assertRaisesRegex(v.Hold, 'HEAD tree differs'):
+                publish(head, readback, *binding)
+
+    def test_smoke_checkout_copies_bound_scripts_and_platform_helper(self):
+        root = self.work / 'source'
+        (root / 'scripts/testdata').mkdir(parents=True)
+        paths = [v.SMOKE_READ_FIXTURE]
+        suffix = '.ps1' if os.name == 'nt' else '.sh'
+        paths.extend('scripts/' + name + suffix for name in v.SMOKE_SCRIPTS)
+        if os.name == 'nt':
+            paths.append('scripts/WindowsConfigFixture.ps1')
+        sources = []
+        for name in paths:
+            path = root / name
+            path.write_bytes(name.encode())
+            sources.append([name, v.digest(path), path.stat().st_mode & 0o7777])
+        run = self.work / 'run'
+        run.mkdir()
+        v.prepare_smoke_checkout(root, run, {'sources': sources})
+        for name in paths:
+            self.assertEqual((run / 'smoke-checkout' / name).read_bytes(), name.encode())
+        self.assertFalse((run / 'smoke-checkout/README.md').exists())
+        self.assertFalse((root / 'build').exists())
+
     def test_native_configuration_rejects_escaping_reuse_source(self):
         config = dict(distribution='fixture', user='fixture', task_root='/home/fixture/task',
                       go='/home/fixture/go', lint='/home/fixture/lint', pwsh='/home/fixture/pwsh',
@@ -1033,35 +1483,36 @@ class ValidationTests(unittest.TestCase):
 
     def test_fast_interface_dispatches_selected_package(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
-        current = {'tools': tools, 'sources': []}
+        current = {'tools': tools, 'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]}
         def execute(root, work, name, argv, env, **options):
             (work / 'actual.log').write_text('executed fixture', encoding='utf-8')
             return {'status': 'PASS', 'exit_code': 0, 'timed_out': False, 'seconds': 0}
         with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
                 patch.object(v, 'deleted_sources', return_value=[]), \
+                patch.object(v, 'change_scopes', return_value={'internal/version/read_test.go': 'product-test'}), \
                 patch.object(v, 'verify_git_postimage'), \
                 patch.object(v, 'heavy_lock', return_value=contextlib.nullcontext()), \
                 patch.object(v, 'assert_no_competing_go'), patch.object(v, 'run_process', side_effect=execute) as process, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(v.main(['--mode', 'FAST', '--work-root', str(self.work),
-                                     '--changed', 'internal/fs/read_test.go']), 0)
-            self.assertEqual(process.call_args.args[3], ['go', 'test', '-json', './internal/fs'])
+                                     '--changed', 'internal/version/read_test.go']), 0)
+            self.assertEqual(process.call_args.args[3], ['go', 'test', '-json', './internal/version'])
             config = self.work / 'fast-native.json'
             v.write(config, dict(distribution='fixture', user='fixture', task_root='/home/fixture/task',
                                  go='/home/fixture/go', lint='/home/fixture/lint', pwsh='/home/fixture/pwsh'))
             process.reset_mock()
             self.assertEqual(v.main(['--mode', 'FAST', '--work-root', str(self.work),
-                                     '--changed', 'internal/fs/read_test.go', '--native-config', str(config)]), 0)
+                                     '--changed', 'internal/version/read_test.go', '--native-config', str(config)]), 0)
             self.assertEqual(process.call_count, 1)
             self.assertEqual(process.call_args.args[2], 'focused-tests')
             process.reset_mock()
-            with patch.object(v, 'changed_paths', return_value=['internal/fs/read_test.go']):
-                self.assertEqual(v.main(['--mode', 'FAST', '--work-root', str(self.work)]), 0)
-            self.assertEqual(process.call_args.args[3], ['go', 'test', '-json', './internal/fs'])
+            self.assertEqual(v.main(['--mode', 'FAST', '--work-root', str(self.work)]), 0)
+            self.assertEqual(process.call_args.args[3], ['go', 'test', '-json', './internal/version'])
 
-    def test_empty_fast_selection_stops_before_binding(self):
+    def test_empty_fast_selection_stops_before_dispatch(self):
         args = ['--mode', 'FAST', '--work-root', str(self.work)]
-        with patch.object(v, 'changed_paths', return_value=[]) as discovered, \
+        with patch.object(v, 'change_scopes', return_value={}) as discovered, \
+                patch.object(v, 'verify_git_postimage'), patch.object(v, 'run_process') as process, \
                 patch.object(v, 'binding') as bound, patch.object(v, 'environment') as setup:
             with self.assertRaisesRegex(v.Hold, 'FAST needs a changed source'):
                 v.main(args)
@@ -1070,14 +1521,18 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(v.Hold, 'FAST needs a changed source'):
                 v.main(args + ['--changed', ''])
             discovered.assert_not_called()
-            bound.assert_not_called()
-            setup.assert_not_called()
+            bound.assert_called_once()
+            setup.assert_called_once()
+            process.assert_not_called()
 
     def test_publish_interface_rejects_synthetic_and_missing_review(self):
         path, data, current, steps = self.proof()
         config = dict(distribution='fixture', user='fixture', task_root='/home/fixture/task',
                       go='/home/fixture/go', lint='/home/fixture/lint', pwsh='/home/fixture/pwsh')
-        current.update(tools={}, native_config=config)
+        current.update(tools={}, sources=[[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]], native_config=config)
+        data.update(schema=v.LOCAL_EVIDENCE_SCHEMA, mode='CANDIDATE', scopes={},
+                    binding_sha256=v.identity(current), source_base='a' * 40,
+                    integration=v.integration_requirements(current))
         native = {'name': 'native-linux', 'argv': ['native-config', v.identity(config)], 'heavy': True}
         data['plan'] = steps + [native]
         data['results'].append(self.gate_fixture(path.parent, 'native-linux'))
@@ -1093,7 +1548,9 @@ class ValidationTests(unittest.TestCase):
                 '--review', str(review_path), '--review-sha256', v.digest(review_path)]
         args += ['--review-manifest', str(manifest_path)]
         with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
-                patch.object(v, 'changed_paths', return_value=[]), patch.object(v, 'plan', side_effect=lambda *unused: list(steps)), \
+                patch.object(v, 'change_scopes', return_value={}), \
+                patch.object(v, 'plan', side_effect=lambda *a, **k: list(steps)), \
+                patch.object(v, 'needs_native', return_value=True), patch.object(v, 'verify_git_postimage'), \
                 patch.object(v, 'verify_source_postimage'), \
                 patch.object(v, 'check_native_reuse') as native_probe, \
                 patch.object(v, 'run_process', side_effect=AssertionError('no quality process')), \
