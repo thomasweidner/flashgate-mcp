@@ -380,17 +380,22 @@ def project_mirror_blobs(mirror, git_dir, postimage):
     return [[row[0], oid] for row, oid in zip(postimage, blobs)]
 
 
+def git_attribute_paths(names):
+    attribute_paths = {'.gitattributes'}
+    for name in names:
+        parts = source_parts(name)
+        attribute_paths.update('/'.join(parts[:depth] + ['.gitattributes'])
+                               for depth in range(1, len(parts)))
+    return attribute_paths
+
+
 def git_blobs(root, postimage, work, *, git_dir=None):
     work = safe_directory(work)
     root = Path(os.path.abspath(root))
     if work == root or root in work.parents:
         raise Hold('Git projection scratch must be outside source')
     names = {record[0] for record in postimage}
-    attribute_paths = {'.gitattributes'}
-    for name in names:
-        parts = source_parts(name)
-        attribute_paths.update('/'.join(parts[:depth] + ['.gitattributes'])
-                               for depth in range(1, len(parts)))
+    attribute_paths = git_attribute_paths(names)
     verify_absent(root, attribute_paths - names, 'Unbound Git attribute file')
     if git_dir is None:
         git_dir = git(root, 'rev-parse', '--absolute-git-dir').decode().strip()
@@ -846,7 +851,7 @@ def bound_source_bytes(root, name, record):
 
 
 def documentation_asset(name):
-    return (name.startswith(('docs/', 'assets/branding/'))
+    return (name.startswith(('docs/', 'assets/branding/', 'assets/diagrams/'))
             and PurePosixPath(name).suffix in DOCUMENT_IMAGES)
 
 
@@ -945,31 +950,109 @@ def path_scope(name):
     return 'unknown'
 
 
+def checkout_line_endings(root, names):
+    autocrlf = git(root, 'config', '--default=false', '--get', 'core.autocrlf').removesuffix(b'\n').lower()
+    if autocrlf not in (b'true', b'false', b'input'):
+        autocrlf = git(root, 'config', '--type=bool', '--get', 'core.autocrlf').strip()
+    eol = git(root, 'config', '--default=native', '--get', 'core.eol').removesuffix(b'\n').lower()
+    path_attributes = {name.encode('utf-8'): {} for name in names}
+    raw = git(root, 'check-attr', '--all', '--stdin', '-z', stdin=b'\0'.join(path_attributes) + b'\0')
+    fields = raw.split(b'\0')
+    if fields[-1] or (len(fields) - 1) % 3:
+        raise Hold('Git checkout attribute readback is incomplete')
+    for path, key, value in zip(fields[0:-1:3], fields[1:-1:3], fields[2:-1:3]):
+        if path not in path_attributes or key in path_attributes[path] or not key:
+            raise Hold('Git checkout attribute readback is inconsistent')
+        path_attributes[path][key] = value
+    return autocrlf, eol, path_attributes
+
+
+def allows_checkout_crlf(autocrlf, configured_eol, attributes):
+    # Git's legacy crlf attribute and other checkout transformations are
+    # outside this LF-to-CRLF exception. check-attr never runs the transforms.
+    if (attributes.keys() & {b'crlf', b'filter', b'working-tree-encoding'}
+            or attributes.get(b'ident') not in (None, b'unset')):
+        return False
+    text, eol = attributes.get(b'text'), attributes.get(b'eol')
+    if text not in (None, b'set', b'auto') or eol not in (None, b'lf', b'crlf'):
+        return False
+    if eol is not None:
+        return eol == b'crlf'
+    if autocrlf == b'true':
+        return True
+    return (autocrlf == b'false' and text is not None
+            and (configured_eol == b'crlf' or (configured_eol == b'native' and os.name == 'nt')))
+
+
+def unchanged_scope_paths(root, names, tree, blobs, postimage, projected):
+    unchanged, crlf_candidates = set(), {}
+    for name in names:
+        entry = tree.get(name)
+        if entry != projected.get(name) or entry is None or entry[0] not in ('100644', '100755'):
+            continue
+        sha, mode = postimage[name]
+        original = blobs[entry[1]]
+        if hashlib.sha256(original).hexdigest() == sha:
+            unchanged.add(name)
+            continue
+        regular_modes = ((0o666,) if os.name == 'nt'
+                         else (0o700, 0o755) if entry[0] == '100755' else (0o600, 0o644))
+        if mode not in regular_modes:
+            continue
+        canonical = bytes(original)
+        if (b'\n' not in canonical or canonical.startswith(b'\xef\xbb\xbf')
+                or re.search(rb'[\x00-\x08\x0b-\x1f\x7f]', canonical)):
+            continue
+        try:
+            text = canonical.decode('utf-8')
+        except UnicodeDecodeError:
+            continue
+        if re.search(r'[\x80-\x9f]', text):
+            continue
+        representation = canonical.replace(b'\n', b'\r\n')
+        if hashlib.sha256(representation).hexdigest() == sha:
+            crlf_candidates[name] = representation
+    if not crlf_candidates:
+        return unchanged
+
+    attribute_paths = git_attribute_paths(crlf_candidates)
+    present_attributes = sorted(attribute_paths & postimage.keys())
+    verify_absent(root, attribute_paths - postimage.keys(), 'Unbound Git attribute file')
+    for name in present_attributes:
+        bound_source_bytes(root, name, postimage[name])
+    autocrlf, eol, attributes = checkout_line_endings(root, crlf_candidates)
+    for name, representation in crlf_candidates.items():
+        if (bound_source_bytes(root, name, postimage[name]) == representation
+                and allows_checkout_crlf(autocrlf, eol, attributes[name.encode('utf-8')])):
+            unchanged.add(name)
+    if checkout_line_endings(root, crlf_candidates) != (autocrlf, eol, attributes):
+        raise Hold('Git checkout attributes or configuration changed during scope selection')
+    verify_absent(root, attribute_paths - postimage.keys(), 'Unbound Git attribute file')
+    for name in present_attributes:
+        bound_source_bytes(root, name, postimage[name])
+    return unchanged
+
+
 def change_scopes(root, current, base, extra=()):
     tree = git_tree(root, base)
     blobs = base_blobs(root, tree)
     postimage = {name: (sha, mode) for name, sha, mode in current['sources']}
     modes = dict(current['git_modes'])
-    projected = dict(current['git_blobs'])
+    projected = projected_git_entries(current)
+    names = sorted(tree.keys() | postimage.keys() | set(extra))
+    for name in names:
+        source_parts(name)
+    unchanged = unchanged_scope_paths(root, names, tree, blobs, postimage, projected)
     go_directories = {str(PurePosixPath(name).parent) for name in tree.keys() | postimage.keys()
                       if name.endswith('.go')}
     images = None
     scopes = {}
-    for name in sorted(tree.keys() | postimage.keys() | set(extra)):
-        source_parts(name)
+    for name in names:
         before = tree.get(name)
         after = postimage.get(name)
         old = blobs[before[1]] if before and before[0] in ('100644', '100755') else None
         sha = after[0] if after else None
-        same_git = before == (modes.get(name), projected.get(name)) and old is not None
-        unchanged = same_git and hashlib.sha256(old).hexdigest() == sha
-        if same_git and not unchanged and name.endswith(('.py', '.toml')):
-            # These inputs accept a uniform CRLF checkout representation.
-            # Their exact working bytes still bind candidate and gate evidence.
-            canonical = bytes(old)
-            unchanged = (b'\r' not in canonical
-                         and hashlib.sha256(canonical.replace(b'\n', b'\r\n')).hexdigest() == sha)
-        if unchanged and name not in extra:
+        if name in unchanged and name not in extra:
             continue
         if before and after and before[0] != modes[name]:
             scopes[name] = 'unknown-mode-change'

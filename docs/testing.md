@@ -41,6 +41,8 @@ Never use a live product data directory.
     -ReviewManifestPath $reviewedManifest
 ```
 
+![FAST gives focused feedback. CANDIDATE binds local and native evidence, including Coverage JSONL for the MCP conformance gate. PUBLISH verifies the same candidate and its independent review before any separate publication action.](../assets/diagrams/validation-evidence.svg)
+
 `-PlanOnly` displays the bound Git base, classifications, ordered plan and gate
 dispositions without running quality tests. Selection compares the complete
 working postimage with the Git base, including additions, deletions, bytes and
@@ -56,9 +58,11 @@ retain their full release and supply-chain quality chains.
 
 Ordinary Markdown at recognized documentation paths, including status edits
 and additions or deletions of guides, runs the documentation and link checks.
-Recognized image formats at documentation paths qualify when the project
-documentation references them. Generated and embedded inputs, known technical
-documents, unusual modes and unclassified changes use broader validation.
+Recognized image formats under `docs/`, `assets/branding/`, and
+`assets/diagrams/` qualify when project documentation references them and
+the image versions pass the existing format and source checks. Generated and
+embedded inputs, known technical documents, unusual modes and unclassified
+changes use broader validation.
 README and the build metadata guide also run the targeted release archive
 naming contract against the actual documents. The positive and read-only
 Smoke gates use a dedicated UTF-8 read fixture on both platforms and verify
@@ -271,6 +275,15 @@ files. Git applies its built-in clean conversion, including line ending
 normalization, to a short-lived private copy of the checked bytes under the
 external work root. Git does not reopen the live source paths for projection.
 Unbound per-directory attributes and external clean filters cause HOLD.
+
+For change classification, a uniform Git CRLF checkout of LF text may remain
+outside the change scope. The base and projected Git blob and mode must match.
+The runner checks the actual bytes and regular-file mode against the effective
+Git attributes and checkout settings. Explicit LF settings, binary inputs,
+unproven text encodings, mixed line endings, and other checkout transformations
+receive conservative handling. The checkout representation only affects scope
+selection. Source and evidence hashes still cover the exact working bytes, so
+an LF/CRLF switch can invalidate evidence even when the scope and Git tree match.
 
 Before staging, an index entry can still match the original Git base. Any
 staged change must match the tested Git blob and mode, or its tested absence.

@@ -1024,6 +1024,116 @@ class ValidationTests(unittest.TestCase):
         }])
         self.assertEqual('snapshot-fixtures' in names, os.name == 'nt')
 
+    def line_ending_checkout(self):
+        root = self.work / 'checkout'
+        root.mkdir()
+        text = b'alpha\nbeta\n'
+        inputs = {
+            '.gitattributes': (b'* text=auto\npinned.txt text eol=lf\nforced.txt text eol=crlf\n'
+                               b'binary.txt -text\n'),
+            'README.md': b'# Readme\nExisting prose\n',
+            'plain': text,
+            'LICENSE': text,
+            'assets/branding/scope.svg': b'<svg xmlns="http://www.w3.org/2000/svg">\n</svg>\n',
+            'scripts/testdata/smoke-read.txt': text,
+            'vendor/modules.txt': text,
+            'pinned.txt': text,
+            'forced.txt': text,
+            'binary.txt': b'binary\x00\nfixture\n',
+            'bom.txt': b'\xef\xbb\xbfalpha\nbeta\n',
+            'no-final-newline': b'alpha\nbeta',
+        }
+        v.git(root, 'init', '--quiet')
+        for key, value in (('core.autocrlf', 'false'), ('core.eol', 'lf'),
+                           ('core.filemode', 'false'), ('core.safecrlf', 'false')):
+            v.git(root, 'config', key, value)
+        for name, body in inputs.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+        v.git(root, 'add', '.')
+        v.git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+              '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Fixture base')
+        base = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+
+        def bind():
+            with patch.object(v, 'tools_binding', return_value={}), patch.object(v, 'validation_helpers', return_value={}):
+                return v.binding(root, {'FLASHGATE_WORK_ROOT': str(self.work)})
+
+        lf = bind()
+        v.git(root, 'config', 'core.autocrlf', 'true')
+        for name in inputs:
+            (root / name).unlink()
+        v.git(root, 'checkout-index', '--all')
+        return root, base, inputs, lf, bind
+
+    def test_git_checkout_line_endings_do_not_expand_the_documentation_scope(self):
+        root, base, inputs, lf, bind = self.line_ending_checkout()
+        (root / 'bom.txt').write_bytes(inputs['bom.txt'])
+        paths = ('plain', 'LICENSE', 'assets/branding/scope.svg', 'scripts/testdata/smoke-read.txt',
+                 'vendor/modules.txt', 'no-final-newline', 'forced.txt')
+        for name in paths:
+            with self.subTest(path=name):
+                self.assertEqual((root / name).read_bytes(), inputs[name].replace(b'\n', b'\r\n'))
+        self.assertEqual((root / 'binary.txt').read_bytes(), inputs['binary.txt'])
+        self.assertEqual((root / 'pinned.txt').read_bytes(), inputs['pinned.txt'])
+        crlf = bind()
+        self.assertEqual(lf['git_blobs'], crlf['git_blobs'])
+        self.assertNotEqual(v.identity(v.phase_binding(lf, 'documentation-wrapper')),
+                            v.identity(v.phase_binding(crlf, 'documentation-wrapper')))
+        self.assertEqual(v.change_scopes(root, crlf, base), {})
+        self.assertEqual(v.change_scopes(root, crlf, base, ('plain',)), {'plain': 'unknown'})
+        (root / 'README.md').write_bytes(inputs['README.md'] + b'More prose\n')
+        self.assertEqual(v.git(root, 'diff', '--name-only', '-z'), b'README.md\0')
+        self.assertEqual(v.change_scopes(root, bind(), base), {'README.md': 'documentation-contract'})
+
+    def test_git_checkout_scope_rejects_unproven_line_ending_exceptions(self):
+        root, base, inputs, _, bind = self.line_ending_checkout()
+        (root / 'bom.txt').write_bytes(inputs['bom.txt'])
+        valid = bind()
+        for name, replacement, same_git_blob in (
+                ('plain', b'alpha\r\nbeta\n', True),
+                ('plain', b'alpha\rbeta\n', False),
+                ('pinned.txt', b'alpha\r\nbeta\r\n', True),
+                ('binary.txt', b'binary\x00\r\nfixture\r\n', False),
+                ('bom.txt', b'\xef\xbb\xbfalpha\r\nbeta\r\n', True),
+                ('plain', b'alpha\r\nbeta', False),
+                ('plain', 'alpha\r\nbeta\r\n'.encode('utf-16le'), False),
+                ('vendor/modules.txt', b'alpha\r\nchanged\r\n', False),
+                ('scripts/testdata/smoke-read.txt', b'alpha\r\nchanged\r\n', False),
+        ):
+            path = root / name
+            before = path.read_bytes()
+            with self.subTest(path=name, replacement=replacement):
+                path.write_bytes(replacement)
+                try:
+                    changed = bind()
+                    self.assertEqual(dict(changed['git_blobs'])[name] == dict(valid['git_blobs'])[name], same_git_blob)
+                    self.assertIn(name, v.change_scopes(root, changed, base))
+                finally:
+                    path.write_bytes(before)
+        attributes = root / '.git/info/attributes'
+        for rule in ('text=unknown', '-text', 'ident', 'filter=outside', 'working-tree-encoding=UTF-8', 'crlf'):
+            with self.subTest(attribute=rule):
+                attributes.write_text('plain ' + rule + '\n', encoding='utf-8')
+                self.assertIn('plain', v.change_scopes(root, valid, base))
+        attributes.unlink()
+        v.git(root, 'config', 'core.autocrlf', 'input')
+        self.assertIn('plain', v.change_scopes(root, valid, base))
+        self.assertNotIn('forced.txt', v.change_scopes(root, valid, base))
+        v.git(root, 'config', 'core.autocrlf', 'true')
+        v.git(root, 'update-index', '--chmod=+x', '--', 'plain')
+        self.assertEqual(v.change_scopes(root, bind(), base)['plain'], 'unknown-mode-change')
+        v.git(root, 'update-index', '--chmod=-x', '--', 'plain')
+        raw = (root / 'plain').read_bytes()
+        (root / 'plain').write_bytes(raw.replace(b'alpha', b'other'))
+        with self.assertRaisesRegex(v.Hold, 'Source changed during scope selection'):
+            v.change_scopes(root, valid, base)
+        (root / 'plain').unlink()
+        (root / 'plain').mkdir()
+        with self.assertRaisesRegex(v.Hold, 'Nonregular source input'):
+            v.change_scopes(root, valid, base)
+
     def test_scopes_use_the_bound_postimage_and_git_base(self):
         root = self.work / 'checkout'
         root.mkdir()
@@ -1103,6 +1213,159 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(detect()['BACKLOG.md'], 'unknown-mode-change')
         (root / 'CHANGELOG.md').write_bytes(initial['CHANGELOG.md'] + b'\n## [0.4.1] - 2026-01-01\n')
         self.assertEqual(detect()['CHANGELOG.md'], 'release-freeze')
+
+    def test_diagram_scope_requires_safe_referenced_content(self):
+        root = self.work / 'checkout'
+        root.mkdir()
+        v.git(root, 'init', '--quiet')
+        v.git(root, 'config', 'core.autocrlf', 'false')
+        v.git(root, 'config', 'core.filemode', 'false')
+        v.git(root, 'config', 'core.safecrlf', 'false')
+        diagram = 'assets/diagrams/existing.svg'
+        branding = 'assets/branding/scope.svg'
+        invalid_base = 'assets/diagrams/formerly-invalid.svg'
+        logo = b'<svg xmlns="http://www.w3.org/2000/svg">\n</svg>\n'
+        changed_logo = logo.replace(b'</svg>', b'<title>Updated</title></svg>')
+        base_readme = (b'# Example\n![Existing diagram](assets/diagrams/existing.svg)\n'
+                       b'![Existing branding](assets/branding/scope.svg)\n'
+                       b'![Invalid base](assets/diagrams/formerly-invalid.svg)\n')
+        initial = {diagram: logo, branding: logo, invalid_base: b'not SVG\n', 'README.md': base_readme,
+                   '.gitattributes': b'* text=auto\n*.md text eol=lf\n.gitattributes text eol=lf\n'}
+        for name, body in initial.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+        v.git(root, 'add', '.')
+        v.git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+              '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Fixture diagrams')
+        base = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+
+        def bind():
+            with patch.object(v, 'tools_binding', return_value={}), patch.object(v, 'validation_helpers', return_value={}):
+                return v.binding(root, {'FLASHGATE_WORK_ROOT': str(self.work)})
+
+        def classify():
+            return v.change_scopes(root, bind(), base)
+
+        (root / diagram).write_bytes(changed_logo)
+        scopes = classify()
+        self.assertEqual(scopes, {diagram: 'documentation'})
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        plan = v.plan('CANDIDATE', list(scopes), root, self.work, tools, scopes=scopes)
+        self.assertEqual([row['name'] for row in plan],
+                         ['documentation-wrapper' if os.name == 'nt' else 'documentation'])
+        self.assertFalse(v.needs_native('CANDIDATE', scopes))
+        (root / diagram).write_bytes(logo)
+
+        for bad in (b'not SVG\n', b'<!DOCTYPE svg [<!ENTITY x "x">]>\n' + logo,
+                    b'<html xmlns="http://www.w3.org/2000/svg"/>\n'):
+            with self.subTest(svg=bad):
+                (root / diagram).write_bytes(bad)
+                self.assertEqual(classify(), {diagram: 'unknown'})
+        (root / diagram).write_bytes(logo)
+        (root / invalid_base).write_bytes(logo)
+        self.assertEqual(classify(), {invalid_base: 'unknown'})
+        (root / invalid_base).write_bytes(initial[invalid_base])
+        (root / branding).write_bytes(changed_logo)
+        self.assertEqual(classify(), {branding: 'documentation'})
+        (root / branding).write_bytes(logo)
+
+        new = 'assets/diagrams/new.svg'
+        outside = 'assets/diagrams-other/nearby.svg'
+        (root / outside).parent.mkdir()
+        (root / outside).write_bytes(logo)
+        (root / new).write_bytes(logo)
+        self.assertEqual(classify(), {new: 'unknown', outside: 'unknown'})
+        readme = root / 'README.md'
+        readme.write_bytes(base_readme + b'![New](assets/diagrams/new.svg)\n![Nearby](assets/diagrams-other/nearby.svg)\n')
+        self.assertEqual(classify(), {new: 'documentation', outside: 'unknown', 'README.md': 'documentation-contract'})
+        (root / outside).unlink()
+        (root / new).unlink()
+        readme.write_bytes(base_readme)
+
+        v.git(root, 'config', 'core.autocrlf', 'true')
+        old = bind()
+        (root / diagram).write_bytes(logo.replace(b'\n', b'\r\n'))
+        current = bind()
+        self.assertEqual(dict(current['git_blobs'])[diagram], dict(old['git_blobs'])[diagram])
+        self.assertNotEqual(v.identity(current), v.identity(old))
+        self.assertEqual(v.change_scopes(root, current, base), {})
+        attributes = root / '.git/info/attributes'
+        attributes.write_text(diagram + ' filter=outside\n', encoding='utf-8')
+        with self.assertRaisesRegex(v.Hold, 'external clean filters'):
+            bind()
+        attributes.unlink()
+        v.git(root, 'update-index', '--chmod=+x', '--', diagram)
+        self.assertEqual(classify(), {diagram: 'unknown-mode-change'})
+        v.git(root, 'update-index', '--chmod=-x', '--', diagram)
+        (root / diagram).unlink()
+        (root / diagram).mkdir()
+        with self.assertRaisesRegex(v.Hold, 'Nonregular source input'):
+            bind()
+        with self.assertRaises(v.Hold):
+            v.source_parts('assets/diagrams/../escape.svg')
+
+    def test_two_parent_postimage_supports_publish_with_a_separate_pr_base(self):
+        root = self.work / 'checkout'
+        root.mkdir()
+        v.git(root, 'init', '--quiet')
+        v.git(root, 'config', 'core.autocrlf', 'false')
+        workflow = root / v.CI_WORKFLOW
+        workflow.parent.mkdir(parents=True)
+        workflow.write_bytes((Path(__file__).resolve().parents[1] / v.CI_WORKFLOW).read_bytes())
+        commit = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                  '-c', 'commit.gpgsign=false', 'commit', '-qm')
+        v.git(root, 'add', '.')
+        v.git(root, *commit, 'Fixture common base')
+        common = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        (root / 'first.txt').write_bytes(b'Published head\n')
+        v.git(root, 'add', '--', 'first.txt')
+        v.git(root, *commit, 'Fixture published head')
+        first = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        v.git(root, 'checkout', '--quiet', '--detach', common)
+        (root / 'second.txt').write_bytes(b'Advanced PR base\n')
+        v.git(root, 'add', '--', 'second.txt')
+        v.git(root, *commit, 'Fixture advanced base')
+        second = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        v.git(root, 'checkout', '--quiet', '--detach', first)
+        v.git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+              'merge', '--no-commit', '--no-ff', '--no-edit', second)
+        (root / 'correction.txt').write_bytes(b'Own correction\n')
+        v.git(root, 'add', '--', 'correction.txt')
+        with patch.object(v, 'tools_binding', return_value={}), patch.object(v, 'validation_helpers', return_value={}):
+            current = v.binding(root, {'FLASHGATE_WORK_ROOT': str(self.work)})
+        v.verify_git_postimage(root, current, first)
+        self.assertEqual(v.git(root, 'rev-parse', 'MERGE_HEAD').decode().strip(), second)
+
+        v.git(root, *commit, 'Fixture convergence')
+        head = v.git(root, 'rev-parse', 'HEAD').decode().strip()
+        self.assertEqual(v.git(root, 'show', '-s', '--format=%P', head).decode().split(), [first, second])
+        tree = v.git(root, 'rev-parse', 'HEAD^{tree}').decode().strip()
+        v.verify_git_postimage(root, current, first)
+        self.assertEqual(v.git_tree(root, head), v.projected_git_entries(current))
+
+        path, proof, _, steps = self.proof()
+        proof.update(schema=v.LOCAL_EVIDENCE_SCHEMA, mode='CANDIDATE', scopes={}, deleted_sources=[],
+                     integration=v.integration_requirements(current), binding=current,
+                     binding_sha256=v.identity(current), source_base=first)
+        path.write_text(json.dumps(proof), encoding='utf-8')
+        hosted = self.work / 'hosted.json'
+        hosted.write_text(json.dumps(self.hosted_fixture(head, second, tree)), encoding='utf-8')
+        args = ['--mode', 'PUBLISH', '--work-root', str(self.work), '--evidence', str(path),
+                '--evidence-sha256', v.digest(path), '--hosted-readback', str(hosted),
+                '--hosted-readback-sha256', v.digest(hosted), '--hosted-pr-base', second, '--hosted-pr-number', '42']
+        with patch.object(v, '__file__', str(root / 'scripts/validation.py')), \
+                patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
+                patch.object(v, 'change_scopes', return_value={}), patch.object(v, 'plan', return_value=steps), \
+                patch.object(v, 'needs_native', return_value=False), patch.object(v, 'verify_classic_review'), \
+                patch.object(v, 'run_process', side_effect=AssertionError('no quality process')), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(v.main(args), 0)
+        state = json.loads(output.getvalue())
+        self.assertEqual(state['integration']['base'], second)
+        self.assertEqual(state['integration']['merge_tree'], tree)
+        self.assertEqual(state['quality_processes_started'], 0)
+        self.assertIs(state['external_operations_authorized'], False)
 
     def test_plan_unions_documentation_release_tool_and_product(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}

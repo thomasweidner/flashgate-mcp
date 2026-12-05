@@ -84,6 +84,8 @@ through the platform flush contract. Filesystem, controller and power-loss
 guarantees remain those of the native platform. A failed or late confirmation
 prevents the selected effect. The actual outcome is captured separately.
 
+![Standard audit records events asynchronously. Selected audit-required operations wait for durable intent and revalidate the native proof before the effect. Failed or late confirmation denies the effect. Outcome observation remains separate.](../assets/diagrams/audit-intent.svg)
+
 The default queue caps both event count and encoded bytes per process.
 The regular 100 ms batch interval limits the scheduled wait under light
 load. Required intent wakes the writer immediately. Its configurable
