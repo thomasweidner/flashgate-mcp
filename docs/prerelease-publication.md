@@ -1,5 +1,16 @@
 # Public release publication
 
+```mermaid
+flowchart TD
+    accTitle: Release publication workflow
+    accDescr: Build from frozen source, verify the artifacts, bind the exact candidate, approve the release action and read back the publication.
+    Freeze[Freeze version, notes and source] --> Build[Build platform archives]
+    Build --> Verify[Verify artifacts and source identity]
+    Verify --> Candidate[Bind and promote the verified candidate]
+    Candidate --> Approve[Authorize this release class and candidate]
+    Approve --> Publish[Publish verified bytes and read back all assets]
+```
+
 ## Implementation and availability
 
 BL-363 provides `releaseaudit publication-inventory`, `publication-preflight`,
@@ -18,28 +29,12 @@ Version 1.0 product milestone. Review the [public release strategy](planning/rel
 and the [security policy](../SECURITY.md#release-policy) for the applicable
 gates before authorizing a regular release.
 
-[Version 0.3.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.3.0)
-is a public prerelease, published on 2026-10-25 from frozen source
-`fa4082ce575f43b4b43c9aaa9e9fe71e3019bdb5`. Independent publication acceptance
-confirmed all 40 originally uploaded assets: the original 39 files plus the
-unchanged publication manifest. Credential-free public downloads matched every
-original size and SHA-256, totaling 4,866,296 bytes. This remains the original
-publication history.
-
-BL-364 subsequently completed the accepted five-asset normalization: the four
-original archive IDs/bytes are retained, the 36 additional assets are removed,
-and one shared 414-byte SHA256SUMS is published. Independent GitHub readback
-confirmed all five IDs, sizes and SHA-256 digests; the user also downloaded all
-five public files and confirmed every expected hash. Version, tag, frozen source
-and prerelease identity are unchanged. BL-364 is Completed.
-
-A later, explicitly approved cumulative release-notes update contains the complete
-frozen CHANGELOG sections 0.1.0, 0.2.0 and 0.3.0. Its current SHA-256 is
-`f1779c5aa7156bb93967fdbc7569595f660186ab333bce6c807fd67a70f54952`.
-That hash identifies the approved amendment; original publication evidence retains
-its own notes identity. Normal publication validation continues to bind frozen
-source notes. Each future publication requires its own authorization and
-readback. Stable Version 1.0 and its release gate remain BL-263.
+[Version 0.4.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0)
+is the current public release. It has four platform archives and shared
+`SHA256SUMS`. The [download table](../README.md#download-and-verify) links to
+those assets. The [v0.3.0 normalization](#historical-v030-normalization-preparation)
+is a completed historical maintenance operation. Stable Version 1.0 and its
+release gate remain BL-263.
 
 ## Prepare the frozen candidate
 
@@ -69,19 +64,6 @@ provider use remains separately authorized, and BL-367 remains inactive.
 Review future material publisher changes independently before use. The
 [BL-364 binding](planning/implementation-contract.md#bl-364-planning-binding)
 records the accepted distribution and its verification requirements.
-
-Historical v0.3.0 normalization is complete and accepted. Its controls require
-independent verification of exact original inventory/IDs/bytes/hashes, identity anchors and
-provider state before separately authorizing upload of new `SHA256SUMS` and
-deletion of exactly the 36 existing additional assets. Each mutation is one-shot
-with fresh prestate and readback. Retain the four original archive IDs/bytes,
-tag/version/source/prerelease identity and prove complete final five-asset
-provider/digest/credential-free download parity. No permanent historical
-raw-evidence dataset is required. The original 40-asset publication remains
-history; BL-363 stays Completed. The accepted implementation includes separately
-authorized historical normalization controls. Implementation, independent review
-and public normalization acceptance are complete; this documentation authorizes
-no further provider action.
 
 1. Assign VERSION and introduce its nonempty dated CHANGELOG section in the
    exact [release freeze](build-metadata.md#product-versioning-policy). The
@@ -436,39 +418,35 @@ historical cause of a provider HTTP 415 response.
 
 ## Download and verify
 
-After an actual verified publication, select its exact `v<VERSION>` on the
-repository's [Releases page](https://github.com/thomasweidner/flashgate-mcp/releases).
-Choose the Windows x64/ARM64 ZIP or Linux x64/ARM64 TAR.GZ for your machine
-and shared `SHA256SUMS` from that same release. The current public layout has
-exactly five uploaded assets: those four archives and `SHA256SUMS`.
-GitHub-generated Source code ZIP/TAR.GZ downloads are separate source archives.
-Only your selected archive and `SHA256SUMS` are needed for
-[selected-platform verification](#selected-platform-download-verification);
-there are no public sibling `.sha256`, evidence, SBOM, or manifest assets.
-The [README](../README.md#download-and-verify) provides PowerShell and GNU
-checksum commands before extraction.
-
-SHA-256 establishes byte agreement with the chosen reference hash, not a
-signature or independent publisher authentication. Establish trust in the
-release channel separately. Complete internal BL-248/255/262 verification and
-required temporary evidence remain unchanged; see
+The [download table](../README.md#download-and-verify) is the user entry point.
+The [client guide](client-setup.md#verify-and-extract) owns selected-archive
+verification with Windows and Linux built-in tools. The complete internal
+BL-248/255/262 evidence remains governed by
 [artifact verification](artifact-verification.md#native-supply-chain-evidence).
-End users do not need to reconstruct that internal evidence bundle.
 
-The original v0.3.0 publication had 40 uploaded assets, including a
-`publication-manifest.json` mapping the original evidence paths to public
-names, sizes, and hashes. That is historical publication information, not the
-current download procedure. The later accepted BL-364 normalization retains
-the four original archives and replaces the additional public inventory with
-shared `SHA256SUMS`; original publication and candidate evidence remain
-unchanged. See [availability](#implementation-and-availability) and
-[normalization history](#historical-v030-normalization-preparation).
+Bind the absolute documentation link for the README distributed in a new
+archive at its release freeze. Use the exact version's GitHub documentation
+tree and verify that the freeze contains the linked path. Confirm that the
+tagged client guide explains how to select that version's archive and checksum
+and identify its extracted executable, including when its examples show an
+earlier public release. Keep the download table and its examples on confirmed
+public assets while the candidate is unpublished.
+
+After publication, read back the exact release and its asset inventory. In
+one update to the public documentation on `main`, refresh the README release
+label, notes, four direct archive links and checksum link. Refresh the
+[client guide](client-setup.md#verify-and-extract) alongside them. Check the
+referenced version, Windows and Linux archive examples, sample extraction
+destinations, the derived inner directory and executable paths, and expected
+`--version` output against the selected archives. The Releases listing includes
+prereleases and regular releases. GitHub's Latest endpoint follows regular-release
+semantics.
 
 ## Selected-platform download verification
 
-Download the canonical archive for the required platform and architecture and
-`SHA256SUMS` from the same release. No other platform archive is required.
-For example, from a directory containing only those two files:
+The developer `releaseaudit` checker can verify one selected archive against
+the canonical release checksum file. For example, from a directory with the
+Windows x64 ZIP and `SHA256SUMS`:
 
 ~~~text
 releaseaudit publication-verify --dir <downloads> --version <VERSION> --platform windows --architecture x64
@@ -477,20 +455,26 @@ releaseaudit publication-verify --dir <downloads> --version <VERSION> --platform
 Use `linux` or `windows` and `x64` or `arm64` as appropriate. The checker
 requires exactly four ordinally sorted canonical GNU records, lowercase hashes,
 two spaces, LF, no BOM and a final newline, then hashes only the selected archive.
-A checksum obtained with an archive detects mismatch; independently establish
-the release's authenticity through the trusted publication channel. It is not
-a signature. On GNU systems, `sha256sum --ignore-missing -c SHA256SUMS` can also
-check an available archive after confirming that the selected canonical name
-and exactly one corresponding record are present.
 
 ## Historical v0.3.0 normalization preparation
 
-The accepted original v0.3.0 publication had 40 assets. Its history and BL-363
-completion remain unchanged. The subsequent normalization and independent
-acceptance are complete; BL-364 is Completed. The preparation commands below
-retain the original prestate bindings as historical reference. No additional
-v0.3.0 normalization is required. The separately approved cumulative notes have
-the current identity recorded under [availability](#implementation-and-availability).
+[Version 0.3.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.3.0)
+was published as a prerelease on 2026-10-25 from frozen source
+`fa4082ce575f43b4b43c9aaa9e9fe71e3019bdb5`. Independent acceptance confirmed
+all 40 original public downloads, including `publication-manifest.json`, and
+matched their sizes and SHA-256 hashes for a total of 4,866,296 bytes. BL-363
+is Completed.
+
+BL-364 subsequently completed the accepted normalization. The four original
+archive IDs and bytes were retained, 36 additional assets were removed, and
+the shared 414-byte `SHA256SUMS` was published. GitHub readback independently
+confirmed the five asset IDs, lengths and digests, and the maintainer's public
+downloads matched each expected hash. Version, tag, source and prerelease
+identity were preserved. The separately authorized cumulative notes for
+versions 0.1.0 through 0.3.0 have SHA-256
+`f1779c5aa7156bb93967fdbc7569595f660186ab333bce6c807fd67a70f54952`.
+Original evidence retains its own notes identity. BL-364 is Completed.
+The commands below retain the original prestate binding for reference.
 
 The historical path reuses the existing evidence verifier, confined file reads,
 provider readback/download checks and fsynced one-shot journal. It cannot create

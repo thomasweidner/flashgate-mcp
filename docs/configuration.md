@@ -7,6 +7,22 @@ In a Windows basic TOML string, use forward slashes or
 escape each backslash. A TOML literal string such as
 `'C:\FlashGateData\ReadOnlyRoot'` also preserves backslashes.
 
+```mermaid
+flowchart TD
+    accTitle: Effective configuration and tool authorization
+    accDescr: Trusted TOML supplies an active profile and named roots. A profile resolves capability grants and a risk ceiling. Each root combines a named policy with root-specific settings. Tool use requires both levels of authorization and the live path checks.
+    TOML[Trusted TOML] --> Profile[Active profile, default read]
+    TOML --> Policy[Optional named policy]
+    TOML --> Root[Named root and root overrides]
+    Profile --> Grants[Capability grants and risk ceiling]
+    Policy --> Effective[Effective root access, path rules and limits]
+    Root --> Effective
+    Grants --> Gate{Operation and operand authorized}
+    Effective --> Gate
+    Gate -->|Allowed| Path[PathGuard and native operand checks]
+    Gate -->|Denied| Deny[Tool or operation unavailable]
+```
+
 ## Named roots
 
 Configure one table per root and select the default explicitly.

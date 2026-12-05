@@ -290,6 +290,11 @@ Reference fixture measurements in bytes, with approximate tokens in parentheses:
 | Production `2025-11-25` | 161 (41) | 2,426 (607) | 6,472 (1,618) |
 | Candidate `2026-07-28` | 256 (64) | 2,583 (646) | 6,629 (1,658) |
 
+![Horizontal bars comparing the read-only and default catalog frame sizes under the production and candidate policies. Exact byte values are listed in the table above.](../assets/branding/catalog-frame-bytes.svg)
+
+The chart uses the same byte scale for these catalog frames. The candidate
+revision is an internal fixture, and the measurements describe wire size.
+
 Each reference frame has 34 JSON-RPC envelope bytes and one LF byte.
 Revision-specific result values add 111 attributed bytes on the candidate
 path and zero on the production path. Additional result syntax and revision

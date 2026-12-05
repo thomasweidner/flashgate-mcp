@@ -1,54 +1,65 @@
 # FlashGate documentation
 
-FlashGate currently provides root-confined filesystem tools over local STDIO.
-Accepted future capabilities are explicitly separated into planning documents.
-Start with the root [README](../README.md) for the current product baseline.
+Start at the [project README](../README.md) for downloads and the currently
+available filesystem tools. Use the sections below to find the full reference
+for your task.
 
-## Use and integrate
+## Users and operators
 
-| Document | Purpose |
-|---|---|
-| [Client setup](client-setup.md) | Verified binary, explicit read-only root, client acceptance, troubleshooting, and rollback. |
-| [Runtime configuration](configuration.md) | TOML template, trusted sources, settings, limits, and managed role contract. |
-| [Structured audit](audit-lifecycle.md) | Correlation, protected storage, failure modes, and later consumer semantics. |
-| [Tools](tools.md) | Current discovery, arguments, and tool behavior. |
-| [Protocol](protocol.md) | Implemented MCP revision, JSON-RPC, initialization, and result contracts. |
-| [Public security policy](../SECURITY.md) | Private vulnerability reporting, coordinated disclosure, and supported releases. |
-| [Security model](security.md) | Technical root, path, authorization, audit, and resource boundaries. |
-| [Migration](migration.md) | Compatibility guidance for early names, root configuration, and result envelopes. |
-| [Changelog](../CHANGELOG.md) | The single narrative release-notes source. |
+- [Download and verify](../README.md#download-and-verify) the public packages.
+- [First setup](client-setup.md#verify-and-extract) covers extraction and the read-only root.
+- [Migration](migration.md) covers early releases and existing configurations.
+- [Changelog](../CHANGELOG.md) records changes by release.
 
-## Understand the design
+## Client integration
 
-| Document | Purpose |
-|---|---|
-| [Architecture](architecture.md) | Current structure and accepted target boundaries. |
-| [Specification](specification.md) | Functional requirements and current-versus-planned scope. |
-| [Project identity](project-identity.md) | Public identifiers and vendor-neutral scope. |
-| [Architecture decisions](adr/README.md) | Stable decision IDs, rationale, and security consequences. |
-| [Execution identity](execution-identity-backends.md) | Caller and execution-backend separation. |
+- [Local client setup](client-setup.md#connect-your-mcp-client) includes launch examples, acceptance checks, troubleshooting and rollback.
+- [Protocol](protocol.md) explains STDIO, initialization, framing and tool calls.
+- [MCP conformance](mcp-conformance.md) describes the native checks and their proof scope.
 
-## Build, test, and contribute
+## Configuration and tool reference
 
-| Document | Purpose |
-|---|---|
-| [Contributing](../CONTRIBUTING.md) | Scope, change, validation, and release requirements. |
-| [Coding style](coding-style.md) | Implementation conventions. |
-| [Tool conventions](tool-conventions.md) | Public tool and schema contracts. |
-| [Testing](testing.md) | Focused, platform, shell, and complete quality gates. |
-| [Coverage](development/code-coverage.md) | Product coverage scope and policy. |
-| [Benchmarks](../benchmarks/README.md) | Reproducible methodology, baselines, budgets, and workspace constraints. |
-| [Build metadata](build-metadata.md) | Canonical product/build identity and release generation. |
-| [Artifact verification](artifact-verification.md) | Binary, archive, provenance, and leak checks. |
-| [Metadata validation](metadata-validation.md) | Remaining operator-facing checks. |
-| [Documentation style](documentation-style.md) | English prose, stable names, ownership, and evidence separation. |
-| [Documentation quality](documentation-quality-gate.md) | Automated and manual documentation checks. |
+- [Runtime configuration](configuration.md) explains trusted sources, roots, profiles, policies and limits.
+- [Tools](tools.md) covers discovery, arguments, errors and results.
+- [Tool conventions](tool-conventions.md) defines public tool and schema contracts.
 
-## Follow accepted plans
+## Architecture and security
 
-The [implementation contract](planning/implementation-contract.md) and [architecture traceability](planning/architecture-traceability.md) bind technical backlog work to the accepted target architecture and current retrofit owners.
+- [Architecture](architecture.md) describes current components and accepted target boundaries.
+- [Specification](specification.md) defines functional requirements and scope.
+- [Architecture decisions](adr/README.md) records decisions and their rationale.
+- [Security model](security.md) describes trust, confinement and authorization.
+- [Public security policy](../SECURITY.md) covers support and private reporting.
+- [Dependency security assessment](security-assessment.md) explains the separate post-publication assessment.
+- [Structured audit](audit-lifecycle.md) covers correlation, protected storage and failure modes.
+- [Execution identity](execution-identity-backends.md) explains caller and backend separation.
 
-The [planning index](planning/README.md) groups accepted tool, runtime,
-efficiency, and release targets. The [roadmap](roadmap.md) summarizes direction;
-[BACKLOG.md](../BACKLOG.md) owns IDs, statuses, and milestones. Planned behavior
-must not be advertised as already implemented.
+## Development and testing
+
+- [Contributing](../CONTRIBUTING.md) explains change scope, validation and review.
+- [Coding style](coding-style.md) covers implementation conventions.
+- [Testing](testing.md) and [coverage](development/code-coverage.md) describe the quality gates.
+- [Benchmarks](../benchmarks/README.md) covers methodology, measurements and budgets.
+- [Documentation style](documentation-style.md) and [quality gate](documentation-quality-gate.md) cover maintained docs.
+
+## Build and release
+
+- [Build metadata](build-metadata.md) covers product identity, binaries and archive generation.
+- [Artifact verification](artifact-verification.md) covers native binaries, archives, provenance and leak checks.
+- [Metadata validation](metadata-validation.md) documents operator-facing checks.
+- [Release publication](prerelease-publication.md) describes candidate verification, authorization and publication.
+
+## Planning and roadmap
+
+The [roadmap](roadmap.md) summarizes current and planned capabilities.
+[BACKLOG.md](../BACKLOG.md) owns work, status and milestones. The
+[planning index](planning/README.md) groups the accepted target contracts.
+The [implementation contract](planning/implementation-contract.md) and
+[architecture traceability](planning/architecture-traceability.md) record
+prerequisites, existing retrofit targets and acceptance for technical work.
+
+## Project identity and branding
+
+- [Project identity](project-identity.md) defines public product identifiers.
+- [Branding assets](../assets/branding/README.md) documents the icon, documentation art and attribution.
+- [Third-party notices](../THIRD-PARTY-NOTICES.md) records upstream licenses.

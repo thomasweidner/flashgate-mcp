@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="428" viewBox="0 0 640 428" role="img" aria-labelledby="title description">
+  <title id="title">How FlashGate connects an MCP client to local files</title>
+  <desc id="description">A local client sends STDIO requests to the native FlashGate server. FlashGate applies its read-only default, named roots, authorization and operation limits before the filesystem is accessed under the launching Windows or Linux account.</desc>
+  <rect x="1" y="1" width="638" height="426" rx="25" fill="#111d2c" stroke="#61758b" stroke-width="2"/>
+  <g font-family="system-ui, 'Segoe UI', sans-serif">
+    <text x="36" y="43" font-size="23" font-weight="700" fill="#f5c542">FlashGate MCP</text>
+    <text x="36" y="72" font-size="18" fill="#e0e9f2">Local filesystem access over STDIO</text>
+    <rect x="36" y="98" width="568" height="59" rx="12" fill="#1e3046" stroke="#698198"/>
+    <g fill="none" stroke="#b6cce2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="57" y="116" width="30" height="23" rx="4"/>
+      <path d="m63 122 5 5-5 5m10 0h8"/>
+    </g>
+    <text x="102" y="135" font-size="22" font-weight="650" fill="#fff">Local MCP client</text>
+    <path d="M320 157v28m-5-6 5 6 5-6" fill="none" stroke="#b6cce2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="340" y="178" font-size="15" fill="#e0e9f2">STDIO</text>
+    <rect x="36" y="190" width="568" height="121" rx="12" fill="#2c2d26" stroke="#f5c542" stroke-width="2"/>
+    <g fill="none" stroke="#f5c542" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M59 229v-20h27v20m-20 0v-14m7 14v-14m7 14v-14"/>
+    </g>
+    <text x="102" y="226" font-size="22" font-weight="650" fill="#fff">FlashGate server</text>
+    <text x="102" y="255" font-size="17" fill="#f8eabf">Native Go executable · Read-only by default</text>
+    <text x="102" y="282" font-size="17" fill="#f8eabf">Server authorization · Named roots · Bounded work</text>
+    <path d="M320 311v28m-5-6 5 6 5-6" fill="none" stroke="#b6cce2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="340" y="332" font-size="15" fill="#e0e9f2">Authorized operation</text>
+    <rect x="36" y="345" width="568" height="59" rx="12" fill="#1e3046" stroke="#698198"/>
+    <path d="M57 385v-22h13l5 5h12v17z" fill="none" stroke="#b6cce2" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="102" y="383" font-size="22" font-weight="650" fill="#fff">Windows or Linux filesystem</text>
+  </g>
+</svg>

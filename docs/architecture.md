@@ -48,7 +48,7 @@ See [Version 1.0 Scope and Release Boundary](planning/release-scope.md).
 The current implementation is a layered Go application using MCP JSON-RPC over STDIO. It provides:
 
 - one authoritative TOML configuration per instance;
-- JSON-RPC validation, routing, initialization, `tools/list`, and `tools/call`;
+- JSON-RPC validation, routing, initialization, `ping`, `tools/list`, and `tools/call`;
 - eight filesystem operations and two named-root discovery tools;
 - an immutable registry of [named data roots](configuration.md#named-roots)
   with explicit operands and [effective root access](configuration.md#named-policies);
@@ -72,22 +72,23 @@ Expected registered-tool failures use a typed MCP adapter error and central
 failures remain JSON-RPC; unknown internal causes are contained as generic
 Internal error. The filesystem core retains no MCP dependency.
 
-Current dependency path:
+Current components and dependency direction:
 
-```text
-MCP Client
-    |
-STDIO
-    |
-JSON-RPC / MCP server -> router -> handlers -> tools
-    |
-Bound application operation -> current-process backend
-    |
-Named-root registry -> filesystem abstraction
-    |
-PathGuard and current policies
-    |
-Operating-system filesystem
+```mermaid
+flowchart TD
+    accTitle: Current FlashGate components
+    accDescr: The client sends JSON-RPC over local STDIO. The MCP adapter dispatches typed operations into the transport-independent core, which calls the Windows or Linux filesystem adapter under the current process account.
+    Client[Local MCP client] -->|STDIO frames| Adapter[JSON-RPC and MCP adapter]
+    subgraph Core[Transport-independent core]
+        Dispatch[Typed dispatch and authorization]
+        Roots[Named roots and filesystem abstraction]
+        Guard[PathGuard and protected objects]
+        Dispatch --> Roots --> Guard
+    end
+    Adapter -->|Typed operation and bound context| Dispatch
+    Guard --> Backend[Current-process backend]
+    Backend --> Windows[Windows relative handles and reparse checks]
+    Backend --> Linux[Linux openat2 and mount checks]
 ```
 
 Startup fails closed before runtime exposure if any configured root fails
@@ -103,7 +104,7 @@ root/parent-relative opens with no final reparse traversal. All eight current
 operations preserve independent access, file types, limits and BL-374
 protection. Later consumers reuse this boundary and validate their own routes.
 
-Not yet implemented:
+Unavailable in the public runtime:
 
 - search;
 - Operations/Job Manager;
@@ -116,13 +117,19 @@ Not yet implemented:
 - explicit `2026-07-28` stateless revision support alongside the `2025-11-25` initialization path;
 - external provider system.
 
-The current MCP adapter shares strict JSON validation and bounded output across
-legacy STDIO and the internally tested stateless revision. STDIO owns framing
-and EOF. The protocol adapter owns request shape, revision and handshake.
-Execution services continue to receive typed operations and trusted policy
-context. See the [current protocol boundaries](protocol.md#strict-messages-and-frame-limits).
+The production adapter enables MCP `2025-11-25` alone. An internal test policy
+enables the compiled-in `2026-07-28` adapter for conformance checks. Both paths
+reuse strict JSON validation and bounded output. STDIO owns framing and EOF.
+The protocol adapter owns request shape, revision and handshake. Execution
+receives typed operations and trusted policy context. See the
+[current protocol boundaries](protocol.md#strict-messages-and-frame-limits).
 
 ## Accepted Version 1.0 target architecture
+
+The target adds local proxy and service roles, more domain operations, and
+shared lifecycle and result storage. Direct STDIO and the current-process
+filesystem route above are available today. See the
+[release scope](planning/release-scope.md) for activation requirements.
 
 ```text
                          MCP Adapter
@@ -188,6 +195,10 @@ BL-370's authentication, security, and activation gates and to BL-373's own
 authorization policy.
 
 The local system core is independent of MCP, JSON-RPC, STDIO, Named Pipes, Unix sockets, SCM, systemd, and protocol-specific resource types.
+
+The architecture assigns the following responsibilities. The
+[current state](#current-state) and [protocol matrix](mcp-protocol-matrix.json)
+define which paths are active.
 
 The MCP adapter owns:
 

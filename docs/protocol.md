@@ -48,6 +48,26 @@ The current server:
 - exposes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations for every current tool;
 - Returns expected registered-tool failures as `isError:true` results with one compact JSON text block containing `category`, `message` and an optional filesystem `effect`. Error results omit `structuredContent`. Request failures, unavailable names and internal failures use JSON-RPC errors. See the [error contract](tools.md#machine-readable-tool-errors).
 
+```mermaid
+sequenceDiagram
+    accTitle: Current STDIO session
+    accDescr: A local client starts FlashGate, initializes revision 2025-11-25, notifies initialization, discovers tools, and calls a tool. Ping is optional before or after initialization.
+    participant C as Local MCP client
+    participant F as FlashGate STDIO server
+    opt Optional liveness check
+        C->>F: ping
+        F-->>C: Empty result
+    end
+    C->>F: initialize
+    F-->>C: Negotiated revision and server capabilities
+    C->>F: notifications/initialized
+    C->>F: tools/list
+    F-->>C: Catalog for the effective context
+    C->>F: tools/call with tool arguments
+    F->>F: Check authorization and requested operands
+    F-->>C: Typed result, tool error, or JSON-RPC error
+```
+
 The implemented `2025-11-25` annotation values are:
 
 | Tool | Read-only | Destructive | Idempotent | Open world |

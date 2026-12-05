@@ -72,8 +72,10 @@ The [public security policy](../SECURITY.md) owns private reporting, disclosure
 and support. The [technical security model](security.md) owns product security
 boundaries. The [release scope](planning/release-scope.md#version-10-release-gate)
 owns stable release acceptance. The README distributed in release archives
-links to the public policy at its absolute GitHub URL so the link works when
-the README is extracted on its own.
+uses absolute GitHub links for the version's online documentation and the
+public security policy. Use relative links for normal repository navigation.
+Bind the version link and refresh confirmed download links according to the
+[release publication procedure](prerelease-publication.md#download-and-verify).
 
 Use capability, requirement and interface names in public headings and links.
 Describe dependencies as the technical conditions a consumer needs. Identify
@@ -116,6 +118,44 @@ Archive original evidence byte-for-byte outside the public tree before deleting
 its active copy. Record the disposition and source identity in the internal
 report. An old Git commit remains history; removing a file from the current tree
 does not rewrite Git history.
+
+## Guides and navigation
+
+Organize the [documentation index](README.md) around reader tasks. Link to
+each maintained document from that index or through a relevant topic or
+decision index. Aim for at most three meaningful links from the project
+README. Use link labels that describe the destination, exact path case and
+stable heading anchors. Prefer the primary specification or maintainers'
+documentation for external facts. Pin revision-specific claims to immutable
+tags or commits where the source has them.
+
+Keep the user path to a first read short and runnable with the documented
+operating system's built-in tools and a compatible client. Put Go, validation
+scripts and other contributor tooling in the contributor route. Document
+what each risky or irreversible step checks first, what success looks like,
+and how to stop after failure. Use a small read-only data directory in setup
+examples and preserve unrelated settings.
+
+## Visuals and accessibility
+
+Use the [project branding](../assets/branding/README.md) consistently. Gold
+can call out the FlashGate server or the production series in a chart. Labels,
+placement and line or bar shapes must also convey those meanings. Use icons
+to identify functional elements and pair them with text.
+
+Use inline Mermaid for flows and sequences. Give each diagram an accessible
+title and description and explain the key facts in the surrounding prose.
+Use compact local SVG for controlled layouts or charts. Include meaningful
+alt text, use system fonts and keep artwork self-contained. SVG must avoid
+active content, trackers, external references and remote fonts. Preserve the
+source and license or attribution of any borrowed art.
+
+Represent available controls and planned changes with explicit labels. Show
+actual process, authorization and native boundaries. Claim product benefits
+only when implementation or reproducible evidence supports them. Give charts
+units, a comparable scale and the measurement source. Review visuals at a
+narrow viewport and in GitHub's light and dark themes. Prefer a simple
+vertical flow when wider labels would make a diagram hard to read.
 
 ## Validation
 
