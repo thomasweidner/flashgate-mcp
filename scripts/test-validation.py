@@ -1307,20 +1307,16 @@ func TestPublisherConsumer(t *testing.T) {
             self.assertIn(gate, source)
         self.assertEqual(source.count('git cat-file -p HEAD'), 2)
 
-        head, base, merge = 'a' * 40, 'b' * 40, 'c' * 40
-        commit = {'repository': contract['repository'], 'number': 42, 'head': head, 'base': base, 'merge': merge}
-        target = {**commit, 'state': 'open', 'draft': False, 'base_ref': 'main', 'merge_parents': [base, head],
-                  'latest_run_id': 42, 'latest_run_attempt': 2,
-                  'workflow_sha256': v.digest(workflow)}
-        outcome = {'status': 'completed', 'conclusion': 'success'}
-        run = {**commit, **outcome, 'id': 42, 'attempt': 2, 'path': v.CI_WORKFLOW, 'event': 'pull_request'}
-        jobs = [{**outcome, 'name': name, 'run_id': 42, 'run_attempt': 2} for name in contract['jobs']]
-        readback = {'target': target, 'run': run, 'jobs': jobs}
-        self.assertEqual(v.verify_hosted_readback(contract, readback, head, base)['state'], 'PASS')
+        head, base, tree = 'a' * 40, 'b' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        jobs = readback['jobs']
+        binding = dict(pr_base=base, pr_number=42, expected_tree=tree)
+        self.assertEqual(v.verify_hosted_readback(contract, readback, head, **binding)['state'], 'PASS')
         for section, key, value in (
                 ('target', 'base', 'd' * 40),
                 ('target', 'head', 'd' * 40),
                 ('target', 'merge_parents', [head, base]),
+                ('target', 'merge_tree', 'd' * 40),
                 ('target', 'workflow_sha256', 'd' * 64),
                 ('target', 'repository', 'other/flashgate-mcp'),
                 ('target', 'latest_run_attempt', 3),
@@ -1333,14 +1329,123 @@ func TestPublisherConsumer(t *testing.T) {
                 ('run', 'conclusion', 'cancelled'),
         ):
             with self.subTest(section=section, key=key, value=value), self.assertRaises(v.Hold):
-                v.verify_hosted_readback(contract, {**readback, section: {**readback[section], key: value}}, head, base)
+                changed = {**readback, section: {**readback[section], key: value}}
+                v.verify_hosted_readback(contract, changed, head, **binding)
         for value in ('failure', 'skipped', 'cancelled', 'neutral', None):
             with self.subTest(conclusion=value), self.assertRaisesRegex(v.Hold, 'jobs'):
                 failed = [{**jobs[0], 'conclusion': value}, *jobs[1:]]
-                v.verify_hosted_readback(contract, {**readback, 'jobs': failed}, head, base)
+                v.verify_hosted_readback(contract, {**readback, 'jobs': failed}, head, **binding)
         for job_set in ([*jobs, jobs[0]], jobs[1:], [{**jobs[0], 'run_attempt': 1}, *jobs[1:]]):
             with self.assertRaisesRegex(v.Hold, 'jobs'):
-                v.verify_hosted_readback(contract, {**readback, 'jobs': job_set}, head, base)
+                v.verify_hosted_readback(contract, {**readback, 'jobs': job_set}, head, **binding)
+
+    def hosted_fixture(self, head, base, tree):
+        contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]})
+        merge = 'c' * 40
+        commit = {'repository': contract['repository'], 'number': 42, 'head': head, 'base': base, 'merge': merge}
+        target = {**commit, 'state': 'open', 'draft': False, 'base_ref': 'main', 'merge_parents': [base, head],
+                  'merge_tree': tree, 'latest_run_id': 42, 'latest_run_attempt': 2,
+                  'workflow_sha256': v.CI_WORKFLOW_SHA256}
+        outcome = {'status': 'completed', 'conclusion': 'success'}
+        run = {**commit, **outcome, 'id': 42, 'attempt': 2, 'path': v.CI_WORKFLOW, 'event': 'pull_request'}
+        jobs = [{**outcome, 'name': name, 'run_id': 42, 'run_attempt': 2} for name in contract['jobs']]
+        return {'target': target, 'run': run, 'jobs': jobs}
+
+    @contextlib.contextmanager
+    def hosted_publish_fixture(self, head, tree):
+        path, proof, current, steps = self.proof()
+        blob = 'f' * 40
+        current.update(tools={}, sources=[[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]],
+                       git_modes=[[v.CI_WORKFLOW, '100644']], git_blobs=[[v.CI_WORKFLOW, blob]])
+        repository = {'head': head, 'blob': blob}
+        proof.update(schema=v.LOCAL_EVIDENCE_SCHEMA, mode='CANDIDATE', scopes={}, deleted_sources=[],
+                     integration=v.integration_requirements(current), binding_sha256=v.identity(current))
+        hosted = self.work / 'hosted.json'
+
+        def git_read(root, *args):
+            if args == ('rev-parse', 'HEAD'):
+                return repository['head'].encode()
+            if args == ('rev-parse', repository['head'] + '^{tree}'):
+                return tree.encode()
+            if args[:3] == ('ls-tree', '-r', '-z'):
+                return f"100644 blob {repository['blob']}\t{v.CI_WORKFLOW}\0".encode()
+            if args[:4] == ('ls-tree', '-r', '--name-only', '-z'):
+                return (v.CI_WORKFLOW + '\0').encode()
+            raise AssertionError(f'Unexpected Git read: {args}')
+
+        def publish(historical, readback=None, *options, missing_gate=False, bad_digest=False):
+            candidate = {**proof, 'source_base': historical, 'results': [] if missing_gate else proof['results']}
+            path.write_text(json.dumps(candidate), encoding='utf-8')
+            args = ['--mode', 'PUBLISH', '--work-root', str(self.work), '--evidence', str(path),
+                    '--evidence-sha256', v.digest(path)]
+            if readback is not None:
+                hosted.write_text(json.dumps(readback), encoding='utf-8')
+                args += ['--hosted-readback', str(hosted), '--hosted-readback-sha256',
+                         'f' * 64 if bad_digest else v.digest(hosted), *options]
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(v.main(args), 0)
+            return json.loads(output.getvalue())
+
+        # Local inputs and the Classic approval are doubles in this contract
+        # fixture. The entry point, evidence reader and Hosted verifier are real.
+        with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
+                patch.object(v, 'change_scopes', return_value={}), patch.object(v, 'plan', return_value=steps), \
+                patch.object(v, 'needs_native', return_value=False), patch.object(v, 'git', side_effect=git_read), \
+                patch.object(v, 'git_index', return_value={v.CI_WORKFLOW: ('100644', blob)}), \
+                patch.object(v, 'verify_classic_review'), \
+                patch.object(v, 'run_process', side_effect=AssertionError('no quality process')):
+            yield publish, repository
+
+    def test_publish_distinguishes_committed_candidate_from_current_pr_base(self):
+        head, base, historical, tree = 'a' * 40, 'b' * 40, 'd' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        binding = ('--hosted-pr-base', base, '--hosted-pr-number', '42')
+        with self.hosted_publish_fixture(head, tree) as (publish, _):
+            for source_base in (base, head, historical):
+                with self.subTest(source_base=source_base):
+                    proof = publish(source_base, readback, *binding)
+                    self.assertEqual(proof['status'], 'PASS')
+                    self.assertEqual(proof['integration']['state'], 'PASS')
+                    self.assertEqual(proof['integration']['base'], base)
+                    self.assertEqual(proof['integration']['merge_tree'], tree)
+                    self.assertEqual(proof['quality_processes_started'], 0)
+                    self.assertIs(proof['external_operations_authorized'], False)
+            self.assertEqual(publish(head)['integration']['state'], 'PENDING_HOSTED_CI')
+
+    def test_publish_rejects_hosted_evidence_and_operations_drift(self):
+        head, base, drift, tree = 'a' * 40, 'b' * 40, 'd' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        binding = ('--hosted-pr-base', base, '--hosted-pr-number', '42')
+        with self.hosted_publish_fixture(head, tree) as (publish, repository):
+            for options in (('--hosted-pr-number', '42'), ('--hosted-pr-base', 'invalid', '--hosted-pr-number', '42'),
+                            ('--hosted-pr-base', base), ('--hosted-pr-base', base, '--hosted-pr-number', '0')):
+                with self.subTest(options=options), self.assertRaisesRegex(v.Hold, 'independently bound'):
+                    publish(head, readback, *options)
+            with self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                publish(head, readback, '--hosted-pr-base', drift, '--hosted-pr-number', '42')
+            for changed in (
+                    self.hosted_fixture(head, drift, tree),
+                    self.hosted_fixture(drift, base, tree),
+                    {**readback, 'target': {**readback['target'], 'merge_parents': [head, base]}},
+                    {**readback, 'target': {**readback['target'], 'merge_tree': drift}},
+                    {**readback, 'target': {**readback['target'], 'number': 99},
+                     'run': {**readback['run'], 'number': 99}},
+            ):
+                with self.subTest(target=changed['target']), self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                    publish(head, changed, *binding)
+            stale = {**readback, 'run': {**readback['run'], 'attempt': 1}}
+            with self.assertRaisesRegex(v.Hold, 'stale'):
+                publish(head, stale, *binding)
+            with self.assertRaisesRegex(v.Hold, 'Hosted readback bytes differ'):
+                publish(head, readback, *binding, bad_digest=True)
+            with self.assertRaises(v.Hold):
+                publish(head, readback, *binding, missing_gate=True)
+            repository['head'] = drift
+            with self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                publish(head, readback, *binding)
+            repository.update(head=head, blob=drift)
+            with self.assertRaisesRegex(v.Hold, 'HEAD tree differs'):
+                publish(head, readback, *binding)
 
     def test_smoke_checkout_copies_bound_scripts_and_platform_helper(self):
         root = self.work / 'source'

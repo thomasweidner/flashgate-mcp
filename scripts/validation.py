@@ -420,9 +420,13 @@ def git_tree(root, commit):
     return records
 
 
-def verify_git_postimage(root, current, base):
+def projected_git_entries(current):
     modes = dict(current['git_modes'])
-    target = {path: (modes[path], blob) for path, blob in current['git_blobs']}
+    return {path: (modes[path], blob) for path, blob in current['git_blobs']}
+
+
+def verify_git_postimage(root, current, base):
+    target = projected_git_entries(current)
     head = git(root, 'rev-parse', 'HEAD').decode().strip()
     committed = git_tree(root, head)
     if head != base and committed != target:
@@ -2092,7 +2096,7 @@ def integration_requirements(current):
             'checkout': 'exact PR head for project quality; current two-parent PR merge for Test and Lint'}
 
 
-def verify_hosted_readback(contract, readback, head, base):
+def verify_hosted_readback(contract, readback, head, *, pr_base, pr_number, expected_tree):
     """Check normalized facts from a fresh provider readback before merge."""
     if contract['state'] != 'PENDING_HOSTED_CI' or not isinstance(readback, dict):
         raise Hold('Hosted integration requirements are not bound')
@@ -2100,15 +2104,16 @@ def verify_hosted_readback(contract, readback, head, base):
     if not isinstance(fresh, dict) or not isinstance(run, dict) or not isinstance(jobs, list):
         raise Hold('Hosted integration needs a fresh target and one workflow run attempt')
     merge = fresh.get('merge')
-    if (head == base or fresh.get('head') != head or fresh.get('base') != base
+    if (head == pr_base or fresh.get('head') != head or fresh.get('base') != pr_base
             or fresh.get('base_ref') != contract['base_ref'] or fresh.get('state') != 'open'
             or fresh.get('draft') is not False
-            or type(fresh.get('number')) is not int or fresh['number'] < 1
+            or type(fresh.get('number')) is not int or fresh['number'] != pr_number
             or fresh.get('repository') != contract['repository']
             or not isinstance(merge, str) or not re.fullmatch('[0-9a-f]{40}', merge)
-            or merge in (head, base) or fresh.get('merge_parents') != [base, head]
+            or merge in (head, pr_base) or fresh.get('merge_parents') != [pr_base, head]
+            or fresh.get('merge_tree') != expected_tree
             or fresh.get('workflow_sha256') != contract['workflow_sha256']):
-        raise Hold('Hosted integration target, reviewed workflow, head or base differs')
+        raise Hold('Hosted integration target, reviewed workflow, head, base or merge tree differs')
     if (any(run.get(key) != fresh[key] for key in ('repository', 'number', 'head', 'base', 'merge'))
             or run.get('path') != contract['workflow']
             or run.get('event') != contract['event']
@@ -2125,8 +2130,9 @@ def verify_hosted_readback(contract, readback, head, base):
                    or row.get('status') != 'completed' or row.get('conclusion') != 'success'
                    for row in selected)):
         raise Hold('Hosted CI jobs are missing, ambiguous, skipped or unsuccessful')
-    return {'state': 'PASS', 'run_id': run['id'], 'run_attempt': run['attempt'], 'pr': fresh['number'],
-            'head': head, 'base': base, 'merge': merge, 'jobs': list(contract['jobs'])}
+    return {'state': 'PASS', 'run_id': run['id'], 'run_attempt': run['attempt'], 'pr': pr_number,
+            'head': head, 'base': pr_base, 'merge': merge, 'merge_tree': expected_tree,
+            'jobs': list(contract['jobs'])}
 
 
 def needs_native(mode, scopes, *, integration_bound=True):
@@ -2173,6 +2179,8 @@ def main(argv=None):
     parser.add_argument('--review-manifest', help='Actual content-bound manifest covered by the independent Classic outcome')
     parser.add_argument('--hosted-readback', help='Fresh normalized provider facts for the pre-merge CI check; optional in PUBLISH')
     parser.add_argument('--hosted-readback-sha256', help='Separately retained hash of the readback')
+    parser.add_argument('--hosted-pr-base', help='Current PR base OID from the independent live PR binding')
+    parser.add_argument('--hosted-pr-number', type=int, help='PR number from the independent live PR binding')
     parser.add_argument('--native-config', help='Explicit native task root and existing tool paths; Windows candidate requires it')
     parser.add_argument('--platform-phase', choices=['local', 'native'],
                         help='Run only this phase of a Windows candidate, retaining a partial summary')
@@ -2180,9 +2188,14 @@ def main(argv=None):
     parser.add_argument('--resume-sha256', help='Separately retained SHA-256 of the resume summary')
     parser.add_argument('--plan-only', action='store_true')
     args = parser.parse_args(argv)
-    if (bool(args.hosted_readback) != bool(args.hosted_readback_sha256)
-            or (args.hosted_readback and (args.mode != 'PUBLISH' or args.plan_only))):
-        raise Hold('A separately bound Hosted-CI readback applies only to PUBLISH evidence checks')
+    if any(value is not None for value in (args.hosted_readback, args.hosted_readback_sha256,
+                                          args.hosted_pr_base, args.hosted_pr_number)):
+        if (args.mode != 'PUBLISH' or args.plan_only
+                or not args.hosted_readback or not args.hosted_readback_sha256):
+            raise Hold('A separately bound Hosted-CI readback applies only to PUBLISH evidence checks')
+        if (not re.fullmatch('[0-9a-f]{40}', args.hosted_pr_base or '')
+                or args.hosted_pr_number is None or args.hosted_pr_number < 1):
+            raise Hold('Hosted integration needs an independently bound current PR base and number')
     if (bool(args.resume) != bool(args.resume_sha256)
             or ((args.resume or args.platform_phase) and
                 (args.mode != 'CANDIDATE' or args.evidence or args.plan_only))
@@ -2259,8 +2272,13 @@ def main(argv=None):
                 body = stream.read()
             if hashlib.sha256(body).hexdigest() != args.hosted_readback_sha256.lower():
                 raise Hold('Hosted readback bytes differ')
-            integration = verify_hosted_readback(integration, parse_json_object(body.decode('utf-8')),
-                                                git(root, 'rev-parse', 'HEAD').decode().strip(), source_base)
+            head = git(root, 'rev-parse', 'HEAD').decode().strip()
+            if git_tree(root, head) != projected_git_entries(current):
+                raise Hold('Hosted integration HEAD tree differs from the tested postimage')
+            expected_tree = git(root, 'rev-parse', head + '^{tree}').decode().strip()
+            integration = verify_hosted_readback(
+                integration, parse_json_object(body.decode('utf-8')), head, pr_base=args.hosted_pr_base,
+                pr_number=args.hosted_pr_number, expected_tree=expected_tree)
         print(json.dumps({'status': 'PASS', 'reused': True, 'quality_processes_started': 0,
                           'binding_sha256': identity(current), 'integration': integration,
                           'external_operations_authorized': False}))

@@ -25,6 +25,8 @@ param(
     [string]$ReviewManifestPath,
     [string]$HostedReadbackPath,
     [string]$HostedReadbackSHA256,
+    [string]$HostedPRBase,
+    [string]$HostedPRNumber,
     [string]$NativeConfig,
     [ValidateSet('local', 'native')][string]$PlatformPhase,
     [string]$ResumePath,
@@ -54,6 +56,7 @@ try {
         @('--review-sha256', $ReviewSHA256), @('--native-config', $NativeConfig),
         @('--review-manifest', $ReviewManifestPath), @('--platform-phase', $PlatformPhase),
         @('--hosted-readback', $HostedReadbackPath), @('--hosted-readback-sha256', $HostedReadbackSHA256),
+        @('--hosted-pr-base', $HostedPRBase), @('--hosted-pr-number', $HostedPRNumber),
         @('--resume', $ResumePath), @('--resume-sha256', $ResumeSHA256)
     )) {
         if (-not [string]::IsNullOrWhiteSpace($pair[1])) {

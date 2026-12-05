@@ -207,7 +207,7 @@ the effective provider rules and satisfies all other required checks and
 approvals, including the metadata and release-related checks where applicable.
 
 Before merge, read the current PR head, base and merge commit, its two
-parents in Git, and the reviewed workflow bytes on that merge commit. Read
+parents and tree in Git, and the reviewed workflow bytes on that merge commit. Read
 the concrete pull_request workflow run and the jobs from its exact attempt
 through the provider. Refresh these facts if the PR, its base or the run
 changes. A push run, old attempt, incomplete or skipped job, or evidence
@@ -215,10 +215,17 @@ for another commit does not satisfy the project integration contract.
 
 The existing Git/PR preflight can pass its separately hashed JSON readback to
 PUBLISH as `-HostedReadbackPath` and `-HostedReadbackSHA256` (Python
-`--hosted-readback` and `--hosted-readback-sha256`). Use the current
-published and reviewed head as the local HEAD. The readback contains
+`--hosted-readback` and `--hosted-readback-sha256`). With that readback,
+pass `-HostedPRBase` and `-HostedPRNumber` (Python `--hosted-pr-base` and
+`--hosted-pr-number`) from the independent live PR binding. These values
+must come from the current provider state before checking the evidence.
+The recorded candidate source base continues to govern local evidence and
+may differ from the current PR base. Use the current published and reviewed
+head as the local HEAD. Its Git tree must match both the tested postimage and
+the current PR merge tree. Local-only PUBLISH continues to use the candidate
+summary and independent review without hosted inputs. The readback contains
 `target` (repository, number, state, draft, head, base, base_ref, merge,
-merge_parents, workflow_sha256, latest_run_id, latest_run_attempt), `run` (repository, number, head, base, merge,
+merge_parents, merge_tree, workflow_sha256, latest_run_id, latest_run_attempt), `run` (repository, number, head, base, merge,
 path, event, id, attempt, status, conclusion), and `jobs` (name, run_id,
 run_attempt, status, conclusion). Source the facts from the fresh PR,
 Git objects and provider run and job readbacks. PUBLISH checks the supplied
