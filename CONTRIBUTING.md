@@ -5,6 +5,8 @@
 Read the current repository state, identify the owning product backlog item or
 maintenance assignment, and review the directly affected architecture,
 security, testing, and ADR material.
+Use the [repository agent guide](AGENTS.md) for project instructions that apply
+to assisted contributions.
 Keep the change focused and preserve completed backlog entries as history.
 
 Validation is directly affected first: run focused tests while developing,

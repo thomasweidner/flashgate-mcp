@@ -7,6 +7,16 @@ This roadmap describes capability sequence and release boundaries. The
 
 FlashGate MCP is the binding project name. The current implementation is a native Go filesystem MCP over STDIO. Version 1.0 expands that core into a bounded local host-operation platform while preserving low startup latency, low RAM/CPU use, compact tool catalogs, and no interpreter runtime.
 
+```mermaid
+flowchart TD
+    accTitle: Available and planned FlashGate capabilities
+    accDescr: Local STDIO and root-confined filesystem tools are available. The Version 1.0 plan adds bounded host operations and local service modes. Remote transport is post-1.0 and configuration management is release-unassigned.
+    Now[Available now: local STDIO and named-root filesystem tools]
+    Plan[Version 1.0 target: search, typed execution, processes, system information, jobs and local service roles]
+    Later[Post-Version-1.0: separately gated remote transport]
+    Now --> Plan --> Later
+```
+
 ## Version 1.0 sequence
 
 This sequence retains the planned Version 1.0 product target. Sprint placement

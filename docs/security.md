@@ -16,6 +16,29 @@ configured root and subject to server-side authorization.
 
 ## Core Security Principles
 
+The launching OS account supplies the current execution identity. FlashGate
+enforces authorization inside the server for requests it handles. Host OS
+permissions continue to apply at filesystem access.
+
+```mermaid
+flowchart TD
+    accTitle: Current authorization and native filesystem boundary
+    accDescr: Untrusted STDIO input is validated. The server checks caller and effective grants, then PathGuard and native operand binding. Admitted access runs under the launching OS account. Invalid or denied requests produce safe errors or filtered results.
+    Client[Local MCP client] -->|Untrusted STDIO input| Frame
+    subgraph Process[FlashGate process under the launching OS account]
+        Frame[Frame and request validation] --> Policy{Caller, profile, capability, risk and root access}
+        Policy -->|Allowed| Guard{PathGuard and object protection}
+        Guard -->|Allowed| Bind{Native root and operand checks}
+        Policy -->|Denied| Deny[Safe error or filtered result]
+        Guard -->|Denied| Deny
+        Bind -->|Denied| Deny
+        Frame -->|Invalid request| Deny
+        Release[Bounded result release]
+    end
+    Bind -->|Admitted OS operation| Filesystem[Windows or Linux filesystem]
+    Filesystem --> Release
+```
+
 The native loader binds one regular file for a consistent, bounded bootstrap
 read and validates it before initializing consumers. The host selects the role
 and source. OS access controls govern provisioning. See

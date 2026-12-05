@@ -1,19 +1,28 @@
 # Client setup
 
-This guide connects an MCP client to the implemented FlashGate STDIO server.
-It uses the default `read` profile for initial acceptance. Client-specific
-configuration syntax is not part of the FlashGate protocol contract; use the
-client's documented launch configuration rather than copying another client's
-configuration file wholesale.
+Use this guide to start a local FlashGate server and read a file through your
+MCP client. The setup uses the default `read` profile throughout.
+
+```mermaid
+flowchart TD
+    accTitle: First FlashGate session
+    accDescr: Download the archive and checksums, verify the archive, extract it, configure a data root, connect the client and list the root.
+    A[Download archive and SHA256SUMS] --> B[Verify the selected archive]
+    B --> C[Extract and check the executable]
+    C --> D[Configure a read-only root]
+    D --> E[Connect a local STDIO client]
+    E --> F[List the root and read a file]
+```
 
 ## Prerequisites
 
-Use a verified TOML-enabled release binary, or build from a known source commit using the
-[controlled build procedure](build-metadata.md). Check binary identity,
-`--version`, `--help`, and SHA-256 before configuring a client. Do not run an
-automatic build or `go run` at each MCP startup. Keep the binary outside the
-data root. Native Linux roots require kernel support for `openat2` and a
-filesystem that supports the [native confinement checks](security.md#symlinks).
+Download the archive for your operating system and architecture and
+`SHA256SUMS` from the [same release](../README.md#download-and-verify). The
+blocks below use operating-system tools to verify, extract and check the
+binary. Keep the executable and configuration outside the data root. Native
+Linux roots require `openat2` and a filesystem that supports the
+[native confinement checks](security.md#symlinks). Developers building from
+source use the separate [build procedure](build-metadata.md).
 
 Choose a small, existing, absolute directory that the FlashGate process can
 access. Do not begin with an entire drive, home directory, build directory, or
@@ -24,6 +33,142 @@ placeholder support is separate planned work, not implied by client setup.
 Back up the client's existing configuration without exposing credentials in
 reports. Record the intended change and rollback, leave unrelated MCP entries
 unchanged, and apply the configuration only with the operator's authorization.
+
+## Verify and extract
+
+Open your shell in the download directory containing the archive and
+`SHA256SUMS`. Edit `archive` to use the exact downloaded filename if it differs
+from the x64 example. Set `destination` to an absent absolute directory under
+an existing directory you control. Keep the downloads and destination stable
+while the block runs. SHA-256 checks byte agreement with the release's
+checksum file. Trust in the publisher comes from the source of the checksum
+file or independently authenticated evidence.
+
+If you opened this guide through an extracted package's versioned README
+link, use that package's release on the [Releases page](https://github.com/thomasweidner/flashgate-mcp/releases).
+Use the archive and checksum file from that exact release. The inner directory
+name follows the archive filename with `.zip` or `.tar.gz` removed. The
+`--version` output should match the version in the selected archive name.
+
+### Windows verification and extraction
+
+Use **Windows PowerShell 5.1**, available as `powershell.exe`. Paste and run
+the entire block together. The destination can contain spaces.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $archive = 'flashgate-mcp_0.4.0_windows_x64.zip'
+    $destination = 'C:\Tools\FlashGate 0.4.0'
+    try {
+        Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Archive
+        if ($archive -cnotmatch '^flashgate-mcp_[0-9A-Za-z.+-]+_windows_(x64|arm64)\.zip$') {
+            throw 'Use the exact downloaded Windows ZIP filename.'
+        }
+        if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw "Archive missing: $archive" }
+        if (-not (Test-Path -LiteralPath 'SHA256SUMS' -PathType Leaf)) { throw 'SHA256SUMS is missing.' }
+        $pattern = '^([0-9a-f]{64})  (flashgate-mcp_[0-9A-Za-z.+-]+_(?:windows_(?:x64|arm64)\.zip|linux_(?:x64|arm64)\.tar\.gz))$'
+        $records = @(foreach ($line in (Get-Content -LiteralPath 'SHA256SUMS')) {
+            if ($line -cnotmatch $pattern) { throw 'Malformed SHA256SUMS record.' }
+            if ($Matches[2] -ceq $archive) { $Matches[1] }
+        })
+        if ($records.Count -ne 1) { throw 'Expected exactly one checksum for the selected archive.' }
+
+        $zip = (Get-Item -LiteralPath $archive).FullName
+        $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -cne $records[0]) { throw 'SHA-256 mismatch. Download a fresh copy from the release.' }
+        Write-Output "SHA-256 OK: $archive"
+
+        if (Test-Path -LiteralPath $destination) { throw 'Destination already exists. Choose a new directory.' }
+        New-Item -ItemType Directory -Path $destination | Out-Null
+        Expand-Archive -LiteralPath $zip -DestinationPath $destination
+        $folder = [IO.Path]::GetFileNameWithoutExtension($archive)
+        $binary = (Get-Item -LiteralPath (Join-Path (Join-Path $destination $folder) 'flashgate-mcp.exe')).FullName
+        foreach ($argument in @('--version', '--help')) {
+            & $binary $argument
+            if (-not $? -or $global:LASTEXITCODE -ne 0) {
+                throw "FlashGate $argument failed with exit code $global:LASTEXITCODE."
+            }
+        }
+        Write-Output "Executable: $binary"
+        Write-Output 'Quickstart checks passed.'
+    }
+    catch {
+        throw
+    }
+}
+```
+
+### Linux verification and extraction
+
+Use a standard shell with `awk`, GNU `sha256sum` and `tar`. Paste and run the
+entire block together. The destination can contain spaces.
+
+```sh
+(
+    set -eu
+    export LC_ALL=C
+    archive='flashgate-mcp_0.4.0_linux_x64.tar.gz'
+    destination='/home/example/tools/FlashGate 0.4.0'
+    fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+    [ -f "$archive" ] || fail "Archive missing: $archive"
+    [ -f SHA256SUMS ] || fail 'SHA256SUMS is missing.'
+    expected=$(awk -v archive="$archive" '
+        {
+            hash = substr($0, 1, 64)
+            name = substr($0, 67)
+            if (length(hash) != 64 || hash !~ /^[0-9a-f]+$/ || substr($0, 65, 2) != "  " ||
+                name !~ /^flashgate-mcp_[0-9A-Za-z.+-]+_(windows_(x64|arm64)\.zip|linux_(x64|arm64)\.tar\.gz)$/) {
+                malformed = 1
+            }
+            if (name == archive) { count++; selected = hash }
+        }
+        END {
+            if (malformed || count != 1 || archive !~ /_linux_(x64|arm64)\.tar\.gz$/) exit 1
+            print selected
+        }
+    ' SHA256SUMS) || fail 'Expected one checksum for the selected archive and valid SHA256SUMS records.'
+    printf '%s  %s\n' "$expected" "$archive" | sha256sum --check --strict --status ||
+        fail 'SHA-256 verification failed. Check the download and its release.'
+    printf 'SHA-256 OK: %s\n' "$archive"
+
+    mkdir -- "$destination" || fail 'Could not create a new destination. Check that the parent exists and the destination is absent.'
+    tar -xzf "$archive" -C "$destination"
+    binary="$destination/${archive%.tar.gz}/flashgate-mcp"
+    "$binary" --version
+    "$binary" --help
+    printf 'Executable: %s\n' "$binary"
+    printf '%s\n' 'Quickstart checks passed.'
+)
+```
+
+Continue after `Quickstart checks passed.` and keep the printed executable
+path. For the documented v0.4.0 downloads, expect `flashgate-mcp 0.4.0` and
+CLI help. Any failure ends the block. Inspect partial extraction output and
+choose a new destination before retrying. Linux also requires execute
+permission on a filesystem that permits execution. `--version --verbose`
+shows build identity without starting an MCP session.
+
+## Configure a read-only root
+
+Create the TOML file with a text editor. Use the [trusted user-default
+location](configuration.md#source-and-trust) or keep a separate file and pass
+its absolute path with `--config`. Use the following minimal configuration and
+set the path to your existing test directory. Keep the default `read` profile.
+
+```toml
+[files]
+default_id = "work"
+
+[files.work]
+path = 'C:\FlashGateData\ReadOnlyRoot'
+```
+
+On Linux, use a native path such as `/home/example/FlashGate Data`. The
+[complete template](flashgate-config.toml) documents optional settings and
+the [migration guide](migration.md#configuration-protection-rollout) covers
+selection and protection when upgrading an existing deployment.
 
 ## STDIO launch contract
 
@@ -39,22 +184,149 @@ needs execute permission. Pass paths with spaces as single configuration
 values. Do not mix Windows paths with native Linux or WSL paths. WSL is not a
 FlashGate prerequisite.
 
-Copy the [template](flashgate-config.toml) to the
-[trusted user default](configuration.md#source-and-trust) and set
-`files.work.path` to the data directory. For example:
+To select an alternate configuration file, set the argument array to
+`["--config", "<absolute-path>"]`. A normal launch waits for newline-delimited
+JSON-RPC on stdin. Stdout carries protocol messages and stderr carries
+diagnostics. See [runtime configuration](configuration.md) for supported settings.
+
+## Connect your MCP client
+
+These examples follow the linked client documentation for local STDIO. Use
+an installed local client on the same host as the binary and the configured
+root. The examples describe supported launch formats. Verify the connection
+and first read in your own client using the [acceptance checks](#acceptance-checks).
+
+For all examples, substitute the printed executable path. In JSON, double
+each Windows backslash, as in `C:\\Tools\\FlashGate\\flashgate-mcp.exe`.
+A Linux JSON path can be `/home/example/FlashGate Tools/flashgate-mcp`.
+Use the plain path as one string even if it contains spaces. Merge the single
+`flashgate` entry into your existing settings and retain unrelated servers.
+
+### OpenAI Codex
+
+In the local Codex CLI on Windows or Linux, add this table to
+`~/.codex/config.toml` (Windows `%USERPROFILE%\.codex\config.toml` with the
+default Codex home). A TOML single-quoted string preserves backslashes.
 
 ```toml
-[files]
-default_id = "work"
-
-[files.work]
-path = 'C:\FlashGateData\ReadOnlyRoot'
+[mcp_servers.flashgate]
+command = 'C:\Tools\FlashGate\flashgate-mcp.exe'
+args = []
 ```
 
-For Linux, use a Linux absolute data path. To use an alternate configuration
-file, set the client's argument array to `["--config", "<absolute-path>"]`.
-Verify client-specific startup and call timeouts for the client version.
-See [runtime configuration](configuration.md) for all supported settings.
+On Linux, use `command = '/home/example/FlashGate Tools/flashgate-mcp'`.
+Start a new local Codex session, check `/mcp`, then run the first read.
+See the [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+### Claude Desktop
+
+On Windows, open **Settings → Developer → Edit Config** to locate
+`claude_desktop_config.json` (`%APPDATA%\Claude\claude_desktop_config.json`
+for the standard Windows profile). On supported Ubuntu and Debian hosts,
+Anthropic documents a Linux beta. Its documented default is
+`~/.config/Claude/claude_desktop_config.json`. Use **Edit Config** to locate
+the active JSON file and substitute the Linux executable path.
+
+```json
+{
+  "mcpServers": {
+    "flashgate": {
+      "command": "C:\\Tools\\FlashGate\\flashgate-mcp.exe",
+      "args": []
+    }
+  }
+}
+```
+
+Quit and reopen the desktop app. Check the developer or connector controls
+for the local server and confirm tool discovery before the first read. See
+the [local MCP configuration guide](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers),
+Anthropic's [local connector guidance](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+and [desktop platform support](https://support.claude.com/en/articles/10065433-install-claude-desktop).
+
+### Claude Code
+
+From the project directory, register FlashGate for your user in that project.
+Use the first command in Windows PowerShell or the second in a Linux shell.
+The `--` separates Claude Code options from the executable and its arguments.
+
+```powershell
+claude mcp add --transport stdio --scope local flashgate -- 'C:\Tools\FlashGate\flashgate-mcp.exe'
+```
+
+```sh
+claude mcp add --transport stdio --scope local flashgate -- '/home/example/FlashGate Tools/flashgate-mcp'
+```
+
+To use `--config`, append it and the quoted absolute TOML path after the
+executable. Start a new Claude Code session and check `/mcp` before the first
+read. See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
+
+### Visual Studio Code / GitHub Copilot
+
+In a local VS Code window on Windows or Linux, select **Copilot** as the
+session target. Open **Chat: Open Customizations**, select **MCP Servers**
+and choose **Add Server** for a local STDIO server. For personal setup,
+choose **Global → Copilot Global**.
+
+For a manual setup, merge the `flashgate` entry into `mcpServers` in
+`$COPILOT_HOME/mcp-config.json`. When `COPILOT_HOME` is unset, use
+`~/.copilot/mcp-config.json` on Linux or
+`%USERPROFILE%\.copilot\mcp-config.json` on Windows. The native workspace
+alternative is `.mcp.json` at the workspace root. Choose the personal file
+for paths specific to your machine.
+
+```json
+{
+  "mcpServers": {
+    "flashgate": {
+      "type": "stdio",
+      "command": "/home/example/FlashGate Tools/flashgate-mcp",
+      "args": [],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+Use the escaped Windows executable path on Windows. Keep `args` empty for the
+trusted default or supply `--config` and the absolute TOML path as separate
+array entries. `tools: ["*"]` makes the server's advertised tools available to
+Copilot. FlashGate's profile and root authorization still apply.
+
+Open the **MCP Servers** view in **Chat: Open Customizations** to confirm the
+entry is enabled. Reconnect or start a fresh Copilot session if needed, review
+any approval prompt, and confirm the first read uses a FlashGate tool call.
+See the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).
+
+The editor-managed `servers` format in `.vscode/mcp.json` and the VS Code
+profile's `mcp.json` is a compatibility route for existing deprecated Local
+harness setups. See the reference above for forwarding or migration.
+
+### Cursor
+
+In a local Cursor window on Windows or Linux, add the same `mcpServers`
+entry shown for [Claude Desktop](#claude-desktop) to `~/.cursor/mcp.json`
+(Windows `%USERPROFILE%\.cursor\mcp.json`) or the project's `.cursor/mcp.json`.
+Use the executable for that host. Reload Cursor if needed, confirm FlashGate
+and its tools appear in MCP settings, then run the first read. See
+[Cursor MCP setup](https://cursor.com/guides/coding-agent-mcp).
+
+### Cline
+
+In the local Cline VS Code extension on Windows or Linux, open **MCP Servers**,
+select **Configure**, then use **Configure MCP Servers** to open its MCP settings JSON. Merge the
+same `mcpServers` entry shown for [Claude Desktop](#claude-desktop) and use the
+path for the current host. Keep tool approval enabled. Save, check the server
+and tools in the MCP panel and reload the editor if needed before the first
+read. See the [Cline MCP configuration source](https://github.com/cline/cline/blob/main/docs/mcp/mcp-overview.mdx).
+
+### Other MCP clients
+
+Check that the client can start a local executable over STDIO and negotiate
+MCP `2025-11-25`. Use the [launch contract](#stdio-launch-contract), reload
+the connection using the client's documented controls and run the same
+read-only acceptance checks. FlashGate offers a direct STDIO transport.
 
 ## Current read-only behavior
 
@@ -80,9 +352,14 @@ from tool annotations alone.
 
 ## Acceptance checks
 
-Run the applicable [smoke tests](testing.md) against the verified binary before
-activating the client entry. Use a strict MCP result decoder: syntactically
-valid JSON and domain fields alone are not sufficient.
+Ask the client to list the `work` root without modifying anything. Confirm
+it called FlashGate's `list_directory` with `{"root_id":"work","path":"."}`.
+Then ask it to read a harmless `hello.txt` using `read_file` with
+`{"root_id":"work","path":"hello.txt","maxBytes":4096}`. Choose a file no
+larger than 4096 bytes and check that the data directory is unchanged.
+
+For developer or operator acceptance beyond the first task, use the
+applicable [smoke tests](testing.md) and a strict MCP result decoder.
 
 After activation, verify initialization, `serverInfo.name=flashgate`, the
 five-tool discovery list, a directory listing, ordinary file reads, names with

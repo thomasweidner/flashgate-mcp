@@ -116,6 +116,34 @@ Verify the inheriting open work item's own acceptance before retiring a
 completed reference. Review incoming links and their rendered anchors when a
 section is renamed.
 
+For a document-wide change, inventory all maintained pages and prove
+reachability from the project README through rendered navigation links.
+Track maximum link depth and unreachable pages. Exclude code examples and
+unused reference definitions from reachability. Include image destinations
+and used reference links in the destination check. Treat repository URLs
+that pin a tag or commit as references to that snapshot and verify fragments
+there. The local checker does not prove GitHub rendering, README reachability
+or remote URL availability.
+
+Check external destinations with read-only requests when they are in scope.
+Record successful targets, confirmed redirects, broken destinations, access
+restrictions, rate limits, temporary failures and unverified targets
+separately. Verify that a redirect still reaches the authoritative content
+before changing the link. Verify the release asset inventory and published
+download targets for the exact release, including prerelease status.
+
+Exercise changed user commands in their documented OS shells with disposable
+fixtures. Check success, malformed or missing input, integrity failure,
+destination conflicts and failed native calls. Check client syntax and launch
+arguments against primary documentation and the actual server. Record live
+client tests separately from documented client support and syntax checks.
+
+Read rendered diagrams in addition to validating their source. Check labels,
+contrast, mobile width, overlaps, local references, and a text alternative.
+Confirm that the graphic expresses the same current or planned boundaries
+as the prose and that SVG files carry no active or remote resources. Record
+the rendering tools, themes, and surfaces that were actually exercised.
+
 Retain original execution evidence outside the public tree before retiring a
 historical report. Consolidate applicable contracts and retain unresolved work
 under its existing owner. Removing a report never resolves its findings.

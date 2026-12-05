@@ -1,5 +1,14 @@
 # FlashGate branding assets
 
+## Documentation graphics
+
+The [product overview](flashgate-overview.svg) explains the local STDIO and
+filesystem boundaries. The [catalog chart](catalog-frame-bytes.svg) uses the
+reference frame measurements in the [benchmark guide](../../benchmarks/README.md#deterministic-wire-efficiency).
+Both SVGs are original project artwork distributed under the project
+[license](../../LICENSE). Use the existing visual palette and keep any changes
+in sync with their text and technical sources.
+
 ## Application icon
 
 FlashGate MCP uses the Font Awesome Free `bolt-lightning` icon in the Classic
