@@ -138,24 +138,29 @@ examples and preserve unrelated settings.
 
 ## Visuals and accessibility
 
-Use the [project branding](../assets/branding/README.md) consistently. Gold
-can call out the FlashGate server or the production series in a chart. Labels,
-placement and line or bar shapes must also convey those meanings. Use icons
-to identify functional elements and pair them with text.
+Use the [README overview graphic](../assets/branding/flashgate-overview.svg)
+as the visual reference for new and updated diagrams. Its navy rounded cards,
+muted blue lines, system type and functional line icons establish the style.
+Pair icons with text. Use selective gold to highlight a server or key control.
+Use labeled routes and distinct outlines for authorization, denials, trust
+boundaries and planned components.
 
-Use inline Mermaid for flows and sequences. Give each diagram an accessible
-title and description and explain the key facts in the surrounding prose.
-Use compact local SVG for controlled layouts or charts. Include meaningful
-alt text, use system fonts and keep artwork self-contained. SVG must avoid
-active content, trackers, external references and remote fonts. Preserve the
-source and license or attribution of any borrowed art.
+![The diagram style uses navy rounded cards, gold accents for key controls, distinctive denied paths and dashed outlines for planned components. Preserve accurate arrows, editable source and narrow-width readability.](../assets/diagrams/visual-style.svg)
 
-Represent available controls and planned changes with explicit labels. Show
-actual process, authorization and native boundaries. Claim product benefits
-only when implementation or reproducible evidence supports them. Give charts
-units, a comparable scale and the measurement source. Review visuals at a
-narrow viewport and in GitHub's light and dark themes. Prefer a simple
-vertical flow when wider labels would make a diagram hard to read.
+Use self-contained, editable SVG for published diagrams. Place new artwork in
+`assets/diagrams/` and reference it by a relative path with meaningful alt
+text. Explain key facts in the surrounding prose. SVG must avoid active
+content, trackers, external references and remote fonts. Preserve the source
+and license or attribution of any borrowed art.
+
+Prioritize accuracy, editability and legibility. Mark actual process, trust,
+authorization and native boundaries and keep denial and response paths clear.
+Use explicit labels to distinguish current behavior, candidate behavior and
+Version 1.0 targets. Present engineering goals separately from verified
+results. Require reproducible evidence for measurements and authoritative
+sources for ratings or certifications. Give charts units, comparable scales
+and measurement sources. Review each visual at desktop and narrow widths in
+light and dark themes. Prefer a vertical flow when it improves legibility.
 
 ## Validation
 

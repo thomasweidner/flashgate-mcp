@@ -138,30 +138,7 @@ and transport adapters.
 
 Conceptual dependency flow:
 
-```text
-OS peer authentication
-        |
-        v
-Principal resolver
-        |
-        v
-Authorization and root/profile policy
-        |
-        v
-Execution-backend selector
-        |
-        +-----------------------+
-        |                       |
-        v                       v
-Service-account backend     User-worker backend
-Version 1.0 target           separate BL-240 activation
-        |                       |
-        +-----------+-----------+
-                    v
-             Domain operation
-                    v
-             OS platform adapter
-```
+![OS peer authentication and policy precede backend selection. The Version 1.0 service account and separately gated user worker share domain operations and platform adapters.](../assets/diagrams/principal.svg)
 
 The exact Go interfaces remain implementation details, but the separation must support:
 
@@ -225,19 +202,7 @@ Variant B is architected in Version 1.0 but implemented later.
 
 ### Planned topology
 
-```text
-MCP client
-    |
-local IPC
-    v
-FlashGate broker service
-    |
-internal authenticated worker IPC
-    v
-flashgate-mcp --mode worker
-    |
-OS operations under user identity
-```
+![Planned per-user worker. Local IPC reaches the broker, then authenticated internal IPC reaches the worker that runs under the user identity.](../assets/diagrams/worker.svg)
 
 The worker remains the same native FlashGate binary in an internal non-public role. No interpreter is introduced.
 
@@ -286,6 +251,8 @@ No future implementation may add shared-process impersonation without replacing 
 
 ## State and cache binding
 
+![Version 1.0 target. A later action rechecks current authority and context before reusing a handle, resource, cursor or other bound state.](../assets/diagrams/retained-state.svg)
+
 The following objects must be bound to the full execution context:
 
 - operation/job handles;
@@ -312,6 +279,8 @@ Recompute or invalidate cached evidence when the consumer's source, query,
 projection or effective catalog is incompatible.
 
 ## Quotas and fairness
+
+![Version 1.0 target. Caller-owned quotas, global and per-domain limits, and fair scheduling protect shared service capacity.](../assets/diagrams/resource-fairness.svg)
 
 Version 1.0 system-service mode combines:
 

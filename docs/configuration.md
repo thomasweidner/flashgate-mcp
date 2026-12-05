@@ -7,21 +7,7 @@ In a Windows basic TOML string, use forward slashes or
 escape each backslash. A TOML literal string such as
 `'C:\FlashGateData\ReadOnlyRoot'` also preserves backslashes.
 
-```mermaid
-flowchart TD
-    accTitle: Effective configuration and tool authorization
-    accDescr: Trusted TOML supplies an active profile and named roots. A profile resolves capability grants and a risk ceiling. Each root combines a named policy with root-specific settings. Tool use requires both levels of authorization and the live path checks.
-    TOML[Trusted TOML] --> Profile[Active profile, default read]
-    TOML --> Policy[Optional named policy]
-    TOML --> Root[Named root and root overrides]
-    Profile --> Grants[Capability grants and risk ceiling]
-    Policy --> Effective[Effective root access, path rules and limits]
-    Root --> Effective
-    Grants --> Gate{Operation and operand authorized}
-    Effective --> Gate
-    Gate -->|Allowed| Path[PathGuard and native operand checks]
-    Gate -->|Denied| Deny[Tool or operation unavailable]
-```
+![Trusted TOML supplies an active profile and effective named-root policy. A tool call requires both levels of authorization and native operand checks.](../assets/diagrams/config.svg)
 
 ## Named roots
 
@@ -78,6 +64,8 @@ The flat root configuration uses these logical field groups.
 and proves a public disclosure contract.
 
 ## Named policies
+
+![An optional named policy supplies reusable root fields. Explicit root fields override inherited values and the global limits remain ceilings.](../assets/diagrams/root-policy.svg)
 
 Use `[policy.<name>]` to define a reusable policy in the same TOML file.
 Names match `^[a-z][a-z0-9_]{0,63}$` and are referenced exactly. A definition
@@ -323,6 +311,8 @@ interaction with active configuration protection.
 
 ## Resource limits
 
+![Five independent resource dimensions cover file content, writes, scanned data, encoded results and temporary bytes. Caller limits can only tighten bounds.](../assets/diagrams/resource-budgets.svg)
+
 `files.max_file_size`, `max_write_size`, `max_scan_size`, `max_result_size`
 and `max_temp_size` are global hard ceilings. A named policy can supply any of
 these fields. An explicit `files.<id>` field replaces that policy field;
@@ -418,6 +408,8 @@ appear in valid inactive definitions. The host supports one or more named
 roots under either measured catalog.
 
 ## Source and trust
+
+![The server selects one trusted configuration, binds and validates the source, then uses an immutable snapshot. A source or validation failure stops startup.](../assets/diagrams/configuration-source.svg)
 
 | Executing host | Default |
 |---|---|

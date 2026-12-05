@@ -8,6 +8,19 @@ Connect a local MCP client to list directories, read text and inspect metadata
 in folders you choose. FlashGate starts with a read-only profile. Writes
 require a writable profile and permission on the configured roots.
 
+## Engineering & Quality Goals
+
+These goals guide FlashGate's development.
+
+| Product goals | Engineering goals |
+| --- | --- |
+| :shield: **Security by Design**<br>Explicit security and trust boundaries | :gear: **Engineering Quality**<br>Maintainable code and reproducible validation |
+| :zap: **High Performance**<br>Low latency and high throughput | :link: **Interoperability**<br>MCP standards and client compatibility |
+| :seedling: **Resource Efficiency**<br>Low CPU and memory consumption | :computer: **Cross-Platform**<br>Portable runtime and platform support |
+| :speech_balloon: **Token Efficiency**<br>Efficient interaction with AI agents | :package: **Trusted Releases**<br>Verifiable artifacts and build provenance |
+
+## How FlashGate works
+
 ![A local MCP client connects over STDIO to the FlashGate server. The server checks profiles, capabilities, named roots and limits before accessing the Windows or Linux filesystem.](assets/branding/flashgate-overview.svg)
 
 FlashGate ships as a native Go executable for Windows and Linux. It launches
@@ -141,6 +154,8 @@ boundary and use the [public security policy](https://github.com/thomasweidner/f
 for private reporting.
 
 ## Current capabilities
+
+![The default profile exposes five read tools. Mutating tools require an explicitly writable profile and root rights. All operations remain subject to server authorization and limits.](assets/diagrams/capability-access.svg)
 
 | Access | Available tools |
 | --- | --- |
