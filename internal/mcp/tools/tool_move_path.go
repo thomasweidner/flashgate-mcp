@@ -34,7 +34,7 @@ func (t *MovePathTool) Title() string {
 
 // Description returns the tool description.
 func (t *MovePathTool) Description() string {
-	return "Moves or renames a file or directory on the same volume within one selected root."
+	return "Rename or relocate a file or directory within one authorized root on the same volume. Overwrite applies only to file-to-file replacement. Use copy_path to keep the source file."
 }
 
 // InputSchema returns the JSON schema for this tool.
@@ -42,8 +42,8 @@ func (t *MovePathTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"source_root_id": rootIDSchema(),
-			"target_root_id": rootIDSchema(),
+			"source_root_id": describedRootIDSchema("Authorized source root ID from list_roots. Must match target_root_id."),
+			"target_root_id": describedRootIDSchema("Authorized target root ID from list_roots. Must match source_root_id."),
 			"source": map[string]any{
 				"type":        "string",
 				"minLength":   1,

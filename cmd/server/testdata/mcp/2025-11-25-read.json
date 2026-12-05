@@ -151,7 +151,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns existence and metadata for a file or directory below the selected root.",
+      "description": "Check whether one path exists and get its metadata. A genuinely missing path returns exists:false. Use read_file for content or get_root_info for root policy.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -161,6 +161,7 @@
             "type": "string"
           },
           "root_id": {
+            "description": "Authorized root ID from list_roots for path.",
             "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "type": "string"
           }
@@ -230,11 +231,12 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns authorized uses and selected policy fields for a named root.",
+      "description": "Inspect one authorized root's capabilities and optional policy details. Use list_roots to find root IDs or get_path_info for metadata about a filesystem path.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "fields": {
+            "description": "Policy groups to include when available. Omit for the root summary and available_fields.",
             "items": {
               "enum": [
                 "limits",
@@ -246,6 +248,7 @@
             "uniqueItems": true
           },
           "root_id": {
+            "description": "Exact authorized root ID returned by list_roots.",
             "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "type": "string"
           }
@@ -374,7 +377,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists files and directories below the selected root.",
+      "description": "List the immediate children of a directory. Use get_path_info for metadata about one path. An entry or result limit error returns no partial list.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -384,6 +387,7 @@
             "type": "string"
           },
           "root_id": {
+            "description": "Authorized root ID from list_roots for path.",
             "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "type": "string"
           }
@@ -436,16 +440,18 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists authorized named roots in root ID order.",
+      "description": "Discover authorized root IDs for filesystem calls. Results are ordered by root ID. Continue with next_after_root_id only when it is returned.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "after_root_id": {
+            "description": "Exclusive starting position in root ID order. Use the previous next_after_root_id to continue.",
             "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "type": "string"
           },
           "limit": {
             "default": 32,
+            "description": "Maximum number of roots in this page. Omission uses 32.",
             "maximum": 256,
             "minimum": 1,
             "type": "integer"
@@ -513,12 +519,12 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Reads a UTF-8 text file below the selected root.",
+      "description": "Read a whole file as UTF-8 text. Use get_path_info for metadata alone. Invalid UTF-8 or an exceeded limit returns an error without file content.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "maxBytes": {
-            "description": "Maximum number of bytes to read. Defaults to the configured maximum file size.",
+            "description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
             "minimum": 1,
             "type": "integer"
           },
@@ -528,6 +534,7 @@
             "type": "string"
           },
           "root_id": {
+            "description": "Authorized root ID from list_roots for path.",
             "pattern": "^[a-z][a-z0-9_]{0,63}$",
             "type": "string"
           }
@@ -639,7 +646,7 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Lists files and directories below the selected root.",
+        "description": "List the immediate children of a directory. Use get_path_info for metadata about one path. An entry or result limit error returns no partial list.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -649,6 +656,7 @@
               "type": "string"
             },
             "root_id": {
+              "description": "Authorized root ID from list_roots for path.",
               "pattern": "^[a-z][a-z0-9_]{0,63}$",
               "type": "string"
             }
@@ -701,12 +709,12 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Reads a UTF-8 text file below the selected root.",
+        "description": "Read a whole file as UTF-8 text. Use get_path_info for metadata alone. Invalid UTF-8 or an exceeded limit returns an error without file content.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
             "maxBytes": {
-              "description": "Maximum number of bytes to read. Defaults to the configured maximum file size.",
+              "description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
               "minimum": 1,
               "type": "integer"
             },
@@ -716,6 +724,7 @@
               "type": "string"
             },
             "root_id": {
+              "description": "Authorized root ID from list_roots for path.",
               "pattern": "^[a-z][a-z0-9_]{0,63}$",
               "type": "string"
             }
@@ -749,7 +758,7 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Returns existence and metadata for a file or directory below the selected root.",
+        "description": "Check whether one path exists and get its metadata. A genuinely missing path returns exists:false. Use read_file for content or get_root_info for root policy.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -759,6 +768,7 @@
               "type": "string"
             },
             "root_id": {
+              "description": "Authorized root ID from list_roots for path.",
               "pattern": "^[a-z][a-z0-9_]{0,63}$",
               "type": "string"
             }
@@ -828,16 +838,18 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Lists authorized named roots in root ID order.",
+        "description": "Discover authorized root IDs for filesystem calls. Results are ordered by root ID. Continue with next_after_root_id only when it is returned.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
             "after_root_id": {
+              "description": "Exclusive starting position in root ID order. Use the previous next_after_root_id to continue.",
               "pattern": "^[a-z][a-z0-9_]{0,63}$",
               "type": "string"
             },
             "limit": {
               "default": 32,
+              "description": "Maximum number of roots in this page. Omission uses 32.",
               "maximum": 256,
               "minimum": 1,
               "type": "integer"
@@ -905,11 +917,12 @@
           "openWorldHint": false,
           "readOnlyHint": true
         },
-        "description": "Returns authorized uses and selected policy fields for a named root.",
+        "description": "Inspect one authorized root's capabilities and optional policy details. Use list_roots to find root IDs or get_path_info for metadata about a filesystem path.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
             "fields": {
+              "description": "Policy groups to include when available. Omit for the root summary and available_fields.",
               "items": {
                 "enum": [
                   "limits",
@@ -921,6 +934,7 @@
               "uniqueItems": true
             },
             "root_id": {
+              "description": "Exact authorized root ID returned by list_roots.",
               "pattern": "^[a-z][a-z0-9_]{0,63}$",
               "type": "string"
             }

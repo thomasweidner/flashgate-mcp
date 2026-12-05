@@ -20,13 +20,13 @@ func NewGetPathInfoTool(filesystem fs.FileSystem) *GetPathInfoTool {
 func (t *GetPathInfoTool) Name() string  { return getPathInfoToolName }
 func (t *GetPathInfoTool) Title() string { return "Get Path Info" }
 func (t *GetPathInfoTool) Description() string {
-	return "Returns existence and metadata for a file or directory below the selected root."
+	return "Check whether one path exists and get its metadata. A genuinely missing path returns exists:false. Use read_file for content or get_root_info for root policy."
 }
 func (t *GetPathInfoTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path":    map[string]any{"type": "string", "minLength": 1, "description": "Relative file or directory path."},
 		},
 		"required": []string{"root_id", "path"}, "additionalProperties": false,

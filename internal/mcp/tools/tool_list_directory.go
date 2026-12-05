@@ -23,13 +23,13 @@ func NewListDirectoryTool(filesystem fs.FileSystem) *ListDirectoryTool {
 func (t *ListDirectoryTool) Name() string  { return listDirectoryToolName }
 func (t *ListDirectoryTool) Title() string { return "List Directory" }
 func (t *ListDirectoryTool) Description() string {
-	return "Lists files and directories below the selected root."
+	return "List the immediate children of a directory. Use get_path_info for metadata about one path. An entry or result limit error returns no partial list."
 }
 func (t *ListDirectoryTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path": map[string]any{
 				"type":        "string",
 				"minLength":   1,
