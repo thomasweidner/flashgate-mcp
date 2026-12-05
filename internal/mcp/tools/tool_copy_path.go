@@ -34,7 +34,7 @@ func (t *CopyPathTool) Title() string {
 
 // Description returns the tool description.
 func (t *CopyPathTool) Description() string {
-	return "Copies a file within one selected root. Directory copy is not supported."
+	return "Duplicate a file within one authorized root, keeping the source. Enable overwrite to replace an existing target file. Use move_path to relocate the source."
 }
 
 // InputSchema returns the JSON schema for this tool.
@@ -42,8 +42,8 @@ func (t *CopyPathTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"source_root_id": rootIDSchema(),
-			"target_root_id": rootIDSchema(),
+			"source_root_id": describedRootIDSchema("Authorized source root ID from list_roots. Must match target_root_id."),
+			"target_root_id": describedRootIDSchema("Authorized target root ID from list_roots. Must match source_root_id."),
 			"source": map[string]any{
 				"type":        "string",
 				"minLength":   1,

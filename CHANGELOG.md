@@ -15,6 +15,7 @@ the intended release date. Publication evidence is separate.
 - Refresh public documentation with direct release downloads, built-in Windows and Linux verification and extraction, local STDIO client examples, and diagrams for current behavior and planned architecture.
 - Support explicitly authorized regular releases before Version 1.0 through the existing verified publisher. Retain the separate prerelease channel, five-asset delivery and one-shot readback gates.
 - Plan accepted backlog work by priority and dependencies, with sprint placement independent of the Version 1.0 milestone and optional release assignment.
+- Clarify all ten MCP tool definitions and validate both exposed catalogs with the official offline TDQS 1.2 lint.
 
 ## [0.4.0] - 2026-12-03
 

@@ -90,6 +90,27 @@ adapter that affects the public wire contract inherits
 internal-only adapter records that its catalog and entry
 delta is absent and measures its own affected cost under its existing contract.
 
+### BL-386 tool definition quality
+
+BL-386 owns public discovery text in the current MCP adapter and the matching
+developer validation route. The [tool contract](../tools.md), [MCP protocol](../protocol.md),
+[capability profile ADR](../adr/capability-profiles.md), and [security model](../security.md)
+define the behavior this text explains. Reuse BL-110/111 effective views, BL-200/202
+wire metadata, BL-204/212/257 conformance snapshots, BL-205/214/215 byte gates,
+and BL-352 root discovery. Those established contracts need no new predecessor.
+
+Retrofit the ten tool declarations, published catalog and reviewed revision/profile
+snapshots together. Describe the existing operands and defaults without changing
+the functional schema, annotations, success schemas, profile selection, authorization,
+errors, native effects, or JSON-RPC framing. Publish concise English definitions.
+Use pinned, hash-verified TDQS 1.2 tooling outside the Go runtime and check the same
+validated catalog in development and CI. Exercise malformed or incomplete projection,
+missing parameter documentation, version mismatch, blocking findings, unavailable
+tooling and network-denial paths. Bind any informational treatment of an official
+shadowing candidate to its exact reviewed catalog evidence. Record both measured
+catalogs and byte deltas, complete the independent review and leave release
+versioning and distribution to their existing owners.
+
 ## Release-unassigned protocol, integrity, and capabilities
 
 These owners use the existing architecture, security and validation

@@ -451,6 +451,36 @@ MCP `result`, never both. No `_meta` is added.
 The success `outputSchema` describes `structuredContent`. Missing
 `get_path_info` remains successful with `exists:false`.
 
+## Offline definition quality
+
+The MCP conformance gate checks the complete `tools/list` responses
+against the registered definitions and the accepted snapshots. The Windows
+conformance job also lints both catalog projections against TDQS 1.2 with
+`tdqs==0.1.0`. Lint runs from local files and preserves one native JSON
+report per profile in a fresh directory under the caller's work root.
+
+Use CPython 3.14 x64 on Windows and the wheel hashes in
+`scripts/tdqs-requirements-windows.txt`. From the repository root, set
+`$work` to an existing absolute directory outside the checkout and
+`$wheels` to the verified offline wheelhouse. Use a fresh virtual environment
+under `$work`.
+
+```powershell
+python -I -m venv "$work/venv"
+& "$work/venv/Scripts/python.exe" -I -m pip --isolated --disable-pip-version-check install --no-index --find-links "$wheels" --require-hashes --only-binary=:all: --no-compile -r scripts/tdqs-requirements-windows.txt
+& "$work/venv/Scripts/python.exe" -I -B scripts/tdqs-lint.py --work-root "$work"
+& "$work/venv/Scripts/python.exe" -I -B scripts/test-tdqs-lint.py
+```
+
+For CI provisioning, the wheelhouse is populated from PyPI using
+`pip download --require-hashes --only-binary=:all:` with the same lock.
+The lint gate requires complete parameter descriptions and resolves failures
+from the official CLI and report. TDQS reports two cost-based shadow
+candidates for the write profile. The reviewed pairs match `copy_path`
+and `move_path` with `list_roots`. Root discovery cannot perform either
+file operation. Both warnings remain in the native report. Changes to the
+write projection or the reported pairs or costs require reassessment.
+
 ## Version 1.0 target contract direction
 
 Version 1.0 expands the current catalog through the effective authorization

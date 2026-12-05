@@ -34,7 +34,7 @@ func (t *DeletePathTool) Title() string {
 
 // Description returns the tool description.
 func (t *DeletePathTool) Description() string {
-	return "Deletes a file or directory below the selected root."
+	return "Remove a file or directory. Non-empty directories require explicit recursion and are subject to deletion limits. The selected root itself is protected."
 }
 
 // InputSchema returns the JSON schema for this tool.
@@ -42,7 +42,7 @@ func (t *DeletePathTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path": map[string]any{
 				"type":        "string",
 				"minLength":   1,

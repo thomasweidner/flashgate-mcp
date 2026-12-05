@@ -20,13 +20,13 @@ func NewCreateDirectoryTool(filesystem fs.FileSystem) *CreateDirectoryTool {
 func (t *CreateDirectoryTool) Name() string  { return createDirectoryToolName }
 func (t *CreateDirectoryTool) Title() string { return "Create Directory" }
 func (t *CreateDirectoryTool) Description() string {
-	return "Creates a directory and any missing parents below the selected root."
+	return "Ensure that a directory exists, creating missing parent directories. An existing directory is a successful no-op. A file at the target is an error."
 }
 func (t *CreateDirectoryTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path":    map[string]any{"type": "string", "minLength": 1, "description": "Relative directory path."},
 		},
 		"required": []string{"root_id", "path"}, "additionalProperties": false,
