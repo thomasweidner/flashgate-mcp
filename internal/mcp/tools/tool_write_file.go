@@ -34,7 +34,7 @@ func (t *WriteFileTool) Title() string {
 
 // Description returns the tool description.
 func (t *WriteFileTool) Description() string {
-	return "Writes a text file below the selected root."
+	return "Create a UTF-8 text file or replace the contents of an existing file when overwrite is enabled. Omitted content writes an empty file. Write limits apply."
 }
 
 // InputSchema returns the JSON schema for this tool.
@@ -42,7 +42,7 @@ func (t *WriteFileTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path": map[string]any{
 				"type":        "string",
 				"minLength":   1,
@@ -50,7 +50,7 @@ func (t *WriteFileTool) InputSchema() any {
 			},
 			"content": map[string]any{
 				"type":        "string",
-				"description": "Text content to write. An empty string is allowed.",
+				"description": "UTF-8 text to write. Omission has the same effect as an empty string.",
 			},
 			"overwrite": map[string]any{
 				"type":        "boolean",

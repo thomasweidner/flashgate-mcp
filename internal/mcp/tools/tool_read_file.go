@@ -37,7 +37,7 @@ func (t *ReadFileTool) Title() string {
 
 // Description returns the tool description.
 func (t *ReadFileTool) Description() string {
-	return "Reads a UTF-8 text file below the selected root."
+	return "Read a whole file as UTF-8 text. Use get_path_info for metadata alone. Invalid UTF-8 or an exceeded limit returns an error without file content."
 }
 
 // InputSchema returns the JSON schema for this tool.
@@ -45,7 +45,7 @@ func (t *ReadFileTool) InputSchema() any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema(operandRootDescription),
 			"path": map[string]any{
 				"type":        "string",
 				"minLength":   1,
@@ -53,7 +53,7 @@ func (t *ReadFileTool) InputSchema() any {
 			},
 			"maxBytes": map[string]any{
 				"type":        "integer",
-				"description": "Maximum number of bytes to read. Defaults to the configured maximum file size.",
+				"description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
 				"minimum":     1,
 			},
 		},

@@ -37,26 +37,28 @@ func (t rootDiscoveryTool) Name() string {
 
 func (t rootDiscoveryTool) Description() string {
 	if t.detail {
-		return "Returns authorized uses and selected policy fields for a named root."
+		return "Inspect one authorized root's capabilities and optional policy details. Use list_roots to find root IDs or get_path_info for metadata about a filesystem path."
 	}
-	return "Lists authorized named roots in root ID order."
+	return "Discover authorized root IDs for filesystem calls. Results are ordered by root ID. Continue with next_after_root_id only when it is returned."
 }
 
 func (t rootDiscoveryTool) InputSchema() any {
 	if t.detail {
 		return objectOutputSchema(map[string]any{
-			"root_id": rootIDSchema(),
+			"root_id": describedRootIDSchema("Exact authorized root ID returned by list_roots."),
 			"fields": map[string]any{
 				"type": "array", "uniqueItems": true,
-				"items": map[string]any{"enum": rootdiscovery.Groups()},
+				"description": "Policy groups to include when available. Omit for the root summary and available_fields.",
+				"items":       map[string]any{"enum": rootdiscovery.Groups()},
 			},
 		}, "root_id")
 	}
 	return closedRootObject(map[string]any{
 		"limit": map[string]any{
 			"type": "integer", "minimum": 1, "maximum": config.MaxRoots, "default": rootdiscovery.DefaultLimit,
+			"description": "Maximum number of roots in this page. Omission uses 32.",
 		},
-		"after_root_id": rootIDSchema(),
+		"after_root_id": describedRootIDSchema("Exclusive starting position in root ID order. Use the previous next_after_root_id to continue."),
 	})
 }
 

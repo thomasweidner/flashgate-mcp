@@ -269,6 +269,33 @@ jobs:
         shell: bash
         run: go run -mod=vendor ./cmd/mcpcheck -report "$RUNNER_TEMP/mcp-conformance.md"
 
+      - name: Check offline TDQS quality against the MCP snapshots
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(cygpath -u "$RUNNER_TEMP")/tdqs-quality"
+          toolcache="$(cygpath -u "$RUNNER_TOOL_CACHE")"
+          shopt -s nullglob
+          interpreters=("$toolcache"/Python/3.14.*/x64/python.exe)
+          if (( ${#interpreters[@]} == 0 )); then
+            echo 'TDQS requires CPython 3.14 x64 in the runner tool cache.' >&2
+            exit 1
+          fi
+          python="$(printf '%s\n' "${interpreters[@]}" | sort -V | tail -n 1)"
+          lock=scripts/tdqs-requirements-windows.txt
+          mkdir "$work"
+          "$python" -I -m venv "$work/venv"
+          python="$work/venv/Scripts/python.exe"
+          "$python" -I -m pip --isolated --disable-pip-version-check --no-cache-dir download \
+            --index-url https://pypi.org/simple --require-hashes --only-binary=:all: \
+            --dest "$work/wheels" -r "$lock"
+          "$python" -I -m pip --isolated --disable-pip-version-check --no-cache-dir install \
+            --no-index --find-links "$work/wheels" --require-hashes --only-binary=:all: --no-compile -r "$lock"
+          "$python" -I -m pip --isolated --disable-pip-version-check check
+          "$python" -I -B scripts/tdqs-lint.py --work-root "$work"
+          "$python" -I -B scripts/test-tdqs-lint.py
+
       - name: Upload MCP conformance evidence
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -277,6 +304,7 @@ jobs:
           path: |
             ${{ runner.temp }}/mcp-conformance.md
             ${{ runner.temp }}/mcp-conformance.md.tests.jsonl
+            ${{ runner.temp }}/tdqs-quality/tdqs-*/*-lint.json
           if-no-files-found: warn
           retention-days: 14
 
