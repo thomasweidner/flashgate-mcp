@@ -24,9 +24,7 @@ Normal operation requires no Python, PHP, Node.js, Java, or another interpreter 
 
 The implemented runtime is:
 
-```text
-MCP client -> child process -> JSON-RPC over STDIO -> FlashGate core
-```
+![The current MCP client launches a child process and communicates with the FlashGate core over JSON-RPC on STDIO.](../../assets/diagrams/runtime.svg)
 
 Current properties:
 
@@ -110,19 +108,7 @@ Direct STDIO is the Version 1.0 non-admin path.
 flashgate-mcp --mode proxy
 ```
 
-```text
-MCP client
-    |
-MCP JSON-RPC over STDIO
-    v
-FlashGate proxy
-    |
-versioned local IPC
-    v
-FlashGate system service
-    |
-authorization + execution backend + core
-```
+![In the Version 1.0 target, the client uses STDIO to reach the proxy, which contacts the system service through versioned local IPC.](../../assets/diagrams/proxy.svg)
 
 Requirements:
 
@@ -134,6 +120,8 @@ Requirements:
 - public tool contracts do not differ solely because proxy mode is used.
 
 ### Automatic mode
+
+![Version 1.0 target. Auto mode prefers a compatible local endpoint. Only permitted conditions allow direct fallback and authorization or policy denial fails closed.](../../assets/diagrams/auto-fallback.svg)
 
 ```text
 flashgate-mcp --mode auto
@@ -300,31 +288,7 @@ Payload-heavy responses follow the single-transmission rule. The proxy must not 
 
 ## Core and adapter boundaries
 
-```text
-CLI / STDIO / SCM / systemd / Named Pipe / Unix socket
-                         |
-                         v
-              MCP and local IPC adapters
-                         |
-                         v
-       authentication and principal resolution
-                         |
-                         v
-       policy/profile/root/capability evaluation
-                         |
-                         v
-             execution-backend selector
-                |                 |
-                v                 v
-      current/service account   future user worker
-                |                 |
-                +--------+--------+
-                         v
-               domain services and jobs
-                         |
-                         v
-             Windows and Linux OS adapters
-```
+![Version 1.0 adapters resolve the principal, evaluate policy and select an execution backend before entering shared domain services and native adapters.](../../assets/diagrams/runtime-layers.svg)
 
 Rules:
 

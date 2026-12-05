@@ -36,8 +36,9 @@ before retiring a document.
 - Before completing a backlog item, reconcile its `BACKLOG.md` status and explicitly disposition affected documentation, `CHANGELOG.md`/`VERSION`, tests/CI, candidate artifacts, release/distribution, migration, and security impact. Any intentionally deferred deliverable must be named in both the closing item and one concrete successor BL.
 - Stop for a new product, architecture, security, platform, dependency,
   release, or scope decision instead of converting it into an assumption.
-- Validate directly affected areas first, then run the repository-wide gates
-  required by `docs/testing.md`.
+- Validate directly affected areas first, then run the applicable Candidate
+  gates selected from the complete change. Validation infrastructure changes
+  and release freezes retain the full matrix in `docs/testing.md`.
 - Use `scripts/test.ps1` (or `python -B scripts/validation.py`) as the validation
   entry point: FAST during development, CANDIDATE for the converged review
   candidate, and PUBLISH to check unchanged evidence after independent review.
