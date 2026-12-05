@@ -27,9 +27,10 @@ builds use `0.0.0-dev` and Windows file version `0.0.0.0`.
 Use `scripts/test.ps1` from PowerShell 7.6 or the equivalent
 `python -B scripts/validation.py` from a native checkout. Python 3.11 or newer
 is development tooling only; the shipped server gains no runtime dependency.
-Supply an existing, task-owned work directory outside the checkout. All private
-caches, process logs and summaries go there. Existing smoke tests retain their
-documented ignored `build` output. Never use a live product data directory.
+Supply an existing, task-owned work directory outside the checkout. Caches,
+logs, summaries, server binaries and smoke fixtures produced by the runner
+go there. Standalone smoke scripts still use their documented `build` path.
+Never use a live product data directory.
 
 ```powershell
 ./scripts/test.ps1 -Mode FAST -WorkingPath $workRoot
@@ -42,20 +43,60 @@ documented ignored `build` output. Never use a live product data directory.
 
 ![FAST gives focused feedback. CANDIDATE binds local and native evidence, including Coverage JSONL for the MCP conformance gate. PUBLISH verifies the same candidate and its independent review before any separate publication action.](../assets/diagrams/validation-evidence.svg)
 
-`-PlanOnly` displays the actual gate selection and candidate binding without
-running tests. FAST uses changed tracked and nonignored new paths, or explicit
-`-ChangedPath` values. A change consisting solely of Go test files selects
-their packages. Unknown dependency reach conservatively selects all packages.
-CANDIDATE and PUBLISH refuse ignored untracked files because compilers and
-tests can consume them, including Go sources and embedded assets. Keep
-local-only files outside the checkout for these modes. The two documented
+`-PlanOnly` displays the bound Git base, classifications, ordered plan and gate
+dispositions without running quality tests. Selection compares the complete
+working postimage with the Git base, including additions, deletions, bytes and
+Git modes. `-ChangedPath` can add paths to FAST selection. Mixed changes take
+the union of applicable checks. Keep local-only files outside the checkout
+because compilers and tests can consume ignored files. The two standalone
 smoke build outputs may exist as regular files on link-free paths.
-CANDIDATE runs documentation, runner regressions, shell checks and their negative
-fixtures, formatting, vet, lint, full repository tests through product coverage,
-MCP conformance, build and all existing smoke variants. Native Linux also runs
-the complete race suite. Coverage and MCP remain distinct gates. Local MCP
-consumes the successful Coverage gate's original Go JSONL in the same run. It
-does not launch a second Go test process. The validation runner supplies the
+
+Use FAST for development and CANDIDATE for the required local gates before
+independent review. Before merge, verify the hosted integration gates for
+the current pull request and merge tree. Release freezes and publication
+retain their full release and supply-chain quality chains.
+
+Ordinary Markdown at recognized documentation paths, including status edits
+and additions or deletions of guides, runs the documentation and link checks.
+Recognized image formats under `docs/`, `assets/branding/`, and
+`assets/diagrams/` qualify when project documentation references them and
+the image versions pass the existing format and source checks. Generated and
+embedded inputs, known technical documents, unusual modes and unclassified
+changes use broader validation.
+README and the build metadata guide also run the targeted release archive
+naming contract against the actual documents. The positive and read-only
+Smoke gates use a dedicated UTF-8 read fixture on both platforms and verify
+its content, size, path metadata and the existing protocol and policy behavior.
+
+A bounded Go test change selects its package. For implementation changes
+FAST resolves dependent packages and their test imports. Unknown dependency
+reach retains the complete local suite unless the applicable project scope
+delegates cross-cutting regressions to the verified hosted integration workflow.
+An unproven source, Git or artifact identity produces HOLD.
+
+Use CANDIDATE for the entire applicable quality chain for review. Isolated
+documentation retains its documentation and contract checks. Isolated doccheck
+or releaseaudit changes run their package checks, and publication changes
+exercise the release source audit, provider mocks, contract tests and security
+negatives on the required platforms. Product implementation changes retain repository-wide
+Coverage tests, MCP conformance, server build and smoke, and the Linux race
+suite. Release freezes, validation infrastructure changes and changes whose
+reach cannot be bounded retain the full quality matrix, including the shell and
+snapshot fixtures applicable to each platform.
+
+PlanOnly and candidate summaries list the local plan separately from the
+integration requirements. A locally unneeded gate is
+`NOT_REQUIRED_LOCALLY`. A successful result is `PASS` when executed or
+`REUSED` with its original provenance. `PENDING_HOSTED_CI` records work
+still required before merge. The local PASS applies only to the local plan.
+The reduced path depends on the reviewed integration workflow bytes. An
+unrecognized workflow keeps the complete local quality matrix and identifies
+the integration binding as HOLD. When changing that workflow, audit the
+required gates and refresh its dedicated binding with the contract tests.
+
+Coverage and MCP remain distinct gates. Local MCP consumes the successful
+Coverage producer's original Go JSONL. It also accepts a restored producer
+when the admission checks below succeed. The validation runner supplies the
 `-coverage-evidence`, `-coverage-sha256`, `-coverage-bytes` and
 `-coverage-origin` arguments to `mcpcheck`. See [MCP conformance validation](mcp-conformance.md)
 for the native contract checks and evidence scope.
@@ -67,7 +108,7 @@ strict JSON and STDIO fuzz seeds with their package tests. For an exploratory
 fuzz run, select `FuzzStrictJSON` or `FuzzSTDIOFrame` in its package and set
 a finite fuzz duration and a task-owned Go cache.
 
-On Windows, CANDIDATE requires a caller-owned native configuration JSON with
+On Windows, a CANDIDATE that requires Linux gates uses caller-owned native configuration JSON with
 the required `distribution`, `user`, `task_root`, `go`, `lint`, and `pwsh` strings.
 The root must already exist on a native filesystem below `/home`; tool paths
 refer to existing native installations. These are local inputs, never repository
@@ -104,7 +145,7 @@ an uncontrolled retry. Never stop another developer's process to obtain a lock.
 
 ### Candidate continuation
 
-Keep the same isolated checkout and external work root. Retain the printed
+Keep the same checkout and external work root. Retain the printed
 summary SHA-256 separately from that run's directory. For a Windows candidate,
 `-PlatformPhase local` selects the Windows gates and `-PlatformPhase native`
 selects the native Linux phase. The default still selects both. A phase-only
@@ -123,22 +164,25 @@ bound native checkpoint in its original native checkout. Starting a new
 phase still requires the existing resource and process guards. An unknown
 child-process state cannot seed another attempt.
 
-Resume checks the provenance, exact original base and deletion inventory,
-current tested Git projection, platform bindings, ordered gate arguments,
-and the complete admitted artifact inventory. Each retained gate keeps its
-original result, duration, gate-specific artifact hashes and digest-bound
-origin even when an earlier gate encounters another resource hold. MCP resume
+Resume checks provenance, the original Git base, the current deletion and
+postimage bindings, platform inputs, ordered gate arguments and the full
+admitted artifact inventory. It recomputes applicability after a correction.
+Each retained gate keeps its original result, duration, artifact hashes and
+digest-bound origin while its gate inputs and arguments still match. A known
+local applicability decision cannot establish that a previous test ignored
+changed documentation or tooling. Earlier evidence schemas remain historical.
+Coverage continues to bind the full suite's test assertions and the product
+denominator. A release-tool test change invalidates an earlier repository-wide
+Coverage result. MCP resume
 requires the report, its `.tests.jsonl` sidecar and the matching Coverage
 producer origin and log identity. A valid restored Coverage gate can feed a
 fresh MCP evaluation. A newly executed or invalidated Coverage gate cannot
 carry over an older MCP result. Evidence from one platform cannot satisfy
 the other platform's dependency. The native
-export must match the artifact inventory in the original native summary. Build and
-smoke gates are reused together and must agree on the original smoke binary
-digest. The shell parser gate can retain its result across content-only edits
-to the root README or changelog when both versions start with `# ` and all
-other inputs, including those files' names and modes, remain unchanged. The
-other local gates retain the whole-checkout binding.
+export must match the artifact inventory in the original native summary. Build
+and smoke reuse requires their original binary and matching digest. Changes
+to the source postimage or platform inputs invalidate the corresponding
+local gate evidence.
 A changed host environment on one platform does not by itself invalidate
 the other platform's evidence. Native reuse requires the live native readback
 of the complete native gate plan and its source and Git projection. Native
@@ -147,10 +191,50 @@ resolved loader objects. This includes the PATH-selected `python3` used by
 the smoke scripts, its loaded modules and startup inputs. Unresolved or
 overridden runtime bindings prevent reuse.
 
-Only the runner-generated full combined PASS is eligible for Windows
-PUBLISH. Review the exact consolidated summary. A new summary may require
-new independent review applicability even when some original gates were
-reused. PUBLISH itself starts no quality processes.
+PUBLISH requires a runner-generated CANDIDATE PASS for every locally required gate,
+including native evidence when required. It recomputes the plan from the
+bound Git base and tested postimage and checks the independent review for that
+exact Candidate. FAST results cannot satisfy PUBLISH. A correction can retain
+applicable gate results while invalidating the review. PUBLISH starts no quality
+processes and grants no external operation.
+
+### Integration evidence before merge
+
+The project requires **Project quality (exact PR head)**, **Test (windows)**,
+**Test (linux)** and **Lint** from `.github/workflows/ci.yml`. Test and Lint
+run against the pull request merge commit and check its exact base and head
+parents. Project quality checks the exact PR head. The platform tests cover
+the full regression suite, product Coverage at 90 percent or higher,
+MCP conformance, Build, Smoke, and validation-runner regressions. The Linux
+test job also runs the full Race suite. The merge operator separately reads
+the effective provider rules and satisfies all other required checks and
+approvals, including the metadata and release-related checks where applicable.
+
+Before merge, read the current PR head, base and merge commit, its two
+parents and tree in Git, and the reviewed workflow bytes on that merge commit. Read
+the concrete pull_request workflow run and the jobs from its exact attempt
+through the provider. Refresh these facts if the PR, its base or the run
+changes. A push run, old attempt, incomplete or skipped job, or evidence
+for another commit does not satisfy the project integration contract.
+
+The existing Git/PR preflight can pass its separately hashed JSON readback to
+PUBLISH as `-HostedReadbackPath` and `-HostedReadbackSHA256` (Python
+`--hosted-readback` and `--hosted-readback-sha256`). With that readback,
+pass `-HostedPRBase` and `-HostedPRNumber` (Python `--hosted-pr-base` and
+`--hosted-pr-number`) from the independent live PR binding. These values
+must come from the current provider state before checking the evidence.
+The recorded candidate source base continues to govern local evidence and
+may differ from the current PR base. Use the current published and reviewed
+head as the local HEAD. Its Git tree must match both the tested postimage and
+the current PR merge tree. Local-only PUBLISH continues to use the candidate
+summary and independent review without hosted inputs. The readback contains
+`target` (repository, number, state, draft, head, base, base_ref, merge,
+merge_parents, merge_tree, workflow_sha256, latest_run_id, latest_run_attempt), `run` (repository, number, head, base, merge,
+path, event, id, attempt, status, conclusion), and `jobs` (name, run_id,
+run_attempt, status, conclusion). Source the facts from the fresh PR,
+Git objects and provider run and job readbacks. PUBLISH checks the supplied
+facts against the reviewed candidate and gate contract. Actual provider
+rule enforcement, readiness and merge authorization remain distinct.
 
 Each fresh run prints its summary path and SHA-256. The summary binds the gate
 plan, source/test/vendor bytes and modes, executable hashes, Python identity,
@@ -191,6 +275,15 @@ files. Git applies its built-in clean conversion, including line ending
 normalization, to a short-lived private copy of the checked bytes under the
 external work root. Git does not reopen the live source paths for projection.
 Unbound per-directory attributes and external clean filters cause HOLD.
+
+For change classification, a uniform Git CRLF checkout of LF text may remain
+outside the change scope. The base and projected Git blob and mode must match.
+The runner checks the actual bytes and regular-file mode against the effective
+Git attributes and checkout settings. Explicit LF settings, binary inputs,
+unproven text encodings, mixed line endings, and other checkout transformations
+receive conservative handling. The checkout representation only affects scope
+selection. Source and evidence hashes still cover the exact working bytes, so
+an LF/CRLF switch can invalidate evidence even when the scope and Git tree match.
 
 Before staging, an index entry can still match the original Git base. Any
 staged change must match the tested Git blob and mode, or its tested absence.

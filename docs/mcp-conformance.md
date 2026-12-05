@@ -43,9 +43,11 @@ the inventory and its digest. The digest reported on a source mismatch covers
 the sorted source paths and their LF-normalized SHA-256 values. Coverage
 reuse never updates the inventory or starts the standalone test process.
 
-The report identifies the Coverage input instead of claiming a focused test
-invocation. Its `.tests.jsonl` sidecar contains the original selected
-events. The full Coverage log remains a separate bound artifact. Both modes
+The report identifies the Coverage producer and its original input. Its
+`.tests.jsonl` sidecar contains the original selected events. The full
+Coverage log remains a separate bound artifact. A Candidate correction can
+reuse that producer while regenerating the report for the current source
+binding. Both modes
 require the same native families, executed snapshot rows and requirement
 mapping. The official suite remains `NOT_RUN`.
 
