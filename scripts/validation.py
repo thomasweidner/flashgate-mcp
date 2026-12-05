@@ -8,8 +8,9 @@ import hashlib
 import importlib.util
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import platform
+import posixpath
 import re
 import shutil
 import stat
@@ -18,12 +19,30 @@ import sys
 import tempfile
 import time
 import uuid
+import xml.etree.ElementTree as ET
 
 
 SMOKE_BUILD_LINUX = 'build/flashgate-mcp'
 SMOKE_BUILD_WINDOWS = 'build/flashgate-mcp.exe'
 BUILD_SMOKE_GATES = ('build', 'smoke', 'smoke-read', 'smoke-negative', 'startup-negative')
-SHELL_MARKDOWN = {'README.md', 'CHANGELOG.md'}
+FULL_VALIDATION_SCOPES = {'unknown', 'unknown-mode-change', 'technical-documentation', 'release-freeze',
+                          'platform-security', 'validation-infrastructure'}
+DOCUMENT_SCOPES = {'documentation', 'documentation-contract'}
+DOCUMENT_GATES = {'documentation', 'documentation-wrapper', 'release-doc-contract'}
+DOCUMENT_ROOT_FILES = {'README.md', 'BACKLOG.md', 'CONTRIBUTING.md', 'AGENTS.md', 'SECURITY.md'}
+ARCHIVE_NAMING_INPUTS = {'README.md', 'docs/build-metadata.md'}
+TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'docs/tools.md',
+                       'docs/architecture.md', 'docs/prerelease-publication.md',
+                       'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
+DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
+CI_WORKFLOW = '.github/workflows/ci.yml'
+CI_WORKFLOW_SHA256 = '224b964b23cab93cbd7e33a228d3f35bd13582fbe5af26e1e0c75ccc15836d35'
+CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
+HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint')
+SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
+SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
+LOCAL_EVIDENCE_SCHEMA = 4
+RELEASE_HEADING = re.compile(rb'^## \[[0-9][^\]\r\n]*\] - [0-9-]+[ \t]*\r?$', re.MULTILINE)
 NATIVE_SHELL_FIXED = ('cut', 'grep', 'iconv', 'od', 'sha256sum', 'sort', 'tail', 'timeout', 'tr')
 NATIVE_SHELL_SEARCHED = ('awk', 'cat', 'date', 'dirname', 'env', 'grep', 'ln', 'mkdir', 'mktemp',
                          'python3', 'rm', 'rmdir')
@@ -187,7 +206,7 @@ def source_file(root, root_fd, name):
             os.close(descriptor)
 
 
-def sources(root, *, check_ignored=False, shell_markdown=None, indexed=None, index_file=None):
+def sources(root, *, check_ignored=False, indexed=None, index_file=None):
     names = set(indexed) if indexed is not None else set(git(root, 'ls-files', '-z').decode().split('\0'))
     names.update(git(root, 'ls-files', '--others', '--exclude-standard', '-z',
                      index_file=index_file).decode().split('\0'))
@@ -210,13 +229,8 @@ def sources(root, *, check_ignored=False, shell_markdown=None, indexed=None, ind
             # validated separately against the historical tree.
             try:
                 with source_file(root, root_fd, name) as (stream, mode):
-                    hasher = hashlib.sha256()
-                    if shell_markdown is not None and name in SHELL_MARKDOWN:
-                        prefix = stream.read(2)
-                        if prefix == b'# ':
-                            shell_markdown.append(name)
-                        hasher.update(prefix)
-                    records.append([name, hashlib.file_digest(stream, lambda: hasher).hexdigest(), mode])
+                    sha = hashlib.file_digest(stream, 'sha256').hexdigest()
+                    records.append([name, sha, mode])
             except FileNotFoundError:
                 continue
     if not records:
@@ -635,8 +649,8 @@ def validation_helpers(root, env, tools):
 
 
 def binding(root, env, *, check_ignored=True):
-    # Conservative whole-checkout binding: docs and tests are not silently
-    # excluded. No commit binding: an unchanged commit/transport may change.
+    # Keep the complete tested postimage for integrity and independent review.
+    # Phase input projections are separate from this candidate identity.
     names = {'PATH', 'PATHEXT', 'AR', 'CC', 'CXX', 'FC', 'GCCGO', 'GCCGOTOOLDIR',
              'PKG_CONFIG', 'PKG_CONFIG_PATH', 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG_SYSROOT_DIR',
              'CFLAGS', 'CPPFLAGS', 'CXXFLAGS', 'FFLAGS', 'LDFLAGS', 'CPATH',
@@ -652,11 +666,9 @@ def binding(root, env, *, check_ignored=True):
     # Record hashes only, including the distinction between absent and empty.
     names.update(name for name in env if name.startswith(
         ('GO', 'CGO_', 'PKG_CONFIG_', 'LD_', 'DYLD_', 'LC_', 'DOTNET_', 'GIT_CONFIG_', 'PYTHON', 'BASH_FUNC_')))
-    shell_markdown = []
     work = env.get('FLASHGATE_WORK_ROOT')
     with binding_index(root, work) as (indexed, index_file, git_dir, verify_index):
-        postimage = sources(root, check_ignored=check_ignored, shell_markdown=shell_markdown,
-                            indexed=indexed, index_file=index_file)
+        postimage = sources(root, check_ignored=check_ignored, indexed=indexed, index_file=index_file)
         tools = tools_binding(env)
         helpers = validation_helpers(root, env, tools)
         if verify_index is not None:
@@ -666,7 +678,8 @@ def binding(root, env, *, check_ignored=True):
     native_shell_reusable = os.name == 'nt' or 'shell:runtime:loader' in helpers
     return {'sources': postimage, 'git_modes': modes,
               'git_blobs': blobs, 'tools': tools,
-             'helpers': helpers, 'shell_markdown': shell_markdown, 'native_shell_reusable': native_shell_reusable,
+              'helpers': helpers,
+              'native_shell_reusable': native_shell_reusable,
             'os': [platform.system(), platform.release(), platform.machine(), platform.version()],
             'python': [sys.version, digest(sys.executable)],
              'environment': {name: identity(env.get(name.upper() if os.name == 'nt' else name))
@@ -816,10 +829,216 @@ def assert_no_competing_go():
         raise ResourceHold('Competing Go process observed; no process was stopped')
 
 
-def changed_paths(root):
-    changed = git(root, 'diff', '--name-only', 'HEAD', '-z').decode().split('\0')
-    changed += git(root, 'ls-files', '--others', '--exclude-standard', '-z').decode().split('\0')
-    return sorted(set(changed) - {''})
+def project_markdown(name):
+    return name in DOCUMENT_ROOT_FILES or (name.startswith('docs/') and name.endswith('.md'))
+
+
+def bound_source_bytes(root, name, record):
+    with source_boundary(root) as root_fd, source_file(root, root_fd, name) as (stream, mode):
+        body = stream.read()
+    if (hashlib.sha256(body).hexdigest(), mode) != record:
+        raise Hold('Source changed during scope selection: ' + name)
+    return body
+
+
+def documentation_asset(name):
+    return (name.startswith(('docs/', 'assets/branding/'))
+            and PurePosixPath(name).suffix in DOCUMENT_IMAGES)
+
+
+def image_shape(name, body):
+    if name.endswith('.png'):
+        return body.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR')
+    if name.endswith(('.jpg', '.jpeg')):
+        return body.startswith(b'\xff\xd8\xff') and body.endswith(b'\xff\xd9')
+    if name.endswith('.gif'):
+        return body.startswith((b'GIF87a', b'GIF89a')) and body.endswith(b';')
+    if len(body) > 8 * 1024 * 1024 or b'<!DOCTYPE' in body or b'<!ENTITY' in body:
+        return False
+    try:
+        return ET.fromstring(body).tag == '{http://www.w3.org/2000/svg}svg'
+    except ET.ParseError:
+        return False
+
+
+def referenced_images(root, tree, blobs, postimage):
+    result = set()
+    for name in sorted(tree.keys() | postimage.keys()):
+        if not project_markdown(name):
+            continue
+        texts = []
+        if name in tree and tree[name][0] == '100644':
+            texts.append(bytes(blobs[tree[name][1]]))
+        if name in postimage:
+            texts.append(bound_source_bytes(root, name, postimage[name]))
+        for text in texts:
+            try:
+                body = text.decode('utf-8')
+            except UnicodeDecodeError:
+                continue
+            for target in re.findall(r'!\[[^\]\n]*\]\(<?([^\s)>]+)>?(?:\s+"[^"\n]*")?\)', body):
+                result.add(posixpath.normpath(posixpath.join(posixpath.dirname(name), target)))
+    return result
+
+
+def document_scope(name, old, new, go_directories, referenced):
+    if (name in TECHNICAL_DOCUMENTS or name.startswith(('docs/generated/', 'docs/testdata/'))
+            or any(str(parent) in go_directories for parent in PurePosixPath(name).parents)):
+        return 'technical-documentation'
+    versions = [body for body in (old, new) if body is not None]
+    if not versions:
+        return 'unknown'
+    if project_markdown(name):
+        try:
+            prose = all(body.decode('utf-8').startswith('# ') and b'\x00' not in body for body in versions)
+        except UnicodeDecodeError:
+            prose = False
+        if prose:
+            return 'documentation-contract' if name in ARCHIVE_NAMING_INPUTS else 'documentation'
+    if name in referenced and all(image_shape(name, body) for body in versions):
+        return 'documentation'
+    return 'unknown'
+
+
+def base_blobs(root, tree):
+    """Read immutable Git bytes, including differences hidden by clean conversion."""
+    oids = sorted({oid for mode, oid in tree.values() if mode in ('100644', '100755')})
+    raw = git(root, 'cat-file', '--batch', stdin=''.join(oid + '\n' for oid in oids).encode())
+    position = 0
+    blobs = {}
+    for oid in oids:
+        end = raw.find(b'\n', position)
+        header = raw[position:end].split()
+        if end == -1 or len(header) != 3 or header[:2] != [oid.encode(), b'blob'] or not header[2].isdigit():
+            raise Hold('Invalid Git base blob inventory')
+        position = end + 1 + int(header[2])
+        if raw[position:position + 1] != b'\n':
+            raise Hold('Incomplete Git base blob')
+        blobs[oid] = memoryview(raw)[end + 1:position]
+        position += 1
+    if position != len(raw):
+        raise Hold('Unexpected Git base blob inventory')
+    return blobs
+
+
+def path_scope(name):
+    if name == 'VERSION':
+        return 'release-freeze'
+    if name == 'CHANGELOG.md':
+        return 'release-source'
+    if re.fullmatch(r'cmd/doccheck/[^/]+\.go', name):
+        return 'development-tool'
+    if re.fullmatch(r'cmd/releaseaudit/[^/]+\.go', name):
+        return 'release-tool'
+    if name.startswith('.github/workflows/') or name in (
+            'scripts/validation.py', 'scripts/test-validation.py', 'scripts/test.ps1'):
+        return 'validation-infrastructure'
+    if re.fullmatch(r'(?:cmd/server|internal/(?:[^/]+/)*[^/]+)/[^/]+\.go', name):
+        if (name.startswith(('internal/security/', 'internal/fs/', 'internal/mcp/'))
+                or re.search(r'_(windows|linux|unix|other)(?:_test)?\.go$', name)):
+            return 'platform-security'
+        return 'product-test' if name.endswith('_test.go') else 'product'
+    return 'unknown'
+
+
+def change_scopes(root, current, base, extra=()):
+    tree = git_tree(root, base)
+    blobs = base_blobs(root, tree)
+    postimage = {name: (sha, mode) for name, sha, mode in current['sources']}
+    modes = dict(current['git_modes'])
+    projected = dict(current['git_blobs'])
+    go_directories = {str(PurePosixPath(name).parent) for name in tree.keys() | postimage.keys()
+                      if name.endswith('.go')}
+    images = None
+    scopes = {}
+    for name in sorted(tree.keys() | postimage.keys() | set(extra)):
+        source_parts(name)
+        before = tree.get(name)
+        after = postimage.get(name)
+        old = blobs[before[1]] if before and before[0] in ('100644', '100755') else None
+        sha = after[0] if after else None
+        same_git = before == (modes.get(name), projected.get(name)) and old is not None
+        unchanged = same_git and hashlib.sha256(old).hexdigest() == sha
+        if same_git and not unchanged and name.endswith(('.py', '.toml')):
+            # These inputs accept a uniform CRLF checkout representation.
+            # Their exact working bytes still bind candidate and gate evidence.
+            canonical = bytes(old)
+            unchanged = (b'\r' not in canonical
+                         and hashlib.sha256(canonical.replace(b'\n', b'\r\n')).hexdigest() == sha)
+        if unchanged and name not in extra:
+            continue
+        if before and after and before[0] != modes[name]:
+            scopes[name] = 'unknown-mode-change'
+            continue
+        if (before and old is None) or (after and after[1] & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX)):
+            raise Hold('Source or Git base mode cannot be bound: ' + name)
+        scope = path_scope(name)
+        is_asset = documentation_asset(name)
+        if project_markdown(name) or is_asset or name in TECHNICAL_DOCUMENTS:
+            if ((before and before[0] != '100644') or
+                    (after and (modes[name] != '100644' or
+                                after[1] not in ((0o666,) if os.name == 'nt' else (0o600, 0o644))))):
+                scopes[name] = 'unknown-mode-change'
+                continue
+            if is_asset and images is None:
+                images = referenced_images(root, tree, blobs, postimage)
+            new = bound_source_bytes(root, name, after) if after is not None else None
+            scope = document_scope(name, bytes(old) if old is not None else None, new,
+                                   go_directories, images or set())
+        if name == 'CHANGELOG.md' and old is not None and after is not None:
+            with source_boundary(root) as root_fd, source_file(root, root_fd, name) as (stream, mode):
+                payload = stream.read()
+            if hashlib.sha256(payload).hexdigest() != sha or mode != after[1]:
+                raise Hold('Changelog changed during classification')
+            if RELEASE_HEADING.findall(old) != RELEASE_HEADING.findall(payload):
+                scope = 'release-freeze'
+            elif not payload.startswith(b'# ') or not bytes(old[:2]) == b'# ':
+                scope = 'unknown'
+        elif scope in ('product', 'product-test') and (old is None or after is None):
+            scope = 'unknown'
+        scopes[name] = scope
+    return scopes
+
+
+def fast_packages(root, env, go, scopes):
+    products = {name: scope for name, scope in scopes.items() if scope in ('product', 'product-test')}
+    packages = {str(PurePosixPath(name).parent) for name in products}
+    if 'product' not in products.values():
+        return sorted('./' + name for name in packages)
+    # Resolve reverse dependencies of changed implementation packages, including
+    # test-only import edges. Failure to resolve the graph keeps the full suite.
+    command = [go, 'list', '-json=ImportPath,Dir,Imports,TestImports,XTestImports,EmbedFiles,TestEmbedFiles,XTestEmbedFiles',
+               './...']
+    try:
+        output = subprocess.run(command, cwd=root, env=env, capture_output=True, check=True,
+                                timeout=60, encoding='utf-8').stdout
+        decoder = json.JSONDecoder()
+        graph = {}
+        while output.strip():
+            row, end = decoder.raw_decode(output.lstrip())
+            output = output.lstrip()[end:]
+            directory = Path(row['Dir']).relative_to(root).as_posix()
+            if directory in graph:
+                return ['./...']
+            graph[directory] = row
+        if not packages <= graph.keys():
+            return ['./...']
+        # A Go file used as an embedded resource has an additional consumer.
+        impacted = {graph[name]['ImportPath'] for name in packages}
+        for directory, row in graph.items():
+            fields = ('EmbedFiles', 'TestEmbedFiles', 'XTestEmbedFiles')
+            if any(f'{directory}/{path}' in products for field in fields for path in row.get(field, [])):
+                impacted.add(row['ImportPath'])
+        while True:
+            expanded = impacted | {row['ImportPath'] for row in graph.values()
+                                   if any(impacted.intersection(row.get(field, []))
+                                          for field in ('Imports', 'TestImports', 'XTestImports'))}
+            if expanded == impacted:
+                break
+            impacted = expanded
+        return sorted('./' + name for name, row in graph.items() if row['ImportPath'] in impacted)
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        return ['./...']
 
 
 def require_fast_selection(changed):
@@ -827,20 +1046,31 @@ def require_fast_selection(changed):
         raise Hold('FAST needs a changed source or an explicit --changed path')
 
 
-def plan(mode, changed, root, work, tools):
+def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True):
     go, pwsh, lint = (tools[name]['path'] for name in ('go', 'pwsh', 'golangci-lint'))
     ps = [pwsh, '-NoProfile', '-NonInteractive', '-File']
     host = 'windows' if os.name == 'nt' else 'linux'
     steps = []
     def add(name, args, heavy=False):
         steps.append({'name': name, 'argv': args, 'heavy': heavy})
-    docs = mode == 'CANDIDATE' or any(p.endswith('.md') for p in changed)
-    shell = mode == 'CANDIDATE' or any(p.startswith(('scripts/', '.github/')) for p in changed)
+    scopes = scopes if scopes is not None else {p: path_scope(p) for p in changed}
+    kinds = set(scopes.values())
+    full = not integration_bound or not kinds or bool(kinds & FULL_VALIDATION_SCOPES)
+    product_tests = 'product-test' in kinds
+    product = full or 'product' in kinds or (mode == 'FAST' and product_tests)
+    release = bool(kinds & {'release-tool', 'release-source', 'release-freeze'})
+    developer = 'development-tool' in kinds
+    docs = full or (mode == 'CANDIDATE' and (product or product_tests)) or developer or bool(
+        kinds & (DOCUMENT_SCOPES | {'release-source'}))
+    shell = full
     if docs:
         if os.name == 'nt':
             add('documentation-wrapper', ps + ['scripts/Test-DocumentationConsistency.ps1'])
         else:
             add('documentation', [go, 'run', './cmd/doccheck'])
+    if 'documentation-contract' in kinds and not product:
+        add('release-doc-contract', [go, 'test', '-count=1', '-run',
+                                     '^TestReleaseAndCandidateArtifactNameParity$', './internal/version'], True)
     if shell:
         add('runner-regressions', [sys.executable, '-B', 'scripts/test-validation.py'])
         if os.name == 'nt':
@@ -849,42 +1079,62 @@ def plan(mode, changed, root, work, tools):
         else:
             add('shell', ['/usr/bin/bash', 'scripts/test-shell-scripts.sh'])
             add('shell-fixtures', ['/usr/bin/bash', 'scripts/test-shell-scripts.tests.sh'])
-    if os.name == 'nt' and mode == 'CANDIDATE':
+    if os.name == 'nt' and mode == 'CANDIDATE' and full:
         add('snapshot-fixtures', ps + ['scripts/Test-GitSnapshotSecurity.ps1', '-WorkingPath', str(work)])
+    if release:
+        add('release-audit', [go, 'run', './cmd/releaseaudit', 'source', '--root', str(root)])
+    focused = set()
+    if release:
+        focused.add('./cmd/releaseaudit')
+    if developer:
+        focused.add('./cmd/doccheck')
+    if mode == 'CANDIDATE' and product_tests and not product:
+        focused.update('./' + str(PurePosixPath(name).parent)
+                       for name, scope in scopes.items() if scope == 'product-test')
     if mode == 'FAST':
         require_fast_selection(changed)
-        # File changes with unknown dependency reach select the full suite.
-        go_changes = [p for p in changed if p.endswith('.go')]
-        safe = go_changes and all(p.endswith('_test.go') for p in go_changes) and len(go_changes) == len(changed)
-        packages = sorted({'./' + str(Path(p).parent).replace('\\', '/') for p in go_changes}) if safe else ['./...']
-        add('focused-tests', [go, 'test', '-json', *packages], True)
+        if full:
+            focused = {'./...'}
+        elif product:
+            if packages is None:
+                packages = (['./' + str(PurePosixPath(p).parent) for p in changed
+                             if scopes[p] == 'product-test'] if kinds == {'product-test'} else ['./...'])
+            focused.update(packages)
+        if focused:
+            add('focused-tests', [go, 'test', '-json', *(['./...'] if './...' in focused else sorted(focused))], True)
         return steps
-    add('format', [lint, 'fmt', '--diff'])
-    add('vet', [go, 'vet', './...'])
-    add('lint', [lint, 'run'])
+    if product or focused:
+        add('format', [lint, 'fmt', '--diff'])
+        add('vet', [go, 'vet', *(['./...'] if product else sorted(focused))])
+        add('lint', [lint, 'run'])
+    if not product:
+        if focused:
+            add('focused-tests', [go, 'test', '-json', *sorted(focused)], True)
+        if os.name != 'nt' and focused:
+            add('race', [go, 'test', '-race', '-json', *sorted(focused)], True)
+        return steps
     add('coverage', ps + ['scripts/Test-GoCoverage.ps1', '-PlatformName', host,
                          '-MinimumCoverage', '90', '-OutputRoot', str(work / 'coverage')], True)
     if os.name != 'nt':
         add('race', [go, 'test', '-race', '-json', './...'], True)
     add('mcp', [go, 'run', '-mod=vendor', './cmd/mcpcheck', '-report', str(work / 'mcp.md'),
                 '-coverage-evidence', str(work / coverage_log(host))], True)
-    binary = root / (SMOKE_BUILD_WINDOWS if os.name == 'nt' else SMOKE_BUILD_LINUX)
-    # Existing smoke entry points consume this established ignored build path.
+    binary = work / 'smoke-checkout' / (SMOKE_BUILD_WINDOWS if os.name == 'nt' else SMOKE_BUILD_LINUX)
     add('build', [go, 'build', '-o', str(binary), './cmd/server'], True)
     if os.name == 'nt':
         for name, script, extra in [('smoke', 'smoke-jsonrpc.ps1', []), ('smoke-read', 'smoke-jsonrpc.ps1', ['-ReadOnly']),
                                     ('smoke-negative', 'smoke-jsonrpc-negative.ps1', []), ('startup-negative', 'smoke-startup-negative.ps1', [])]:
-            add(name, ps + ['scripts/' + script] + extra)
+            add(name, ps + [str(work / 'smoke-checkout' / 'scripts' / script)] + extra)
     else:
         for name, script, extra in [('smoke', 'smoke-jsonrpc.sh', []), ('smoke-read', 'smoke-jsonrpc.sh', ['--read-only']),
                                     ('smoke-negative', 'smoke-jsonrpc-negative.sh', []), ('startup-negative', 'smoke-startup-negative.sh', [])]:
-            add(name, ['/usr/bin/bash', 'scripts/' + script] + extra)
+            add(name, ['/usr/bin/bash', str(work / 'smoke-checkout' / 'scripts' / script)] + extra)
     return steps
 
 
-def verify_evidence(path, expected, current, steps, *, root, native_probe=None):
+def verify_evidence(path, expected, current, steps, *, root, native_probe=None, scopes=None, integration=None):
     with admitted_summary(path, expected) as (proof, raw, base, root_fd):
-        verify_evidence_results(proof, current, steps)
+        verify_evidence_results(proof, current, steps, scopes=scopes, integration=integration)
         verify_resume_origins(proof, base, root_fd)
         if native_probe:
             native_probe(path, proof)
@@ -916,12 +1166,20 @@ def successful_result(row):
             and not row.get('output_limit') and row.get('failure_reason') in ('', 'None', None))
 
 
-def verify_evidence_results(proof, current, steps):
-    if proof.get('schema') != 1 or proof.get('status') != 'PASS' or proof.get('binding') != current:
+def verify_evidence_results(proof, current, steps, *, scopes=None, integration=None):
+    schema = proof.get('schema')
+    if schema not in (1, LOCAL_EVIDENCE_SCHEMA) or proof.get('status') != 'PASS' or proof.get('binding') != current:
         raise Hold('Evidence failed, incomplete or invalidated')
+    if scopes is not None and (schema != LOCAL_EVIDENCE_SCHEMA or proof.get('mode') != 'CANDIDATE'
+                               or proof.get('scopes') != scopes or proof.get('binding_sha256') != identity(current)
+                               or proof.get('platform') != platform.system()):
+        raise Hold('Evidence is not a bound candidate for the required change scope')
     if proof.get('plan') != steps:
         raise Hold('Evidence gate/argument scope differs')
-    if current.get('native_shell_reusable') is False and any(step['name'] == 'shell' for step in steps):
+    if integration is not None and proof.get('integration') != integration:
+        raise Hold('Evidence Hosted-CI contract differs')
+    if current.get('native_shell_reusable') is False and any(
+            step['name'] in ('shell', 'shell-fixtures', *BUILD_SMOKE_GATES[1:]) for step in steps):
         raise Hold('Native shell helper/runtime binding incomplete')
     results = proof.get('results', [])
     if not isinstance(results, list) or not all(isinstance(row, dict) for row in results):
@@ -940,14 +1198,9 @@ def phase_binding(binding, gate):
         # Windows toolchain and process environment do not identify the
         # separately probed native execution. Keep the transport and Git subject.
         return {k: binding[k] for k in ('sources', 'git_modes', 'git_blobs', 'native_config')}
-    local = {k: v for k, v in binding.items() if k != 'native_config'}
-    if gate == 'shell':
-        # Both validators examine first lines for shebangs, even in Markdown.
-        # The guarded '# ' prefix rules out that discovery on either platform.
-        documents = SHELL_MARKDOWN.intersection(local.get('shell_markdown', []))
-        local['sources'] = [[n, None if n in documents else h, m] for n, h, m in local['sources']]
-        local['git_blobs'] = [[n, None if n in documents else oid] for n, oid in local['git_blobs']]
-    return local
+    # Local applicability may delegate integration checks. That decision
+    # cannot prove that changed bytes were irrelevant to a previous run.
+    return {k: v for k, v in binding.items() if k != 'native_config'}
 
 
 def resume_step(step, run):
@@ -964,6 +1217,12 @@ def resume_step(step, run):
             index = argv.index(option)
             if argv[index:index + 2] == [option, str(run / relative)]:
                 argv[index + 1] = '<run>/' + relative
+    if step['name'] in BUILD_SMOKE_GATES:
+        target = run / 'smoke-checkout'
+        for index, value in enumerate(argv):
+            if Path(value).is_relative_to(target):
+                relative = Path(value).relative_to(run).as_posix()
+                argv[index] = '<run>/' + relative
     return {**step, 'argv': argv}
 
 
@@ -1041,7 +1300,7 @@ def verify_coverage_link(proof, base, root_fd):
         raise Hold('MCP evidence is detached from its Coverage producer')
 
 
-def required_gate_files(gate, system):
+def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
     files = {gate + '.stdout', gate + '.stderr'}
     if system == 'Windows':
         files.update((gate + '.request.json', gate + '.process.json'))
@@ -1050,6 +1309,8 @@ def required_gate_files(gate, system):
     if gate == 'coverage':
         files.update('coverage/' + system.lower() + '/' + name for name in (
             'coverage.html', 'coverage.out', 'coverage.txt', 'product-packages.txt', 'summary.json', 'test.log'))
+    if gate == 'build' and schema >= 2:
+        files.add('smoke-checkout/' + (SMOKE_BUILD_WINDOWS if system == 'Windows' else SMOKE_BUILD_LINUX))
     if gate == 'native-linux':
         files.update(('native-evidence/summary.json', 'native-evidence/native-context.json',
                       'native.request.json', 'snapshot.request.json', 'snapshot.result.json',
@@ -1057,8 +1318,8 @@ def required_gate_files(gate, system):
     return files
 
 
-def gate_artifact_binding(gate, system, inventory):
-    required = required_gate_files(gate, system)
+def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA):
+    required = required_gate_files(gate, system, schema)
     files = dict(inventory)
     if not required <= files.keys():
         raise Hold('Missing required gate artifacts: ' + gate)
@@ -1068,8 +1329,22 @@ def gate_artifact_binding(gate, system, inventory):
 
 
 def verify_gate_artifacts(result, proof):
-    if result.get('artifacts') != gate_artifact_binding(result['name'], proof['platform'], proof['artifacts']):
+    schema = proof.get('schema', LOCAL_EVIDENCE_SCHEMA)
+    if result.get('artifacts') != gate_artifact_binding(result['name'], proof['platform'], proof['artifacts'], schema):
         raise Hold('Gate artifact binding differs: ' + result['name'])
+
+
+def verify_smoke_link(proof):
+    if proof.get('schema') not in (2, LOCAL_EVIDENCE_SCHEMA):
+        return
+    rows = {row['name']: row for row in proof['results'] if successful_result(row)}
+    if not any(name in rows for name in BUILD_SMOKE_GATES):
+        return
+    build = rows.get('build', {})
+    relative = 'smoke-checkout/' + (SMOKE_BUILD_WINDOWS if proof['platform'] == 'Windows' else SMOKE_BUILD_LINUX)
+    binary = dict(build.get('artifacts', [])).get(relative)
+    if not binary or any(rows[name].get('smoke_binary_sha256') != binary for name in BUILD_SMOKE_GATES if name in rows):
+        raise Hold('Build and smoke evidence do not identify the original binary')
 
 
 def verify_native_projection(base, root_fd, inventory):
@@ -1136,11 +1411,25 @@ def verify_resume_origins(proof, base, root_fd):
         if terminal not in original['results']:
             raise Hold('Original result differs from reused gate')
         verify_gate_artifacts(terminal, original)
+        if proof.get('schema') == LOCAL_EVIDENCE_SCHEMA:
+            name = terminal['name']
+            if (original.get('schema') != LOCAL_EVIDENCE_SCHEMA or original.get('mode') != 'CANDIDATE'
+                    or any(original.get(key) != proof.get(key) for key in ('platform', 'checkout', 'source_base'))
+                    or original.get('binding_sha256') != identity(original.get('binding'))
+                    or not re.fullmatch('validation-[0-9a-f]{12}', original.get('run', ''))):
+                raise Hold('Original candidate context differs from reused gate')
+            old = [step for step in original['plan'] if step['name'] == name]
+            new = [step for step in proof['plan'] if step['name'] == name]
+            if (len(old) != 1 or len(new) != 1
+                    or resume_step(old[0], base.parent / original['run']) != resume_step(new[0], base)
+                    or phase_binding(original['binding'], name) != phase_binding(proof['binding'], name)):
+                raise Hold('Original gate inputs differ from the current required gate')
         if terminal['name'] == 'coverage' and uses_coverage(proof['plan']):
             row = coverage_input(terminal, proof['platform'])
             if original.get('run') != row['origin']:
                 raise Hold('Resumed Coverage origin does not match its original summary')
     verify_coverage_link(proof, base, root_fd)
+    verify_smoke_link(proof)
 
 
 def copy_evidence_artifact(base, root_fd, run, name, expected):
@@ -1152,7 +1441,7 @@ def copy_evidence_artifact(base, root_fd, run, name, expected):
         raise Hold('Evidence changed before restoration: ' + name)
 
 
-def retain_native_checkpoint(proof, source_run, root_fd, run):
+def retain_native_checkpoint(proof, source_run, root_fd, run, *, allow_pass=False):
     artifacts = dict(proof['artifacts'])
     for prefix in ('native-evidence/', 'native-checkpoint/'):
         checkpoint = {}
@@ -1167,7 +1456,8 @@ def retain_native_checkpoint(proof, source_run, root_fd, run):
             checkpoint[name] = raw
         else:
             summary = parse_json_object(checkpoint['summary.json'].decode('utf-8'))
-            if summary.get('resumable') is not True or summary.get('status') not in ('HOLD', 'FAIL'):
+            admitted = ('HOLD', 'FAIL', 'PASS') if allow_pass else ('HOLD', 'FAIL')
+            if summary.get('resumable') is not True or summary.get('status') not in admitted:
                 continue
             context = parse_json_object(checkpoint['native-context.json'].decode('utf-8'))
             # Keep the partial reference even when a Windows HOLD prevents a
@@ -1184,14 +1474,15 @@ def retain_native_checkpoint(proof, source_run, root_fd, run):
 
 
 def resume_results(path, expected, root, work, run, current, steps, base_commit,
-                   deletions, *, allow_native, native_probe):
+                   deletions, *, allow_native, native_probe, strict=False):
     path = Path(path).absolute()
     source_run = path.parent
     if (path.name != 'summary.json' or source_run.parent != work
             or not re.fullmatch('validation-[0-9a-f]{12}', source_run.name)):
         raise Hold('Resume needs an anchored run in the current task work root')
     with admitted_summary(path, expected) as (proof, raw, source_run, root_fd):
-        if (proof.get('schema') != 1 or proof.get('mode') != 'CANDIDATE'
+        schema = proof.get('schema')
+        if (schema not in (1, 2, 3, LOCAL_EVIDENCE_SCHEMA) or proof.get('mode') != 'CANDIDATE'
                 or proof.get('platform') != platform.system() or proof.get('checkout') != str(root)
                 or proof.get('status') not in ('PASS', 'PARTIAL', 'HOLD', 'FAIL')
                 or proof.get('resumable') is not True):
@@ -1202,10 +1493,11 @@ def resume_results(path, expected, root, work, run, current, steps, base_commit,
             raise Hold('Invalid original candidate binding')
         # A stage or commit may keep the same tested postimage. Base/OID drift
         # cannot transplant the evidence to a different candidate.
-        if proof.get('source_base') != base_commit or proof.get('deleted_sources') != deletions:
+        if proof.get('source_base') != base_commit or (not strict and proof.get('deleted_sources') != deletions):
             raise Hold('Resume base or deletion inventory differs')
         old_steps = {row['name']: resume_step(row, source_run) for row in proof['plan']}
-        if len(old_steps) != len(proof['plan']) or list(old_steps) != [step['name'] for step in steps]:
+        new_steps = {row['name']: resume_step(row, run) for row in steps}
+        if len(old_steps) != len(proof['plan']) or (not strict and list(old_steps) != list(new_steps)):
             raise Hold('Resume gate plan identity differs')
         actual_names = [row['name'] for row in proof['results'] if row['name'] != 'coordinator']
         if len(actual_names) != len(set(actual_names)) or actual_names != [
@@ -1215,17 +1507,26 @@ def resume_results(path, expected, root, work, run, current, steps, base_commit,
         invalidated = {}
         for row in proof['results']:
             name = row['name']
-            if name == 'coordinator' or not successful_result(row):
+            if name not in new_steps:
                 continue
-            step = next(s for s in steps if s['name'] == name)
+            if not successful_result(row):
+                invalidated[name] = 'prior result was not successful'
+                continue
+            if schema != LOCAL_EVIDENCE_SCHEMA:
+                invalidated[name] = 'prior evidence predates the local and integration contract'
+                continue
             if (name in ('shell', 'shell-fixtures', *BUILD_SMOKE_GATES[1:])
                     and current.get('native_shell_reusable') is False):
                 invalidated[name] = 'native shell helper/runtime binding incomplete'
                 continue
-            if phase_binding(previous, name) != phase_binding(current, name):
-                invalidated[name] = 'platform binding changed'
+            old_input = phase_binding(previous, name)
+            new_input = phase_binding(current, name)
+            if old_input != new_input:
+                changed = ', '.join(sorted(key for key in old_input.keys() | new_input.keys()
+                                           if old_input.get(key) != new_input.get(key)))
+                invalidated[name] = 'gate input changed: ' + changed if strict else 'platform binding changed'
                 continue
-            if old_steps[name] != resume_step(step, run):
+            if old_steps[name] != new_steps[name]:
                 invalidated[name] = 'gate arguments changed'
                 continue
             if name == 'coverage' and uses_coverage(steps) and 'coverage_input' not in row:
@@ -1260,9 +1561,12 @@ def resume_results(path, expected, root, work, run, current, steps, base_commit,
             with (run / 'origins' / (expected.lower() + '.json')).open('xb') as original:
                 original.write(raw)
         native_checkpoint = None
-        if (allow_native and 'native-linux' not in reused
-                and phase_binding(previous, 'native-linux') == phase_binding(current, 'native-linux')):
-            native_checkpoint = retain_native_checkpoint(proof, source_run, root_fd, run)
+        if allow_native and 'native-linux' in new_steps and 'native-linux' not in reused:
+            same_transport = phase_binding(previous, 'native-linux') == phase_binding(current, 'native-linux')
+            same_native_root = previous.get('native_config') == current.get('native_config')
+            if same_transport or (strict and schema == LOCAL_EVIDENCE_SCHEMA and same_native_root):
+                native_checkpoint = retain_native_checkpoint(proof, source_run, root_fd, run,
+                                                             allow_pass=strict and schema == LOCAL_EVIDENCE_SCHEMA)
         return reused, invalidated, native_checkpoint
 
 
@@ -1319,6 +1623,25 @@ def smoke_binary_identity(root):
     name = SMOKE_BUILD_WINDOWS if os.name == 'nt' else SMOKE_BUILD_LINUX
     with source_boundary(root) as root_fd, evidence_file(root, root_fd, name) as binary:
         return hashlib.file_digest(binary, 'sha256').hexdigest()
+
+
+def prepare_smoke_checkout(root, run, current):
+    scratch = run / 'smoke-checkout'
+    (scratch / 'build').mkdir(parents=True)
+    (scratch / 'scripts' / 'testdata').mkdir(parents=True)
+    suffix = '.ps1' if os.name == 'nt' else '.sh'
+    expected = {name: (sha, mode) for name, sha, mode in current['sources']}
+    scripts = ['scripts/' + name + suffix for name in SMOKE_SCRIPTS]
+    if os.name == 'nt':
+        scripts.append('scripts/WindowsConfigFixture.ps1')
+    names = (SMOKE_READ_FIXTURE, *scripts)
+    with source_boundary(root) as root_fd:
+        for name in names:
+            target = scratch.joinpath(*source_parts(name))
+            with source_file(root, root_fd, name) as (source, mode), target.open('xb') as output:
+                shutil.copyfileobj(source, output)
+            if expected.get(name) != (digest(target), mode):
+                raise Hold('Smoke fixture differs from tested source: ' + name)
 
 
 def wsl_path(path):
@@ -1601,9 +1924,8 @@ def native_stage(path):
     deletions = sorted(tracked_at(source, request['base']) - set(manifest))
     if deletions != request.get('deleted_sources'):
         raise Hold('Native snapshot deletion paths differ from the bound base')
-    if reuse and set(state['sources']) - set(manifest) - set(deletions):
-        raise Hold('Existing native source has files absent from the new snapshot')
-    remove_native_deletions(source, deletions, module)
+    obsolete = set(state['sources']) - set(manifest) if reuse else set()
+    remove_native_deletions(source, sorted(set(deletions) | obsolete), module)
     module.overlay_verified_files(extracted, source, manifest)
     actual = {row[0]: row[1] for row in sources(source)}
     if actual != {name: value[1] for name, value in manifest.items()}:
@@ -1666,8 +1988,6 @@ def native_verify(context_path, summary_path, subject):
     env = environment(work, create=False)
     env['PATH'] = os.pathsep.join(context['tools'] + [os.environ['PATH']])
     current = binding(source, env)
-    if not current['native_shell_reusable']:
-        raise Hold('Native shell helper/runtime binding incomplete')
     if (identity([[name, digest] for name, digest, _ in current['sources']]) != subject['source_hashes']
             or identity(current['git_modes']) != subject['git_modes']
             or identity(current['git_blobs']) != subject['git_blobs']):
@@ -1681,7 +2001,11 @@ def native_verify(context_path, summary_path, subject):
             or proof.get('deleted_sources') != subject['deleted_sources']
             or proof.get('checkout') != str(source)):
         raise Hold('Native base, platform, deletion or checkout mismatch')
-    verify_evidence_results(proof, current, plan('CANDIDATE', [], source, run, current['tools']))
+    scopes = change_scopes(source, current, subject['source_base'])
+    integration = integration_requirements(current)
+    steps = plan('CANDIDATE', list(scopes), source, run, current['tools'], scopes=scopes,
+                 integration_bound=integration['state'] == 'PENDING_HOSTED_CI')
+    verify_evidence_results(proof, current, steps, scopes=scopes, integration=integration)
     with admitted_summary(run / 'summary.json', subject['summary_sha256']) as (original, _, base, root_fd):
         verify_resume_origins(original, base, root_fd)
     verify_source_postimage(source, current, proof)
@@ -1742,17 +2066,113 @@ def confirmed_native_hold(run, result):
         return False
 
 
+def recorded_base(path, expected):
+    if not expected:
+        raise Hold('Evidence requires an independently retained matching SHA-256')
+    path = Path(path).absolute()
+    with source_boundary(path.parent) as root_fd, evidence_file(path.parent, root_fd, path.name) as stream:
+        raw = stream.read()
+    if hashlib.sha256(raw).hexdigest() != expected.lower():
+        raise Hold('Evidence requires an independently retained matching SHA-256')
+    proof = parse_json_object(raw.decode('utf-8'))
+    base = proof.get('source_base')
+    if proof.get('mode') != 'CANDIDATE' or not isinstance(base, str) or not re.fullmatch('[0-9a-f]{40,64}', base):
+        raise Hold('Evidence has no valid historical candidate base')
+    return base
+
+
+def integration_requirements(current):
+    observed = next((sha for name, sha, _ in current['sources'] if name == CI_WORKFLOW), None)
+    if observed != CI_WORKFLOW_SHA256:
+        return {'state': 'HOLD', 'workflow': CI_WORKFLOW, 'workflow_sha256': observed,
+                'reason': 'Hosted workflow differs from the verified integration contract; run locally'}
+    return {'state': 'PENDING_HOSTED_CI', 'workflow': CI_WORKFLOW, 'workflow_sha256': observed,
+            'repository': CI_REPOSITORY,
+            'event': 'pull_request', 'base_ref': 'main', 'jobs': list(HOSTED_JOBS),
+            'checkout': 'exact PR head for project quality; current two-parent PR merge for Test and Lint'}
+
+
+def verify_hosted_readback(contract, readback, head, base):
+    """Check normalized facts from a fresh provider readback before merge."""
+    if contract['state'] != 'PENDING_HOSTED_CI' or not isinstance(readback, dict):
+        raise Hold('Hosted integration requirements are not bound')
+    fresh, run, jobs = (readback.get(key) for key in ('target', 'run', 'jobs'))
+    if not isinstance(fresh, dict) or not isinstance(run, dict) or not isinstance(jobs, list):
+        raise Hold('Hosted integration needs a fresh target and one workflow run attempt')
+    merge = fresh.get('merge')
+    if (head == base or fresh.get('head') != head or fresh.get('base') != base
+            or fresh.get('base_ref') != contract['base_ref'] or fresh.get('state') != 'open'
+            or fresh.get('draft') is not False
+            or type(fresh.get('number')) is not int or fresh['number'] < 1
+            or fresh.get('repository') != contract['repository']
+            or not isinstance(merge, str) or not re.fullmatch('[0-9a-f]{40}', merge)
+            or merge in (head, base) or fresh.get('merge_parents') != [base, head]
+            or fresh.get('workflow_sha256') != contract['workflow_sha256']):
+        raise Hold('Hosted integration target, reviewed workflow, head or base differs')
+    if (any(run.get(key) != fresh[key] for key in ('repository', 'number', 'head', 'base', 'merge'))
+            or run.get('path') != contract['workflow']
+            or run.get('event') != contract['event']
+            or run.get('status') != 'completed' or run.get('conclusion') != 'success'
+            or type(run.get('id')) is not int or run['id'] < 1
+            or type(run.get('attempt')) is not int or run['attempt'] < 1
+            or fresh.get('latest_run_id') != run['id'] or fresh.get('latest_run_attempt') != run['attempt']):
+        raise Hold('Required CI run is stale, failed, or incomplete')
+    if any(not isinstance(row, dict) or not isinstance(row.get('name'), str) for row in jobs):
+        raise Hold('Hosted CI job inventory is invalid')
+    selected = [row for row in jobs if row['name'] in contract['jobs']]
+    if (sorted(row['name'] for row in selected) != sorted(contract['jobs'])
+            or any(row.get('run_id') != run['id'] or row.get('run_attempt') != run['attempt']
+                   or row.get('status') != 'completed' or row.get('conclusion') != 'success'
+                   for row in selected)):
+        raise Hold('Hosted CI jobs are missing, ambiguous, skipped or unsuccessful')
+    return {'state': 'PASS', 'run_id': run['id'], 'run_attempt': run['attempt'], 'pr': fresh['number'],
+            'head': head, 'base': base, 'merge': merge, 'jobs': list(contract['jobs'])}
+
+
+def needs_native(mode, scopes, *, integration_bound=True):
+    return (os.name == 'nt' and mode == 'CANDIDATE'
+            and (not integration_bound or not scopes or bool(set(scopes.values()) - DOCUMENT_SCOPES)))
+
+
+def gate_dispositions(steps, scopes, results=(), invalidated=None, *, status=None, phase=None):
+    invalidated = invalidated or {}
+    required = {step['name'] for step in steps}
+    known = ({'runner-regressions', 'shell', 'shell-fixtures', 'release-audit',
+              'focused-tests', 'format', 'vet', 'lint', 'coverage', 'mcp', *BUILD_SMOKE_GATES}
+             | ({'documentation-wrapper', 'snapshot-fixtures', 'native-linux'} if os.name == 'nt'
+                else {'documentation', 'race'}))
+    rows = {row['name']: row for row in results}
+    scope_reason = ', '.join(sorted(set(scopes.values()))) or 'clean checkout'
+    dispositions = {}
+    for name in sorted(known | required):
+        if name not in required:
+            dispositions[name] = {'state': 'NOT_REQUIRED_LOCALLY', 'reason': scope_reason}
+        elif name in rows:
+            result = rows[name]
+            state = ('REUSED' if result.get('reused_from') else 'PASS') if successful_result(result) else result['status']
+            dispositions[name] = {'state': state}
+            if name in invalidated:
+                dispositions[name]['reason'] = invalidated[name]
+        else:
+            pending_phase = ((phase == 'local' and name == 'native-linux') or (phase == 'native' and name != 'native-linux'))
+            dispositions[name] = {'state': 'BLOCKED' if status in ('HOLD', 'FAIL') and not pending_phase else 'REQUIRED',
+                                  'reason': invalidated.get(name, 'other platform phase' if pending_phase else scope_reason)}
+    return dispositions
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=['FAST', 'CANDIDATE', 'PUBLISH'], default='FAST')
     parser.add_argument('--work-root', required=True, help='Existing external task-owned root; never OS temp')
     parser.add_argument('--resource-root', help='Optional existing external resource directory; never selects the checkout lock domain')
-    parser.add_argument('--changed', action='append', help='Explicit relative path, may repeat')
+    parser.add_argument('--changed', action='append', help='Add a relative path to automatic FAST selection')
     parser.add_argument('--evidence', help='Existing candidate summary.json')
     parser.add_argument('--evidence-sha256', help='Digest retained outside the evidence being verified')
     parser.add_argument('--review', help='Independent Classic decision JSON; PUBLISH only')
     parser.add_argument('--review-sha256', help='Digest of the actual independent decision')
     parser.add_argument('--review-manifest', help='Actual content-bound manifest covered by the independent Classic outcome')
+    parser.add_argument('--hosted-readback', help='Fresh normalized provider facts for the pre-merge CI check; optional in PUBLISH')
+    parser.add_argument('--hosted-readback-sha256', help='Separately retained hash of the readback')
     parser.add_argument('--native-config', help='Explicit native task root and existing tool paths; Windows candidate requires it')
     parser.add_argument('--platform-phase', choices=['local', 'native'],
                         help='Run only this phase of a Windows candidate, retaining a partial summary')
@@ -1760,67 +2180,93 @@ def main(argv=None):
     parser.add_argument('--resume-sha256', help='Separately retained SHA-256 of the resume summary')
     parser.add_argument('--plan-only', action='store_true')
     args = parser.parse_args(argv)
+    if (bool(args.hosted_readback) != bool(args.hosted_readback_sha256)
+            or (args.hosted_readback and (args.mode != 'PUBLISH' or args.plan_only))):
+        raise Hold('A separately bound Hosted-CI readback applies only to PUBLISH evidence checks')
     if (bool(args.resume) != bool(args.resume_sha256)
             or ((args.resume or args.platform_phase) and
                 (args.mode != 'CANDIDATE' or args.evidence or args.plan_only))
             or (args.platform_phase and os.name != 'nt')):
         raise Hold('Resume and phase selection apply only to candidate execution')
+    if args.changed is not None and args.mode != 'FAST':
+        raise Hold('Explicit paths can only add to automatic FAST selection')
+    if args.mode == 'FAST' and (args.evidence or args.evidence_sha256):
+        raise Hold('Candidate evidence requires CANDIDATE or PUBLISH')
+    extra = args.changed or []
+    if '' in extra:
+        require_fast_selection(extra)
     root = Path(__file__).resolve().parent.parent
     work = safe_directory(args.work_root)
     if work == root or root in work.parents:
         raise Hold('Work root must be outside source')
     resource = safe_directory(args.resource_root or work)
-    changes = args.changed if args.changed is not None else changed_paths(root)
-    if args.mode == 'FAST':
-        require_fast_selection(changes)
     env = environment(work, create=args.mode != 'PUBLISH')
     hygiene = source_hygiene(root)
-    check_ignored = args.mode != 'FAST'
+    check_ignored = True
     current = binding(root, env, check_ignored=check_ignored)
-    config = native_config(args.native_config) if args.native_config else None
-    if os.name == 'nt' and args.mode in ('CANDIDATE', 'PUBLISH') and not config:
-        raise Hold('Complete Windows candidate needs --native-config for the required native Linux gates')
-    if config:
-        current['native_config'] = config
-    mode = 'CANDIDATE' if args.mode == 'PUBLISH' else args.mode
-    run = work / ('validation-' + uuid.uuid4().hex[:12])
-    # Bind stable artifact paths to the original run for evidence verification.
-    plan_work = Path(args.evidence).resolve().parent if args.evidence else run
-    steps = plan(mode, changes, root, plan_work, current['tools'])
-    if config and mode == 'CANDIDATE':
-        steps.append({'name': 'native-linux', 'argv': ['native-config', identity(config)], 'heavy': True})
-    if args.plan_only:
-        print(json.dumps({'mode': args.mode, 'binding_sha256': identity(current), 'plan': steps}, indent=2))
-        return 0
-    if args.evidence:
-        native_probe = (lambda path, proof: check_native_reuse(root, path, config, env, proof)) if config else None
-        summary_identity = verify_evidence(args.evidence, args.evidence_sha256, current, steps,
-                                           root=root, native_probe=native_probe)
-        if args.mode == 'PUBLISH':
-            verify_classic_review(args.review, args.review_sha256, args.review_manifest, root, current, summary_identity)
-        print(json.dumps({'status': 'PASS', 'reused': True, 'quality_processes_started': 0,
-                          'binding_sha256': identity(current), 'external_operations_authorized': False}))
-        return 0
-    if args.mode == 'PUBLISH':
-        raise Hold('PUBLISH requires candidate evidence; it never launches a test matrix')
     source_base = git(root, 'rev-parse', 'HEAD').decode().strip()
     if args.resume:
-        # Read only the separately anchored header to recover the original Git
-        # base after ordinary staging or committing the tested postimage.
         prior_path = Path(args.resume).absolute()
         if (prior_path.parent.parent != work or prior_path.name != 'summary.json'
                 or not re.fullmatch('validation-[0-9a-f]{12}', prior_path.parent.name)):
             raise Hold('Resume needs an anchored run in the current task work root')
-        with source_boundary(prior_path.parent) as root_fd:
-            with evidence_file(prior_path.parent, root_fd, prior_path.name) as stream:
-                original = stream.read()
-        if hashlib.sha256(original).hexdigest() != args.resume_sha256.lower():
-            raise Hold('Resume summary identity changed')
-        original_base = parse_json_object(original.decode('utf-8')).get('source_base')
-        if not isinstance(original_base, str) or not re.fullmatch('[0-9a-f]{40,64}', original_base):
-            raise Hold('Resume base identity invalid')
-        verify_git_postimage(root, current, original_base)
-        source_base = original_base
+        source_base = recorded_base(prior_path, args.resume_sha256)
+    if args.evidence:
+        source_base = recorded_base(args.evidence, args.evidence_sha256)
+    verify_git_postimage(root, current, source_base)
+    scopes = change_scopes(root, current, source_base, extra)
+    changes = list(scopes)
+    if args.mode == 'FAST':
+        require_fast_selection(changes)
+    mode = 'CANDIDATE' if args.mode == 'PUBLISH' else args.mode
+    integration = integration_requirements(current)
+    integration_bound = integration['state'] == 'PENDING_HOSTED_CI'
+    config = None
+    native_required = needs_native(mode, scopes, integration_bound=integration_bound)
+    if native_required:
+        if not args.native_config:
+            raise Hold('The required native Linux gates need --native-config')
+        config = native_config(args.native_config)
+        current['native_config'] = config
+    elif args.platform_phase == 'native':
+        raise Hold('The candidate does not require the native Linux phase')
+    run = work / ('validation-' + uuid.uuid4().hex[:12])
+    # Bind stable artifact paths to the original run for evidence verification.
+    plan_work = Path(args.evidence).resolve().parent if args.evidence else run
+    packages = None
+    kinds = set(scopes.values())
+    if (mode == 'FAST' and integration_bound and kinds & {'product', 'product-test'}
+            and not kinds & FULL_VALIDATION_SCOPES):
+        packages = fast_packages(root, env, current['tools']['go']['path'], scopes)
+    steps = plan(mode, changes, root, plan_work, current['tools'], scopes=scopes, packages=packages,
+                 integration_bound=integration_bound)
+    if native_required:
+        steps.append({'name': 'native-linux', 'argv': ['native-config', identity(config)], 'heavy': True})
+    if args.plan_only:
+        print(json.dumps({'mode': args.mode, 'binding_sha256': identity(current), 'source_base': source_base,
+                          'integration': integration,
+                          'scopes': scopes, 'plan': steps, 'gates': gate_dispositions(steps, scopes)}, indent=2))
+        return 0
+    if args.evidence:
+        native_probe = (lambda path, proof: check_native_reuse(root, path, config, env, proof)) if config else None
+        summary_identity = verify_evidence(args.evidence, args.evidence_sha256, current, steps,
+                                           root=root, native_probe=native_probe, scopes=scopes, integration=integration)
+        if args.mode == 'PUBLISH':
+            verify_classic_review(args.review, args.review_sha256, args.review_manifest, root, current, summary_identity)
+        if args.hosted_readback:
+            path = Path(args.hosted_readback).absolute()
+            with source_boundary(path.parent) as root_fd, evidence_file(path.parent, root_fd, path.name) as stream:
+                body = stream.read()
+            if hashlib.sha256(body).hexdigest() != args.hosted_readback_sha256.lower():
+                raise Hold('Hosted readback bytes differ')
+            integration = verify_hosted_readback(integration, parse_json_object(body.decode('utf-8')),
+                                                git(root, 'rev-parse', 'HEAD').decode().strip(), source_base)
+        print(json.dumps({'status': 'PASS', 'reused': True, 'quality_processes_started': 0,
+                          'binding_sha256': identity(current), 'integration': integration,
+                          'external_operations_authorized': False}))
+        return 0
+    if args.mode == 'PUBLISH':
+        raise Hold('PUBLISH requires candidate evidence; it never launches a test matrix')
     deletions = deleted_sources(root, source_base, current['sources'])
     run.mkdir()
     results = []
@@ -1841,7 +2287,7 @@ def main(argv=None):
 
             reused, invalidated, native_checkpoint = resume_results(
                 args.resume, args.resume_sha256, root, work, run, current, steps, source_base, deletions,
-                allow_native=config is not None, native_probe=native_probe)
+                allow_native=config is not None, native_probe=native_probe, strict=True)
             results.extend(reused.values())
         # Retain the work root's caches between runs; outputs are always fresh.
         for step in steps:
@@ -1866,7 +2312,9 @@ def main(argv=None):
                 # and checks Go processes before running any Linux gate.
                 if step['heavy'] and not (name == 'native-linux' and args.platform_phase == 'native'):
                     assert_no_competing_go()
-                if name in BUILD_SMOKE_GATES[1:] and smoke_binary_identity(root) != smoke_hash:
+                if name == 'build':
+                    prepare_smoke_checkout(root, run, current)
+                if name in BUILD_SMOKE_GATES[1:] and smoke_binary_identity(run / 'smoke-checkout') != smoke_hash:
                     raise Hold('Smoke input differs from the completed build')
                 command = (prepare_native(root, run, config, env, current, source_base, deletions, native_checkpoint)
                            if step['name'] == 'native-linux' else step['argv'])
@@ -1886,7 +2334,7 @@ def main(argv=None):
                     if native_state != 'PASS':
                         result['status'] = native_state if native_state in ('FAIL', 'HOLD') else 'HOLD'
                 if name in BUILD_SMOKE_GATES and successful_result(result):
-                    binary_hash = smoke_binary_identity(root)
+                    binary_hash = smoke_binary_identity(run / 'smoke-checkout')
                     if name != 'build' and smoke_hash != binary_hash:
                         raise Hold('Smoke binary changed while the gate was running')
                     smoke_hash = binary_hash
@@ -1933,6 +2381,7 @@ def main(argv=None):
                 for row in results:
                     if successful_result(row):
                         verify_gate_artifacts(row, {'platform': system, 'artifacts': inventory})
+                verify_smoke_link({'schema': LOCAL_EVIDENCE_SCHEMA, 'results': results, 'platform': system})
                 with source_boundary(run) as root_fd:
                     verify_coverage_link({'results': results, 'plan': steps, 'platform': system}, run, root_fd)
             except Hold as error:
@@ -1941,13 +2390,15 @@ def main(argv=None):
         ordering = {step['name']: index for index, step in enumerate(steps)}
         results.sort(key=lambda row: ordering.get(row['name'], len(steps)))
         summary = run / 'summary.json'
-        write(summary, {'schema': 1, 'status': status, 'mode': args.mode, 'platform': system, 'run': run.name,
+        write(summary, {'schema': LOCAL_EVIDENCE_SCHEMA, 'status': status, 'mode': args.mode, 'platform': system, 'run': run.name,
                         'binding': current, 'plan': steps, 'results': results,
                         'artifacts': inventory, 'binding_sha256': identity(current),
                          'checkout': str(root), 'resumable': resumable, 'invalidated': invalidated,
                         'source_base': source_base, 'deleted_sources': deletions,
                         'source_hygiene': hygiene,
-                        'matrix_scope': 'local-platform; Windows and native Linux evidence both required for handoff'})
+                        'scopes': scopes, 'integration': integration,
+                        'gates': gate_dispositions(steps, scopes, results, invalidated,
+                                                                  status=status, phase=args.platform_phase)})
         print(json.dumps({'status': status, 'report_path': str(summary), 'sha256': digest(summary)}), flush=True)
     return 0 if status == 'PASS' else 2
 

@@ -190,8 +190,10 @@ backlog and sprint tables. It keeps technical result and protocol states outside
 the human-status contract.
 
 CI runs the checker on Windows and Ubuntu and runs the composite gate on the
-exact PR head. Changes to PowerShell or CI additionally require the shell gates
-in [testing](testing.md). Public CI consumes only checkout files and standard
+exact PR head. Local README and build metadata changes also run the targeted
+archive naming contract. Hosted CI checks cross-cutting consumers before merge.
+Changes to PowerShell or CI additionally require the shell gates in
+[testing](testing.md). Public CI consumes only checkout files and standard
 runner tools, never personal paths, credentials, or contributor-local reports.
 
 ## PowerShell compatibility

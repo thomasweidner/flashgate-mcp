@@ -132,6 +132,18 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify the tested PR merge commit
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parents=$(git cat-file -p HEAD | awk 'BEGIN{header=1} /^$/{header=0} header && /^parent /{print $2}')
+          test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
@@ -284,6 +296,20 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-GoCoverage.ps1 -PlatformName '${{ matrix.platform }}' -MinimumCoverage ${{ matrix.minimum_coverage }}
 
+      - name: Test the validation runner
+        shell: bash
+        env:
+          FLASHGATE_WORK_ROOT: ${{ runner.temp }}/flashgate-validation-regressions
+        run: |
+          set -euo pipefail
+          mkdir -p -- "$FLASHGATE_WORK_ROOT"
+          python -B scripts/test-validation.py
+
+      - name: Test with the Linux race detector
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: go test -race -json ./...
+
       - name: Upload coverage report
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -351,6 +377,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Verify the linted PR merge commit
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parents=$(git cat-file -p HEAD | awk 'BEGIN{header=1} /^$/{header=0} header && /^parent /{print $2}')
+          test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
 
       - name: Set up Go
         uses: actions/setup-go@v6

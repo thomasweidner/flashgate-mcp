@@ -173,7 +173,14 @@ Run `scripts/Test-DocumentationConsistency.ps1` for documentation changes and co
 ## Validation
 
 Start with the [project validation entry point](docs/testing.md#validation-entry-point).
-It composes the existing commands below and records bound, timed results.
+FAST selects development checks from the complete change. CANDIDATE runs the
+locally required checks on the applicable platforms and retains eligible
+original results. PUBLISH verifies the exact Candidate and its independent
+review. Before merge, verify the separate
+[hosted integration requirements](docs/testing.md#integration-evidence-before-merge)
+against the current pull request. Release freezes and unclassified technical
+changes retain comprehensive local validation. Release publication follows
+its own complete quality and supply-chain contract.
 
 Run the checks relevant to the change. The normal code chain is:
 

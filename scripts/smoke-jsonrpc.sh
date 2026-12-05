@@ -60,8 +60,8 @@ cat > "${REQUEST_PATH}" <<'JSONRPC'
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_directory","arguments":{"root_id":"work","path":"."}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_file","arguments":{"root_id":"work","path":"README.md"}}}
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"README.md"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_file","arguments":{"root_id":"work","path":"scripts/testdata/smoke-read.txt"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"scripts/testdata/smoke-read.txt"}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_path_info","arguments":{"root_id":"work","path":"smoke-missing-path"}}}
 JSONRPC
 
@@ -83,7 +83,7 @@ fi
 
 "${BINARY_PATH}" --config "$CONFIG_PATH" < "${REQUEST_PATH}" > "${RESPONSE_PATH}"
 
-python3 - "${RESPONSE_PATH}" "${MOVE_TARGET_PATH}" "${REPO_ROOT}/README.md" "$read_only" <<'PY'
+python3 - "${RESPONSE_PATH}" "${MOVE_TARGET_PATH}" "$REPO_ROOT" "$read_only" <<'PY'
 import json
 import os
 import sys
@@ -186,18 +186,19 @@ def decode_call_tool_result(response, expected_id, expected_text=None):
         raise SystemExit(f"tools/call result id {expected_id} unexpectedly has isError=true")
     return structured
 
-with open(sys.argv[3], "rb") as handle:
-    readme = handle.read()
+read_fixture = "scripts/testdata/smoke-read.txt"
+with open(os.path.join(sys.argv[3], read_fixture), "rb") as handle:
+    fixture_bytes = handle.read()
 list_result = decode_call_tool_result(list_directory, 3, "See structuredContent for the result.")
-read_result = decode_call_tool_result(read_file, 4, readme.decode("utf-8"))
+read_result = decode_call_tool_result(read_file, 4, fixture_bytes.decode("utf-8"))
 existing_result = decode_call_tool_result(existing_path_info, 5)
 missing_result = decode_call_tool_result(missing_path_info, 6)
 if not isinstance(list_result.get("entries"), list):
     raise SystemExit("list_directory did not return entries")
-if read_result != {"size": len(readme)}:
+if read_result != {"size": len(fixture_bytes)}:
     raise SystemExit("read_file structuredContent must contain only the file size")
-if existing_result.get("exists") is not True or existing_result.get("path") != "README.md":
-    raise SystemExit("get_path_info did not report README.md as existing")
+if existing_result.get("exists") is not True or existing_result.get("path") != read_fixture:
+    raise SystemExit("get_path_info did not report the read fixture as existing")
 if missing_result != {"path": "smoke-missing-path", "exists": False}:
     raise SystemExit("get_path_info did not report the missing path correctly")
 if sys.argv[4] != "true":

@@ -1,0 +1,3 @@
+FlashGate MCP smoke fixture
+UTF-8 text: Grüße from the test fixture.
+The read probe compares this content and its original byte count.

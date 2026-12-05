@@ -6,8 +6,9 @@ Runs FlashGate development, candidate or post-review validation.
 Composes existing project gates. See docs/testing.md for evidence and platform
 requirements. Temporary output requires an existing external work root.
 .PARAMETER Mode
-FAST selects affected development tests. CANDIDATE runs platform gates.
-PUBLISH verifies unchanged candidate and independent review evidence.
+FAST selects affected development tests. CANDIDATE runs the required local gates.
+PUBLISH verifies unchanged candidate and independent review evidence. It can
+also check a separately retained fresh Hosted-CI readback before merge.
 .PARAMETER WorkingPath
 Existing task-owned output and cache root outside the checkout.
 #>
@@ -22,6 +23,8 @@ param(
     [string]$ReviewPath,
     [string]$ReviewSHA256,
     [string]$ReviewManifestPath,
+    [string]$HostedReadbackPath,
+    [string]$HostedReadbackSHA256,
     [string]$NativeConfig,
     [ValidateSet('local', 'native')][string]$PlatformPhase,
     [string]$ResumePath,
@@ -50,6 +53,7 @@ try {
         @('--evidence-sha256', $EvidenceSHA256), @('--review', $ReviewPath),
         @('--review-sha256', $ReviewSHA256), @('--native-config', $NativeConfig),
         @('--review-manifest', $ReviewManifestPath), @('--platform-phase', $PlatformPhase),
+        @('--hosted-readback', $HostedReadbackPath), @('--hosted-readback-sha256', $HostedReadbackSHA256),
         @('--resume', $ResumePath), @('--resume-sha256', $ResumeSHA256)
     )) {
         if (-not [string]::IsNullOrWhiteSpace($pair[1])) {
