@@ -3,16 +3,7 @@
 Use this guide to start a local FlashGate server and read a file through your
 MCP client. The setup uses the default `read` profile throughout.
 
-```mermaid
-flowchart TD
-    accTitle: First FlashGate session
-    accDescr: Download the archive and checksums, verify the archive, extract it, configure a data root, connect the client and list the root.
-    A[Download archive and SHA256SUMS] --> B[Verify the selected archive]
-    B --> C[Extract and check the executable]
-    C --> D[Configure a read-only root]
-    D --> E[Connect a local STDIO client]
-    E --> F[List the root and read a file]
-```
+![Verify the selected release archive, configure a small read-only root, connect a local STDIO client, then list the root and read a file.](../assets/diagrams/first-session.svg)
 
 ## Prerequisites
 
@@ -351,6 +342,8 @@ names is the same generic Invalid params result. Do not infer authorization
 from tool annotations alone.
 
 ## Acceptance checks
+
+![Acceptance checks the actual client session, the read-only catalog, bounded list and read results, denied requests and protocol output separation.](../assets/diagrams/client-acceptance.svg)
 
 Ask the client to list the `work` root without modifying anything. Confirm
 it called FlashGate's `list_directory` with `{"root_id":"work","path":"."}`.

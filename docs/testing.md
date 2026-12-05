@@ -40,6 +40,8 @@ documented ignored `build` output. Never use a live product data directory.
     -ReviewManifestPath $reviewedManifest
 ```
 
+![FAST gives focused feedback. CANDIDATE binds local and native evidence, including Coverage JSONL for the MCP conformance gate. PUBLISH verifies the same candidate and its independent review before any separate publication action.](../assets/diagrams/validation-evidence.svg)
+
 `-PlanOnly` displays the actual gate selection and candidate binding without
 running tests. FAST uses changed tracked and nonignored new paths, or explicit
 `-ChangedPath` values. A change consisting solely of Go test files selects

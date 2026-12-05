@@ -1,15 +1,6 @@
 # Public release publication
 
-```mermaid
-flowchart TD
-    accTitle: Release publication workflow
-    accDescr: Build from frozen source, verify the artifacts, bind the exact candidate, approve the release action and read back the publication.
-    Freeze[Freeze version, notes and source] --> Build[Build platform archives]
-    Build --> Verify[Verify artifacts and source identity]
-    Verify --> Candidate[Bind and promote the verified candidate]
-    Candidate --> Approve[Authorize this release class and candidate]
-    Approve --> Publish[Publish verified bytes and read back all assets]
-```
+![Freeze source, build and verify platform archives, bind and authorize the candidate, then publish the verified bytes and read back the release.](../assets/diagrams/release.svg)
 
 ## Implementation and availability
 
@@ -172,6 +163,8 @@ exact approved bytes and digest. Ordinary main pushes cannot publish. Normal
 `0.x.y` stays unsuffixed; prerelease classification does not invent `-rc.N`.
 
 ## One-shot execution and reconciliation
+
+![The publication procedure binds the draft and uploads the exact verified assets. Independent provider readback checks their identities and bytes before and after publication.](../assets/diagrams/publication-readback.svg)
 
 The workflow accepts only its first run attempt and serializes publication
 without cancelling an active attempt. It checks its run identity and prior

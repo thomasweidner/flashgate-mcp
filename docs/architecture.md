@@ -74,22 +74,7 @@ Internal error. The filesystem core retains no MCP dependency.
 
 Current components and dependency direction:
 
-```mermaid
-flowchart TD
-    accTitle: Current FlashGate components
-    accDescr: The client sends JSON-RPC over local STDIO. The MCP adapter dispatches typed operations into the transport-independent core, which calls the Windows or Linux filesystem adapter under the current process account.
-    Client[Local MCP client] -->|STDIO frames| Adapter[JSON-RPC and MCP adapter]
-    subgraph Core[Transport-independent core]
-        Dispatch[Typed dispatch and authorization]
-        Roots[Named roots and filesystem abstraction]
-        Guard[PathGuard and protected objects]
-        Dispatch --> Roots --> Guard
-    end
-    Adapter -->|Typed operation and bound context| Dispatch
-    Guard --> Backend[Current-process backend]
-    Backend --> Windows[Windows relative handles and reparse checks]
-    Backend --> Linux[Linux openat2 and mount checks]
-```
+![Current STDIO requests pass through the MCP adapter, typed authorization and path controls before reaching the Windows or Linux adapter.](../assets/diagrams/components.svg)
 
 Startup fails closed before runtime exposure if any configured root fails
 validation. Each root gets its own PathGuard. All roots share the selected
@@ -131,34 +116,7 @@ shared lifecycle and result storage. Direct STDIO and the current-process
 filesystem route above are available today. See the
 [release scope](planning/release-scope.md) for activation requirements.
 
-```text
-                         MCP Adapter
-       Version/Extension Negotiation, Schemas, Catalog Budget
-                              |
-                     Transport Adapter
-               STDIO or local proxy/service IPC
-                              |
-                Authentication / Principal Resolver
-                              |
-             Profiles, Capabilities, Root Authorization
-                              |
-           Policy, Limits, Fair Scheduling, Audit/Redaction
-                              |
-                  Execution Backend Selector
-                  |                         |
-                  v                         v
-       Current/Service Account       Future User Worker
-                  |                         |
-                  +------------+------------+
-                               v
- ┌────────────┬──────────┬─────────┬───────────┬─────────┐
- │ Filesystem │  Search  │ Process │ Execution │ System  │
- └────────────┴──────────┴─────────┴───────────┴─────────┘
-           |                optional lifecycle             |
-           +-----------------------> Operations / Jobs <---+
-                               |
-                 Windows and Linux OS Adapters
-```
+![Version 1.0 target. Backend choices converge on domain services, which call native OS adapters directly or use the optional operations and jobs lifecycle.](../assets/diagrams/target.svg)
 
 The user-worker backend is represented because interfaces are Version 1.0 work. BL-240 owns its separate runtime implementation and activation.
 
@@ -284,6 +242,8 @@ Operations/jobs do not own filesystem, search, process, execution, or system sem
 - MCP and IPC adapters.
 
 ## Operations and Job Manager
+
+![Version 1.0 target. Long-running work acquires a bound handle and follows queued, running, terminal and cleanup stages. Synchronous domain calls can execute directly.](../assets/diagrams/operations-jobs.svg)
 
 Long work may use an opaque handle such as `op_<opaque-id>`. The handle is server-generated and bound to:
 
@@ -530,6 +490,8 @@ MCP annotations, discovery, client metadata, extension negotiation, and cache st
 
 ## Payload, resource, and token efficiency
 
+![Measurement dimensions cover responsiveness, resource cost, useful work, agent interaction and transport overhead.](../assets/diagrams/efficiency-measures.svg)
+
 Efficiency is a release quality attribute, not informal optimization.
 
 Primary measurements:
@@ -610,14 +572,7 @@ server.
 
 One repository and one primary binary remain the baseline.
 
-```text
-MCP client -> flashgate-mcp [stdio] -> local core
-
-MCP client -> flashgate-mcp [proxy/auto]
-           -> Named Pipe / Unix socket
-           -> flashgate-mcp [system service]
-           -> principal/policy/backend/core
-```
+![Direct STDIO reaches the local core today. Planned proxy or automatic mode reaches the system service through a named pipe or Unix socket.](../assets/diagrams/deployment.svg)
 
 Version 1.0 modes:
 
@@ -635,6 +590,8 @@ Release-unassigned modes:
 The endpoint is local-only. No TCP/HTTP/remote-host listener is included. `auto` never installs, elevates, or falls back after managed authorization/policy/version denial.
 
 ## Host-process ownership and lifecycle
+
+![Version 1.0 target. Definitive loss ends client-owned sessions or proxy edges, while SCM or systemd owns persistent service lifetime.](../assets/diagrams/host-lifecycle.svg)
 
 This section is an accepted Version 1.0 target; BL-341 remains `Planned` and
 the behavior is not implemented yet.
@@ -677,6 +634,8 @@ normative contract and BL-341 in [BACKLOG.md](../BACKLOG.md) for the later
 technical implementation.
 ## Audit and trace architecture
 
+![The current audit foundation correlates bounded authorization decisions, admitted intent and observed outcomes in a protected store.](../assets/diagrams/audit-correlation.svg)
+
 The [structured audit lifecycle](audit-lifecycle.md) binds the direct STDIO host
 to one transport-neutral recorder per process and one protected persistent
 store per configured server. The existing BL-236 request sequence and runtime
@@ -704,6 +663,8 @@ Version 1.0 defines:
 A heavy telemetry runtime is not mandatory. Optional standard trace-context propagation may be supported behind the compact internal correlation model.
 
 ## Release and supply-chain architecture
+
+![Version 1.0 target. Native artifacts, supply-chain evidence, reproducible validation and verified delivery support release acceptance.](../assets/diagrams/release-evidence.svg)
 
 Version 1.0 release evidence includes:
 

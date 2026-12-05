@@ -48,25 +48,7 @@ The current server:
 - exposes explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations for every current tool;
 - Returns expected registered-tool failures as `isError:true` results with one compact JSON text block containing `category`, `message` and an optional filesystem `effect`. Error results omit `structuredContent`. Request failures, unavailable names and internal failures use JSON-RPC errors. See the [error contract](tools.md#machine-readable-tool-errors).
 
-```mermaid
-sequenceDiagram
-    accTitle: Current STDIO session
-    accDescr: A local client starts FlashGate, initializes revision 2025-11-25, notifies initialization, discovers tools, and calls a tool. Ping is optional before or after initialization.
-    participant C as Local MCP client
-    participant F as FlashGate STDIO server
-    opt Optional liveness check
-        C->>F: ping
-        F-->>C: Empty result
-    end
-    C->>F: initialize
-    F-->>C: Negotiated revision and server capabilities
-    C->>F: notifications/initialized
-    C->>F: tools/list
-    F-->>C: Catalog for the effective context
-    C->>F: tools/call with tool arguments
-    F->>F: Check authorization and requested operands
-    F-->>C: Typed result, tool error, or JSON-RPC error
-```
+![Current STDIO sequence with optional ping, revision initialization, tool discovery, then a tool call and its authorized result or error.](../assets/diagrams/protocol.svg)
 
 The implemented `2025-11-25` annotation values are:
 
@@ -88,6 +70,8 @@ These values are discovery metadata, not authorization. They do not affect regis
 `flashgate-mcp --version` and `flashgate-mcp --version --verbose` are pre-protocol CLI exits. They print build identity and terminate before reading MCP input. During normal server operation, stdout remains reserved exclusively for JSON-RPC protocol messages.
 
 ### Strict messages and frame limits
+
+![STDIO frames and JSON-RPC envelopes pass bounded validation. The complete response envelope has an independent limit.](../assets/diagrams/frame-validation.svg)
 
 STDIO reads one LF-terminated message at a time. CRLF is accepted and both
 delimiter bytes count toward `max_message_size`. An oversized frame can be
@@ -167,6 +151,8 @@ Only explicitly allowed absence/unavailability cases may fall back to direct STD
 
 ## Revision-specific protocol entry and negotiation
 
+![Current dated STDIO sessions and the compiled candidate stateless per-request revision use distinct entry paths. The candidate requires separate production activation.](../assets/diagrams/revision-paths.svg)
+
 Version 1.0 uses exact revision-specific paths rather than one permanent generation abstraction.
 
 For the `2025-11-25` initialization path:
@@ -218,6 +204,8 @@ discover fixtures omit instructions. BL-216 owns future guidance using the
 
 ## Tool discovery
 
+![Discovery lists tools for the effective context. Each call checks its current declaration, authorization and native operands independently.](../assets/diagrams/discovery-invocation.svg)
+
 Direct STDIO serves `tools/list` from the same admitted view used to resolve
 `tools/call`. An allowed direct call does not depend on prior discovery.
 Activation validates a composition independently of the individual principal.
@@ -237,6 +225,8 @@ schema and declared operation variants
 The catalog fingerprint changes whenever that tuple changes. On the `2026-07-28` path, cacheable list/read results carry the revision-required `ttlMs` and `cacheScope`; this includes `resources/read` for any exposed FlashGate resource. FlashGate plans non-shared/private caching unless the complete result is proven independent of principal/profile-sensitive state. Change notifications can invalidate cacheable state through the negotiated `subscriptions/listen` stream, but cache hints, notifications, annotations, and client cache contents aid efficiency only and never authorize operations.
 
 ## Tool result classes
+
+![Small metadata, structured collections and text use their designated MCP result fields. Each payload appears once and the result adapter enforces independent limits.](../assets/diagrams/result-classes.svg)
 
 Each tool declares its successful variants at registration. The contract
 separates the metadata, structured, text, and binary/media payload kinds

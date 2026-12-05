@@ -20,24 +20,7 @@ The launching OS account supplies the current execution identity. FlashGate
 enforces authorization inside the server for requests it handles. Host OS
 permissions continue to apply at filesystem access.
 
-```mermaid
-flowchart TD
-    accTitle: Current authorization and native filesystem boundary
-    accDescr: Untrusted STDIO input is validated. The server checks caller and effective grants, then PathGuard and native operand binding. Admitted access runs under the launching OS account. Invalid or denied requests produce safe errors or filtered results.
-    Client[Local MCP client] -->|Untrusted STDIO input| Frame
-    subgraph Process[FlashGate process under the launching OS account]
-        Frame[Frame and request validation] --> Policy{Caller, profile, capability, risk and root access}
-        Policy -->|Allowed| Guard{PathGuard and object protection}
-        Guard -->|Allowed| Bind{Native root and operand checks}
-        Policy -->|Denied| Deny[Safe error or filtered result]
-        Guard -->|Denied| Deny
-        Bind -->|Denied| Deny
-        Frame -->|Invalid request| Deny
-        Release[Bounded result release]
-    end
-    Bind -->|Admitted OS operation| Filesystem[Windows or Linux filesystem]
-    Filesystem --> Release
-```
+![Untrusted STDIO enters request validation inside the launching OS account process. Authorization, PathGuard and native operand checks must admit the operation before filesystem access. Invalid or denied requests produce a safe error or filtered result.](../assets/diagrams/security.svg)
 
 The native loader binds one regular file for a consistent, bounded bootstrap
 read and validates it before initializing consumers. The host selects the role
@@ -104,6 +87,8 @@ All tool paths and the data root use these PathGuard checks.
 
 ## PathGuard
 
+![A root-relative operand passes lexical and effective checks. Native validation binds actual parents and object identity before a bounded operating system effect.](../assets/diagrams/path-containment.svg)
+
 `PathGuard` validates and resolves user-provided paths against the sandbox root.
 
 It protects against:
@@ -165,6 +150,8 @@ Existing paths are evaluated directly. Create targets that do not exist yet are 
 
 ## Destructive Operations
 
+![Write, copy, delete and move have distinct preconditions. An interrupted mutation may leave a changed target.](../assets/diagrams/mutation-effects.svg)
+
 Destructive operations are intentionally conservative.
 
 ### Write
@@ -205,6 +192,8 @@ Finalization releases the handles even on cancellation. These operations
 provide no snapshot, atomic replacement or storage durability guarantee.
 
 ## Symlinks
+
+![Symlinks are denied by default. Explicit policy permits only supported in-root links and leaves the native confinement checks in force.](../assets/diagrams/link-policy.svg)
 
 PathGuard rejects symlink-based escapes where an existing path, or the nearest existing parent for a create target, resolves outside the configured root.
 
@@ -314,6 +303,8 @@ When `allow_hidden_files = false`, path components whose names start with `.` ar
 When `allow_hidden_files = true`, hidden and dotfile paths are allowed if all other policies pass.
 
 ## JSON-RPC Boundary
+
+![JSON-RPC request errors, registered-tool failures and unexpected internal failures have different safe response shapes. Notifications receive no response.](../assets/diagrams/error-boundary.svg)
 
 JSON-RPC requests are validated before MCP dispatch.
 
@@ -436,6 +427,8 @@ Accepted future security work includes the Variant B user-worker implementation,
 Except where the current-state sections above state otherwise, the controls below are planned and are not implemented yet.
 
 ### Configuration trust and protection
+
+![The selected configuration stays protected by path and object identity, across roots and aliases. Unaffected metadata and sibling access still follow their own policy.](../assets/diagrams/protected-config.svg)
 
 **Threat model.** A client may hold valid read and write grants and select
 the TOML or an alias. The executing identity may have OS permission to
@@ -677,6 +670,8 @@ Deprecated MCP Roots is never authoritative and remains a separately gated compa
 
 #### Path exclusion boundary
 
+![The server checks exclusions against affected paths and aliases. Listings filter excluded names and direct access or unsafe effects are denied.](../assets/diagrams/exclusion-policy.svg)
+
 [BL-375](adr/filesystem-abstraction.md#bl-375-path-exclusions) can
 deny FlashGate access and effects when an affected root-relative path or an
 ancestor matches an effective exclusion under any applicable root. This
@@ -826,6 +821,8 @@ fallback on denial. The owner also verifies permitted sibling operations
 through the same route.
 
 ### Typed command execution boundary
+
+![Version 1.0 target. Server-owned command definitions admit typed arguments and bounded native launches after policy checks. Managed process actions require the owning context.](../assets/diagrams/typed-execution.svg)
 
 The [staged launch boundary](planning/implementation-contract.md#managed-process-activation)
 keeps productive starts and managed-child advertisement disabled during
