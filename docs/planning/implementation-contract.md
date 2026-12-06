@@ -225,6 +225,34 @@ defines each owner's measurable acceptance and release placement.
 
 ## Foundation and consumer order
 
+### BL-317 workflow semantics
+
+BL-317 supplies the validation foundation for complete deterministic work
+independently of byte, timing and resource ceilings. It reuses BL-214 exact
+framing and payload accounting, BL-377 strict result boundaries, the BL-386
+reviewed profile snapshots, and the applicable authorization and native
+effect gates. It does not activate future tools, providers or transports.
+
+Current startup, catalog and reference workflows bind each ordered request
+to its independently expected operation, fixture, result and lifecycle.
+Validate the negotiated revision, initialized sequence, complete profile
+catalog, actual text bytes, ordered directory metadata and operand-specific
+path state. Only qualified samples contribute counters and aggregates. The
+V2 artifact verifier reconstructs expectations before accepting each
+observation and recomputes deterministic aggregates and applicable budgets.
+The [benchmark contract](../../benchmarks/README.md) defines the measured
+boundaries and historical V1 compatibility.
+
+Each open [canonical owner](../../BACKLOG.md#canonical-task-catalog) declares
+one direct, indirect, validation or inapplicable relationship. A consumer's
+own activation gate must accept the named complete fixture and reject the
+named wrong or incomplete case even below size limits. Use native effects,
+actual authorization and correct ownership wherever the boundary calls
+for them. Doccheck enforces the presence and structure of these owner
+bindings after completion as well. The historical exemption is limited to
+the IDs already completed in the pre-BL-317 backlog. The
+relationships do not add blanket implementation prerequisites.
+
 `SPR-048` defines release/protocol/payload/native policy contracts that can be built before profiles and Jobs. `SPR-053` establishes configuration and named-root/profile contracts, then BL-236 context, BL-159 authorization, BL-110 effective catalog, BL-166 audit/correlation, and BL-239 state binding; it completes BL-216/219/256 against those contracts. `SPR-049` builds BL-084–BL-089 lifecycle, then BL-090 storage, then dependent Operations, BL-210 Tasks mapping, BL-218 MCP resource handoff, and BL-258 payload/resource CI. Later domains consume these foundations. BL-213 single-transmission work does not require BL-090; BL-218 does. BL-220 defines early native/no-interpreter policy; BL-163 and typed-execution owners implement it later. Exact hard edges and validation/retrofit owners are maintained in [architecture traceability](architecture-traceability.md).
 
 ## BL-166 structured audit and correlation

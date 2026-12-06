@@ -4,6 +4,7 @@ package benchmark
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -97,17 +98,93 @@ func auditWorkloadFixture(t testing.TB, settings string) (config, data string) {
 	return config, data
 }
 
-func auditRequests(worker, repetitions int) []requestSpec {
+const auditWriteBody = "bench"
+
+func auditRequests(worker, repetitions int, allowRefusal bool) []requestSpec {
 	requests := []requestSpec{initializeSpec()}
 	for n := range repetitions {
-		requests = append(requests, toolCallSpec("read_file", map[string]any{"root_id": "work", "path": "read.txt"}))
-		invalid := toolCallSpec("read_file", map[string]any{"root_id": "denied", "path": "read.txt"})
-		invalid.expectToolError = true
-		requests = append(requests, invalid, toolCallSpec("write_file", map[string]any{
-			"root_id": "work", "path": fmt.Sprintf("write-%d-%d.txt", worker, n), "content": "bench", "overwrite": true,
-		}))
+		read := referenceReadCall("read.txt")
+		denied := toolCallSpec("read_file", map[string]any{"root_id": "denied", "path": "read.txt"})
+		denied.reference = auditAccessDeniedReference("denied")
+		leaf := fmt.Sprintf("write-%d-%d.txt", worker, n)
+		write := toolCallSpec("write_file", map[string]any{
+			"root_id": "work", "path": leaf, "content": auditWriteBody, "overwrite": true,
+		})
+		write.reference = func(map[string]string) (resultReference, error) {
+			return encodeReference(struct {
+				Path    string `json:"path"`
+				Size    int    `json:"size"`
+				Written bool   `json:"written"`
+			}{Path: leaf, Size: len(auditWriteBody), Written: true}, nil, "written")
+		}
+		if allowRefusal {
+			write.alternate = auditAccessDeniedReference("refused")
+		}
+		requests = append(requests, read, denied, write)
 	}
 	return requests
+}
+
+func auditAccessDeniedReference(outcome string) func(map[string]string) (resultReference, error) {
+	return func(map[string]string) (resultReference, error) {
+		// Specify the benchmark oracle separately from the server's error mapping.
+		body := protocol.CallToolResult{
+			IsError: true,
+			Content: []protocol.ContentBlock{protocol.NewTextContent(`{"category":"access_denied","message":"filesystem error: access denied"}`)},
+		}
+		encoded, err := json.Marshal(body)
+		return resultReference{body: encoded, outcome: outcome}, err
+	}
+}
+
+func executeAuditWorkload(ctx context.Context, binary, data, config string, scenario auditScenario, worker, repetitions int, observe func(int) error) (processSample, error) {
+	requests := auditRequests(worker, repetitions, scenario.required)
+	bound, err := bindScenario("", "default", map[string]string{"read.txt": strings.Repeat("data", 256)}, requests)
+	if err != nil {
+		return processSample{}, err
+	}
+	return executeScenarioBound(ctx, binary, data, config, requests, observe, bound)
+}
+
+func verifyAuditFile(path, content string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("audit workload target is not a regular file: %s", filepath.Base(path))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if string(data) != content {
+		return fmt.Errorf("incorrect bytes in audit workload target: %s", filepath.Base(path))
+	}
+	return nil
+}
+
+func verifyAuditSample(data string, sample processSample) error {
+	for _, operation := range sample.semantic.Operations {
+		switch operation.Value.Outcome {
+		case "written":
+			if err := verifyAuditFile(filepath.Join(data, operation.Identity.Operand), auditWriteBody); err != nil {
+				return err
+			}
+		case "refused":
+			if _, err := os.Lstat(filepath.Join(data, operation.Identity.Operand)); !os.IsNotExist(err) {
+				return fmt.Errorf("refused write did not leave an absent target: %v", err)
+			}
+		}
+	}
+	if err := verifyAuditFile(filepath.Join(data, "read.txt"), strings.Repeat("data", 256)); err != nil {
+		return err
+	}
+	denied, err := os.ReadDir(filepath.Join(filepath.Dir(data), "denied"))
+	if err != nil || len(denied) != 0 {
+		return fmt.Errorf("denied root changed or cannot be read: %v", err)
+	}
+	return nil
 }
 
 // Exercise the workload configuration and native counters during functional
@@ -122,7 +199,7 @@ func TestAuditSTDIOFixture(t *testing.T) {
 			}
 			binary := auditBinary(t, key)
 			config, data := auditWorkloadFixture(t, scenario.settings)
-			sample, err := executeObservedScenario(t.Context(), binary, data, config, auditRequests(0, 1), func(pid int) error {
+			sample, err := executeAuditWorkload(t.Context(), binary, data, config, scenario, 0, 1, func(pid int) error {
 				_, err := auditProcessIO(pid)
 				return err
 			})
@@ -132,43 +209,77 @@ func TestAuditSTDIOFixture(t *testing.T) {
 			if sample.counters.Calls != 3 || sample.counters.ReadBytes != 1024 {
 				t.Fatalf("unexpected fixture counters: %+v", sample.counters)
 			}
-			if written, err := os.ReadFile(filepath.Join(data, "write-0-0.txt")); err != nil || string(written) != "bench" {
-				t.Fatalf("fixture write could not be verified: %v", err)
+			if err := verifyAuditSample(data, sample); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
 }
 
-func TestAuditRequiredRefusalBinding(t *testing.T) {
-	wireError := func(category, message string) []byte {
-		t.Helper()
-		result, err := protocol.NewCallToolErrorResult(category, message)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := json.Marshal(result)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	denial := wireError("access_denied", "filesystem error: access denied")
-	unexpected := wireError("invalid_path", "filesystem error: invalid path")
-	request := toolCallSpec("write_file", nil)
-	if err := addResultCounters(request, denial, &Counters{}); err == nil {
-		t.Fatal("ordinary write fixture accepted a denial")
-	}
-	request.allowAccessDenied = true
-	if err := addResultCounters(request, denial, &Counters{}); err != nil {
+func TestAuditWorkloadSemanticQualification(t *testing.T) {
+	requests := auditRequests(0, 1, true)
+	bound, err := bindScenario("", "default", map[string]string{"read.txt": strings.Repeat("data", 256)}, requests)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := addResultCounters(request, unexpected, &Counters{}); err == nil {
-		t.Fatal("required write fixture accepted an unrelated failure")
-	}
-	read := toolCallSpec("read_file", nil)
-	read.allowAccessDenied = true
-	if err := addResultCounters(read, denial, &Counters{}); err == nil {
-		t.Fatal("required write allowance leaked to a read fixture")
+	sample := processSample{}
+	for i, operation := range bound {
+		position := i + 1
+		request, err := marshalRequest(position, requests[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		observe := func(binding boundRequest, result []byte) (semanticObservation, error) {
+			frame := fmt.Appendf(nil, "{\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":%s}\n", position, result)
+			return binding.observe(position, request, frame, result)
+		}
+		expected := operation.wire.Frames[0].Expected
+		value, err := observe(operation, expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sample.semantic.Operations = append(sample.semantic.Operations, value)
+		switch i {
+		case 1:
+			if _, err := observe(operation, []byte(strings.Replace(string(expected), "data", "fake", 1))); err == nil {
+				t.Fatal("accepted an equal-length but incorrect read")
+			}
+		case 2:
+			if _, err := observe(operation, []byte(strings.ReplaceAll(string(expected), "access_denied", "invalid_path"))); err == nil {
+				t.Fatal("accepted an unrelated denial")
+			}
+		case 3:
+			if _, err := observe(operation, []byte(strings.ReplaceAll(string(expected), "write-0-0.txt", "write-9-9.txt"))); err == nil {
+				t.Fatal("accepted the wrong write target")
+			}
+			refusal := operation.alternate.wire.Frames[0].Expected
+			refused, err := observe(operation, refusal)
+			if err != nil || refused.Value.Outcome != "refused" {
+				t.Fatalf("required write refusal did not qualify: %v", err)
+			}
+			operation.alternate = nil
+			if _, err := observe(operation, refusal); err == nil {
+				t.Fatal("accepted refusal for an ordinary write")
+			}
+			_, data := auditWorkloadFixture(t, "")
+			target := filepath.Join(data, value.Identity.Operand)
+			if err := os.WriteFile(target, []byte("wrong"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if verifyAuditSample(data, sample) == nil {
+				t.Fatal("accepted incorrect native write bytes of equal length")
+			}
+			if err := os.WriteFile(target, []byte(auditWriteBody), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := verifyAuditSample(data, sample); err != nil {
+				t.Fatal(err)
+			}
+			sample.semantic.Operations[3] = refused
+			if verifyAuditSample(data, sample) == nil {
+				t.Fatal("accepted a refused write that left a target")
+			}
+		}
 	}
 }
 
@@ -186,13 +297,7 @@ func measureAudit(b *testing.B, binary string, scenario auditScenario, workers i
 		var group sync.WaitGroup
 		for index := range workers {
 			group.Go(func() {
-				requests := auditRequests(iteration*workers+index, 8)
-				if scenario.required {
-					for i := 3; i < len(requests); i += 3 {
-						requests[i].allowAccessDenied = true
-					}
-				}
-				samples[index], failures[index] = executeObservedScenario(b.Context(), binary, data, config, requests, func(pid int) error {
+				samples[index], failures[index] = executeAuditWorkload(b.Context(), binary, data, config, scenario, iteration*workers+index, 8, func(pid int) error {
 					var err error
 					counters[index], err = auditProcessIO(pid)
 					return err
@@ -205,6 +310,11 @@ func measureAudit(b *testing.B, binary string, scenario auditScenario, workers i
 			if failures[i] != nil {
 				b.Fatal(failures[i])
 			}
+			if err := verifyAuditSample(data, sample); err != nil {
+				b.Fatal(err)
+			}
+		}
+		for i, sample := range samples {
 			startup = append(startup, sample.startupNS)
 			shutdown = append(shutdown, sample.shutdownNS)
 			readIO = append(readIO, counters[i][0])
@@ -217,30 +327,22 @@ func measureAudit(b *testing.B, binary string, scenario auditScenario, workers i
 				cpu = append(cpu, *sample.resources.userCPUNS+*sample.resources.systemCPUNS)
 			}
 			for j, record := range sample.records[1:] {
-				switch j % 3 {
-				case 0:
+				switch sample.semantic.Operations[j+1].Value.Outcome {
+				case "complete":
 					allowed = append(allowed, record.elapsedNS)
-				case 1:
+				case "denied":
 					denied = append(denied, record.elapsedNS)
-				case 2:
-					var result toolResultEnvelope
-					if err := json.Unmarshal(record.result, &result); err != nil {
-						b.Fatal(err)
-					}
-					leaf := fmt.Sprintf("write-%d-%d.txt", iteration*workers+i, j/3)
-					path := filepath.Join(data, leaf)
-					if result.accessDenied() {
-						if _, err := os.Lstat(path); !os.IsNotExist(err) {
-							b.Fatalf("refused write did not leave an absent target: %v", err)
-						}
-						refusals = append(refusals, record.elapsedNS)
-					} else {
-						writes = append(writes, record.elapsedNS)
-					}
+				case "refused":
+					refusals = append(refusals, record.elapsedNS)
+				case "written":
+					writes = append(writes, record.elapsedNS)
 				}
 			}
 		}
 		iteration++
+	}
+	if entries, err := os.ReadDir(data); err != nil || len(entries) != len(writes)+1 {
+		b.Fatalf("audit workload left unexpected native effects: %v", err)
 	}
 	for _, metric := range []struct {
 		name   string

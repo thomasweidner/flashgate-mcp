@@ -26,6 +26,8 @@ func run() int {
 	var repetitions int
 	var quick bool
 	var workingTreeDirty bool
+	var contractDir string
+	var validatePath string
 
 	flag.StringVar(&binaryPath, "binary", "", "path to the built FlashGate server binary")
 	flag.StringVar(&outputPath, "output", "benchmark-result.json", "machine-readable result path")
@@ -35,7 +37,18 @@ func run() int {
 	flag.IntVar(&repetitions, "repetitions", 30, "number of subsequent starts and workflow repetitions")
 	flag.BoolVar(&quick, "quick", false, "use ten subsequent starts and workflow repetitions")
 	flag.BoolVar(&workingTreeDirty, "working-tree-dirty", false, "record that the binary was built from a dirty working tree")
+	flag.StringVar(&contractDir, "contracts", "benchmarks/v2", "path to the current V2 benchmark contracts")
+	flag.StringVar(&validatePath, "validate", "", "validate a retained V2 result without running the server")
 	flag.Parse()
+
+	if validatePath != "" {
+		if err := benchmarkrunner.ValidateV2Artifact(validatePath, contractDir); err != nil {
+			fmt.Fprintf(os.Stderr, "benchmark: invalid V2 result: %v\n", err)
+			return 1
+		}
+		fmt.Println("V2 benchmark semantics and artifact verified")
+		return 0
+	}
 
 	if quick {
 		repetitions = 10
@@ -51,6 +64,7 @@ func run() int {
 		WorkingTreeDirty: workingTreeDirty,
 		Repetitions:      repetitions,
 		BudgetPath:       budgetPath,
+		ContractDir:      contractDir,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "benchmark: %v\n", err)

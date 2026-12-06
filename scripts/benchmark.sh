@@ -35,7 +35,8 @@ repo_root="$(cd -- "${script_dir}/.." && pwd)"
 build_dir="${repo_root}/build"
 server_binary="${build_dir}/flashgate-mcp"
 benchmark_binary="${build_dir}/flashgate-benchmark"
-budget_path="${repo_root}/benchmarks/budgets.json"
+contract_dir="${repo_root}/benchmarks/v2"
+budget_path="${contract_dir}/budgets.json"
 protected_baseline_dir="$(realpath -e -- "${repo_root}/benchmarks")"
 
 assert_non_authoritative_output_path() {
@@ -84,6 +85,7 @@ arguments=(
   -binary "${server_binary}"
   -output "${output_path}"
   -commit "${commit}"
+  -contracts "${contract_dir}"
   -budgets "${budget_path}"
   -protected-baseline-dir "${protected_baseline_dir}"
 )

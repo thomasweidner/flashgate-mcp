@@ -105,11 +105,15 @@ func EvaluateBudgets(path string, result Result) (BudgetEvaluation, error) {
 	if err != nil {
 		return BudgetEvaluation{}, err
 	}
+	return evaluateBoundBudgets(budgets, expectedWorkflows, result)
+}
+
+func evaluateBoundBudgets(budgets budgetFile, expectedWorkflows []string, result Result) (BudgetEvaluation, error) {
 	if err := validateBudgetDefinitions(budgets, expectedWorkflows); err != nil {
 		return BudgetEvaluation{}, err
 	}
 
-	evaluation := BudgetEvaluation{SchemaVersion: BudgetSchemaVersion, Messages: []string{}}
+	evaluation := BudgetEvaluation{SchemaVersion: budgets.SchemaVersion, Messages: []string{}}
 	hardFailure := func(format string, args ...any) {
 		evaluation.HardFailures++
 		evaluation.Messages = append(evaluation.Messages, "hard: "+fmt.Sprintf(format, args...))
@@ -207,44 +211,56 @@ func loadBudgetFile(path string) (budgetFile, error) {
 }
 
 func loadExpectedWorkflowNames(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	catalog, err := loadV1WorkflowCatalog(path)
 	if err != nil {
-		return nil, benchmarkReadError("benchmark workflow catalog", path, err)
+		return nil, err
 	}
-	var catalog struct {
-		SchemaVersion        string `json:"schema_version"`
-		Profile              string `json:"profile"`
-		ProcessPerRepetition bool   `json:"process_per_repetition"`
-		Workflows            []struct {
-			Name              string   `json:"name"`
-			Steps             []string `json:"steps"`
-			ToolsCallCount    int      `json:"tools_call_count"`
-			ExpectedReadBytes *uint64  `json:"expected_read_bytes,omitempty"`
-			ExpectedEntries   *uint64  `json:"expected_entries,omitempty"`
-		} `json:"workflows"`
-	}
-	if err := decodeStrictJSON(data, &catalog); err != nil {
-		return nil, fmt.Errorf("decode benchmark workflow catalog: %w", err)
-	}
-	if catalog.SchemaVersion != WorkflowCatalogVersion {
-		return nil, fmt.Errorf("unsupported workflow catalog schema version %q", catalog.SchemaVersion)
-	}
-	seen := make(map[string]struct{}, len(catalog.Workflows))
-	names := make([]string, 0, len(catalog.Workflows))
-	for _, workflow := range catalog.Workflows {
-		if workflow.Name == "" {
-			return nil, fmt.Errorf("benchmark workflow catalog contains an empty name")
-		}
-		if _, ok := seen[workflow.Name]; ok {
-			return nil, fmt.Errorf("benchmark workflow catalog contains duplicate %q", workflow.Name)
-		}
-		seen[workflow.Name] = struct{}{}
-		names = append(names, workflow.Name)
-	}
-	if len(names) == 0 {
-		return nil, fmt.Errorf("benchmark workflow catalog is empty")
+	names := make([]string, len(catalog.Workflows))
+	for i, workflow := range catalog.Workflows {
+		names[i] = workflow.Name
 	}
 	return names, nil
+}
+
+type v1WorkflowCatalog struct {
+	SchemaVersion        string `json:"schema_version"`
+	Profile              string `json:"profile"`
+	ProcessPerRepetition bool   `json:"process_per_repetition"`
+	Workflows            []struct {
+		Name              string   `json:"name"`
+		Steps             []string `json:"steps"`
+		ToolsCallCount    int      `json:"tools_call_count"`
+		ExpectedReadBytes *uint64  `json:"expected_read_bytes,omitempty"`
+		ExpectedEntries   *uint64  `json:"expected_entries,omitempty"`
+	} `json:"workflows"`
+}
+
+func loadV1WorkflowCatalog(path string) (v1WorkflowCatalog, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return v1WorkflowCatalog{}, benchmarkReadError("benchmark workflow catalog", path, err)
+	}
+	var catalog v1WorkflowCatalog
+	if err := decodeStrictJSON(data, &catalog); err != nil {
+		return v1WorkflowCatalog{}, fmt.Errorf("decode benchmark workflow catalog: %w", err)
+	}
+	if catalog.SchemaVersion != WorkflowCatalogVersion {
+		return v1WorkflowCatalog{}, fmt.Errorf("unsupported workflow catalog schema version %q", catalog.SchemaVersion)
+	}
+	seen := make(map[string]struct{}, len(catalog.Workflows))
+	for _, workflow := range catalog.Workflows {
+		if workflow.Name == "" {
+			return v1WorkflowCatalog{}, fmt.Errorf("benchmark workflow catalog contains an empty name")
+		}
+		if _, ok := seen[workflow.Name]; ok {
+			return v1WorkflowCatalog{}, fmt.Errorf("benchmark workflow catalog contains duplicate %q", workflow.Name)
+		}
+		seen[workflow.Name] = struct{}{}
+	}
+	if len(seen) == 0 {
+		return v1WorkflowCatalog{}, fmt.Errorf("benchmark workflow catalog is empty")
+	}
+	return catalog, nil
 }
 
 func validateBudgetDefinitions(budgets budgetFile, expectedWorkflows []string) error {

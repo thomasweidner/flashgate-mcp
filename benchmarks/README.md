@@ -95,9 +95,11 @@ Assess the host after Windows and the native Linux environment are running.
 Keep host pressure evidence alongside the per-process results.
 
 The durable-intent cases exercise the configured default and an explicit
-five-second wait. The runner counts the normalized access denial separately
-and verifies that each refused write left its unique fixture target absent.
-Unexpected errors still fail the workload.
+five-second wait. Before aggregating, the common runner qualifies each exact
+read, denial and write response. The workload checks written bytes, absent
+refused targets and unchanged read and denied fixtures. Request latency ends
+at frame arrival. Throughput includes the controller's wire checks and excludes
+the native fixture readback. Unexpected results fail the workload.
 
 Process I/O counters are sampled after the final response, before shutdown.
 Linux procfs reports storage-attributed bytes. Windows process transfer
@@ -148,9 +150,47 @@ Workflow request byte counts include the initialization request and the 55-byte 
 
 ## Reference workflows
 
-The machine-readable catalog is `workflows.json`. It covers initialize, initialize plus `tools/list`, existing and missing `get_path_info`, small and 64-KiB reads, small and 500-entry directory listings, ten independent path checks, and ten independent file reads. Every repetition starts a new read-only server process.
+New runs use the [V2 workflow catalog](v2/workflows.json). It covers
+initialize, initialize plus `tools/list`, existing and missing
+`get_path_info`, small and 64-KiB reads, small and 500-entry directory
+listings, ten independent path checks, and ten independent file reads.
+Every repetition starts a new read-only server process. The ten batch file
+fixtures have distinct content and the same 26-byte length.
 
 The corpus is created below the operating-system temporary directory, is removed after the run, and is never serialized into results.
+
+The runner qualifies each handshake, ordered response, and final process
+exit before including the sample in an aggregate. It checks read bytes
+against the fixture, exact rooted metadata and ordered directory entries,
+and the complete effective tools catalog against the reviewed revision and
+profile snapshot. For filesystem calls it retains the projected decision,
+intent and outcome. The post-run validator can replay the correlation checks
+against the ordered request, including event IDs and parents, opaque caller
+and effective identity, policy, authorized root, actual backend and operand,
+and native counters. The final native corpus check verifies that the observed
+tree still has the expected file identities and bytes.
+
+V2 retains digests, request identities and counters per operation without
+copying large payloads into the result. The post-run validator independently
+reconstructs the expected fixtures, checks startup, catalog and workflow
+inventories, and reconciles each deterministic aggregate and budget verdict:
+
+```bash
+go run -mod=vendor ./cmd/benchmark -contracts benchmarks/v2 -validate /path/to/benchmark-result.json
+```
+
+Result qualification applies even when the optional budget report is omitted.
+V2 workflow duration excludes the preceding per-operation content checks
+where the measurement can separate them. The protocol and initialization
+checks needed before sending the initialized notification remain on the
+measured path. The final content comparison, audit and native corpus checks, and
+controlled shutdown happen outside the final-response measurement.
+
+The controller-side qualification microbenchmark isolates the frame and
+payload checks from server I/O. Use `BenchmarkV2Qualification` with
+`-benchmem` to characterize its allocation costs. Its application-level
+timing and allocation observations are diagnostic and separate from any
+qualified server performance series.
 
 ## Token approximation
 
@@ -164,7 +204,19 @@ It is an orientation only, is not model-specific, does not use a tokenizer, and 
 
 ## Baselines and budgets
 
-`baseline.schema.json` defines result format `flashgate-benchmark/v1`. A result records project, commit, whether the binary came from a dirty working tree, Go version, OS, architecture, repetitions, starts, resources, `tools/list`, workflows, warnings, budget evaluation, unsupported metrics, and stable suite/catalog/corpus plus runtime/transport/backend/profile/parallelism provenance.
+[V2 result schema](v2/result.schema.json) and [V2 suite](v2/suite.json)
+govern new results. Hard V2 catalog and response limits are derived from
+the independently specified fixtures and reviewed profile snapshots,
+including the BL-386 descriptions and schemas. They do not reuse sizes
+from the historical three/eight-tool artifact or separate wire fixtures.
+Soft CPU, memory and timing limits remain advisory.
+
+`baseline.schema.json` and the adjacent V1 catalog, budgets and baseline
+files describe historical `flashgate-benchmark/v1` results. The historical
+reader checks the exact reference counters recorded in the V1 workflow
+catalog. V1 artifacts do not contain the per-operation evidence required by
+V2. The changed corpus, catalogs and measurement boundaries require a
+separately qualified V2 series before any like-for-like comparison.
 
 Versioned baseline creation is deliberately two-stage. First complete tests, vet,
 lint, parser validation, and builds in isolated Windows and native Linux checkouts

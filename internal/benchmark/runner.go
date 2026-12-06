@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
 
 // Options configures a benchmark run against a previously built server binary.
@@ -25,6 +28,7 @@ type Options struct {
 	WorkingTreeDirty bool
 	Repetitions      int
 	BudgetPath       string
+	ContractDir      string
 }
 
 type processSample struct {
@@ -37,6 +41,7 @@ type processSample struct {
 	exitStatus  int
 	warnings    []string
 	unsupported []string
+	semantic    semanticSampleEvidence
 }
 
 type sampleResources struct {
@@ -65,7 +70,11 @@ func Run(ctx context.Context, options Options) (Result, error) {
 	}
 	options.BinaryPath = binaryPath
 
-	fixtures, err := createCorpus()
+	contract, err := loadV2Contract(options.ContractDir)
+	if err != nil {
+		return Result{}, err
+	}
+	fixtures, err := createCorpus(contract.files)
 	if err != nil {
 		return Result{}, err
 	}
@@ -88,12 +97,20 @@ func Run(ctx context.Context, options Options) (Result, error) {
 			return Result{}, fmt.Errorf("write benchmark configuration: %w", err)
 		}
 	}
+	auditReaders := make(map[string]*scenarioAuditReader, 2)
+	for _, path := range []string{readOnlyConfig, writeConfig} {
+		reader, err := newScenarioAuditReader(path)
+		if err != nil {
+			return Result{}, err
+		}
+		auditReaders[path] = reader
+	}
 
 	result := Result{
-		SchemaVersion:          ResultSchemaVersion,
-		BenchmarkSuiteVersion:  BenchmarkSuiteVersion,
-		WorkflowCatalogVersion: WorkflowCatalogVersion,
-		CorpusVersion:          CorpusVersion,
+		SchemaVersion:          ResultSchemaV2,
+		BenchmarkSuiteVersion:  BenchmarkSuiteV2,
+		WorkflowCatalogVersion: WorkflowCatalogV2,
+		CorpusVersion:          CorpusVersionV2,
 		Project:                "flashgate-mcp",
 		Commit:                 options.Commit,
 		WorkingTreeDirty:       options.WorkingTreeDirty,
@@ -110,13 +127,37 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		Warnings:               []string{},
 		UnsupportedMetrics:     []string{},
 		BudgetEvaluation: BudgetEvaluation{
-			SchemaVersion: BudgetSchemaVersion,
+			SchemaVersion: BudgetSchemaV2,
 			Messages:      []string{},
+		},
+		SemanticEvidence: &SemanticEvidence{
+			Version: SemanticEvidenceV2, ContractSHA256: contract.identity,
+			BudgetsApplied: options.BudgetPath != "",
 		},
 	}
 
 	allSamples := make([]processSample, 0, 3+options.Repetitions*11)
-	first, err := executeScenario(ctx, options.BinaryPath, fixtures.root, readOnlyConfig, []requestSpec{initializeSpec()})
+	execute := func(name string, profile string, configuration string, repetition int) (processSample, error) {
+		scenario := contract.scenarios[scenarioKey{name, profile}]
+		if len(scenario.bound) == 0 {
+			return processSample{}, fmt.Errorf("unbound benchmark scenario %s/%s", name, profile)
+		}
+		sample, err := executeScenarioBound(ctx, options.BinaryPath, fixtures.root, configuration, scenario.steps, nil, scenario.bound)
+		if err != nil {
+			return processSample{}, err
+		}
+		events, err := auditReaders[configuration].next()
+		if err != nil {
+			return processSample{}, fmt.Errorf("read native audit after %s: %w", name, err)
+		}
+		if err := qualifyAudit(events, scenario.bound, sample.semantic.Operations); err != nil {
+			return processSample{}, fmt.Errorf("qualify native audit for %s: %w", name, err)
+		}
+		sample.semantic.Scenario, sample.semantic.Profile, sample.semantic.Repetition = name, profile, repetition
+		result.SemanticEvidence.Samples = append(result.SemanticEvidence.Samples, sample.semantic)
+		return sample, nil
+	}
+	first, err := execute("first_process_start", "read_only", readOnlyConfig, 1)
 	if err != nil {
 		return Result{}, fmt.Errorf("first process start: %w", err)
 	}
@@ -125,7 +166,7 @@ func Run(ctx context.Context, options Options) (Result, error) {
 
 	subsequent := make([]processSample, 0, options.Repetitions)
 	for index := 0; index < options.Repetitions; index++ {
-		sample, err := executeScenario(ctx, options.BinaryPath, fixtures.root, readOnlyConfig, []requestSpec{initializeSpec()})
+		sample, err := execute("subsequent_process_start", "read_only", readOnlyConfig, index+1)
 		if err != nil {
 			return Result{}, fmt.Errorf("subsequent process start %d: %w", index+1, err)
 		}
@@ -141,7 +182,7 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		{name: "read_only", configPath: readOnlyConfig},
 		{name: "default", configPath: writeConfig},
 	} {
-		sample, err := executeScenario(ctx, options.BinaryPath, fixtures.root, profile.configPath, []requestSpec{initializeSpec(), toolsListSpec()})
+		sample, err := execute("tools_list", profile.name, profile.configPath, 1)
 		if err != nil {
 			return Result{}, fmt.Errorf("tools/list profile %s: %w", profile.name, err)
 		}
@@ -153,10 +194,10 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		allSamples = append(allSamples, sample)
 	}
 
-	for _, workflow := range referenceWorkflows() {
+	for _, workflow := range contract.workflows {
 		samples := make([]processSample, 0, options.Repetitions)
 		for index := 0; index < options.Repetitions; index++ {
-			sample, err := executeScenario(ctx, options.BinaryPath, fixtures.root, readOnlyConfig, workflow.requests)
+			sample, err := execute(workflow.name, "read_only", readOnlyConfig, index+1)
 			if err != nil {
 				return Result{}, fmt.Errorf("workflow %s repetition %d: %w", workflow.name, index+1, err)
 			}
@@ -169,9 +210,13 @@ func Run(ctx context.Context, options Options) (Result, error) {
 	result.Resources = summarizeResources(allSamples)
 	result.Warnings = collectWarnings(allSamples)
 	result.UnsupportedMetrics = collectUnsupported(allSamples)
+	result.SemanticEvidence.NativeCorpusSHA256, err = fixtures.verifyReadOnly(contract.files)
+	if err != nil {
+		return Result{}, fmt.Errorf("verify native read-only workload fixture: %w", err)
+	}
 
 	if options.BudgetPath != "" {
-		if err := applyBudgetEvaluation(options.BudgetPath, &result); err != nil {
+		if err := contract.evaluate(options.BudgetPath, &result); err != nil {
 			return Result{}, err
 		}
 	}
@@ -196,11 +241,10 @@ func applyBudgetEvaluation(path string, result *Result) error {
 	return nil
 }
 
-func executeScenario(ctx context.Context, binaryPath, root, configPath string, requests []requestSpec) (sample processSample, returnErr error) {
-	return executeObservedScenario(ctx, binaryPath, root, configPath, requests, nil)
-}
-
-func executeObservedScenario(ctx context.Context, binaryPath, root, configPath string, requests []requestSpec, observe func(int) error) (sample processSample, returnErr error) {
+func executeScenarioBound(ctx context.Context, binaryPath, root, configPath string, requests []requestSpec, observe func(int) error, bound []boundRequest) (sample processSample, returnErr error) {
+	if len(bound) != len(requests) || len(requests) == 0 {
+		return processSample{}, errors.New("incomplete scenario binding")
+	}
 	scenarioContext, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -253,19 +297,23 @@ func executeObservedScenario(ctx context.Context, binaryPath, root, configPath s
 	}
 
 	var idleSnapshot processSnapshot
+	var qualificationTime time.Duration
 	for index, spec := range requests {
 		request, err := marshalRequest(index+1, spec)
 		if err != nil {
 			return sample, err
 		}
 		requestStarted := time.Now()
-		if _, err := stdin.Write(request); err != nil {
+		if n, err := stdin.Write(request); err != nil {
 			return sample, requestTransportError(scenarioContext, "send", index+1, spec, err)
+		} else if n != len(request) {
+			return sample, fmt.Errorf("send request %d: incomplete frame", index+1)
 		}
-		line, err := reader.ReadBytes('\n')
+		line, err := readResponseFrame(reader)
 		if err != nil {
 			return sample, requestTransportError(scenarioContext, "receive", index+1, spec, err)
 		}
+		arrival := time.Now()
 		response, err := decodeResponse(line, index+1, spec.Method)
 		if err != nil {
 			return sample, err
@@ -280,21 +328,42 @@ func executeObservedScenario(ctx context.Context, binaryPath, root, configPath s
 			requestBytes:  uint64(len(request)),
 			responseBytes: uint64(len(line)),
 			resultBytes:   uint64(len(response.Result)),
-			result:        append([]byte(nil), response.Result...),
-			elapsedNS:     uint64(time.Since(requestStarted).Nanoseconds()),
+			elapsedNS:     uint64(arrival.Sub(requestStarted).Nanoseconds()),
+		}
+		if spec.Method == "tools/list" {
+			record.result = response.Result
 		}
 		sample.records = append(sample.records, record)
 		sample.counters.RequestBytes += record.requestBytes
 		sample.counters.ResponseBytes += record.responseBytes
 		sample.counters.ResultBytes += record.resultBytes
-		if err := addResultCounters(spec, response.Result, &sample.counters); err != nil {
+		priorQualificationTime := qualificationTime
+		checkStarted := time.Now()
+		observed, err := bound[index].observe(index+1, request, line, response.Result)
+		if err != nil {
 			return sample, fmt.Errorf("benchmark request %d: %w", index+1, err)
+		}
+		if index != 0 {
+			qualificationTime += time.Since(checkStarted)
+		}
+		sample.semantic.Operations = append(sample.semantic.Operations, observed)
+		sample.counters.ReadBytes += observed.Value.PayloadBytes
+		sample.counters.Entries += observed.Value.Entries
+		if spec.Method == "tools/call" {
+			sample.counters.Calls++
 		}
 
 		if index == 0 {
 			sample.startupNS = uint64(time.Since(startedAt).Nanoseconds())
 		}
 		sample.durationNS = uint64(time.Since(startedAt).Nanoseconds())
+		if index != 0 {
+			// Remove work done by our result oracles before the observed last response.
+			// The handshake remains measured because the initialized notification depends on it.
+			if duration := arrival.Sub(startedAt) - priorQualificationTime; duration > 0 {
+				sample.durationNS = uint64(duration.Nanoseconds())
+			}
+		}
 
 		if spec.Method == "initialize" {
 			notificationBytes, err := writeNotification(stdin, initializedNotificationSpec())
@@ -302,6 +371,11 @@ func executeObservedScenario(ctx context.Context, binaryPath, root, configPath s
 				return sample, err
 			}
 			sample.counters.RequestBytes += notificationBytes
+			notification, err := marshalNotification(initializedNotificationSpec())
+			if err != nil {
+				return sample, err
+			}
+			sample.semantic.InitializedSHA256 = digestBytes(notification)
 		}
 
 		if index == 0 {
@@ -338,17 +412,45 @@ func executeObservedScenario(ctx context.Context, binaryPath, root, configPath s
 		}
 	}
 	shutdownStart := time.Now()
-	exitStatus, waitErr := controlledExit(command, stdin)
+	if err := stdin.Close(); err != nil {
+		return sample, fmt.Errorf("close initialized scenario input: %w", err)
+	}
+	stdinClosed = true
+	if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("unexpected data after the final response")
+		}
+		return sample, fmt.Errorf("close qualified response stream: %w", errors.Join(err, scenarioContext.Err()))
+	}
+	exitStatus, waitErr := waitControlledExit(command)
 	sample.shutdownNS = uint64(time.Since(shutdownStart).Nanoseconds())
 	waited = true
 	stdinClosed = true
 	sample.exitStatus = exitStatus
+	sample.semantic.ExitStatus = exitStatus
 	sample.warnings = append(sample.warnings, sanitizeStderr(stderr.String(), root, binaryPath)...)
 	if waitErr != nil {
 		return sample, fmt.Errorf("controlled shutdown after %d responses: %w",
 			len(sample.records), errors.Join(waitErr, scenarioContext.Err()))
 	}
 	return sample, nil
+}
+
+func readResponseFrame(reader *bufio.Reader) ([]byte, error) {
+	var frame []byte
+	for {
+		part, err := reader.ReadSlice('\n')
+		if len(frame)+len(part) > strictjson.DefaultMaxBytes+1 {
+			return nil, errors.New("benchmark response exceeds the frame limit")
+		}
+		if frame == nil && err == nil {
+			return part, nil
+		}
+		frame = append(frame, part...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return frame, err
+		}
+	}
 }
 
 func requestTransportError(ctx context.Context, action string, id int, spec requestSpec, err error) error {
@@ -359,11 +461,7 @@ func requestTransportError(ctx context.Context, action string, id int, spec requ
 	return fmt.Errorf("%s request %d (%s): %w", action, id, operation, errors.Join(err, ctx.Err()))
 }
 
-func controlledExit(command *exec.Cmd, stdin interface{ Close() error }) (int, error) {
-	closeErr := stdin.Close()
-	if closeErr != nil {
-		_ = command.Process.Kill()
-	}
+func waitControlledExit(command *exec.Cmd) (int, error) {
 	wait := make(chan error, 1)
 	go func() { wait <- command.Wait() }()
 	timer := time.NewTimer(5 * time.Second)
@@ -371,9 +469,6 @@ func controlledExit(command *exec.Cmd, stdin interface{ Close() error }) (int, e
 	select {
 	case err := <-wait:
 		exitStatus := command.ProcessState.ExitCode()
-		if closeErr != nil {
-			return exitStatus, fmt.Errorf("close server stdin: %w", closeErr)
-		}
 		if err != nil {
 			return exitStatus, fmt.Errorf("server exit status %d: %w", exitStatus, err)
 		}

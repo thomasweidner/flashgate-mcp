@@ -199,6 +199,9 @@ func checkRepository(root string) (r report) {
 	if _, hasProtocol := documents["docs/protocol.md"]; hasProtocol || strings.Contains(backlog, "## Canonical task catalog") {
 		r.Findings = append(r.Findings, checkProtocolAcceptance(backlog)...)
 	}
+	if strings.Contains(backlog, "## Canonical task catalog") {
+		r.Findings = append(r.Findings, checkWorkflowAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
+	}
 	return r
 }
 

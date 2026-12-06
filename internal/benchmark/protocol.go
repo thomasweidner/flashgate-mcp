@@ -5,36 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 )
 
 const protocolVersion = "2025-11-25"
 
 type requestSpec struct {
-	Method            string
-	Params            any
-	expectToolError   bool
-	allowAccessDenied bool
-}
-
-type toolResultEnvelope struct {
-	StructuredContent json.RawMessage `json:"structuredContent"`
-	IsError           bool            `json:"isError"`
-	Content           []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"content"`
-}
-
-func (e toolResultEnvelope) accessDenied() bool {
-	if !e.IsError || len(e.StructuredContent) != 0 || len(e.Content) != 1 || e.Content[0].Type != "text" {
-		return false
-	}
-	var failure struct {
-		Category string `json:"category"`
-		Message  string `json:"message"`
-	}
-	return json.Unmarshal([]byte(e.Content[0].Text), &failure) == nil &&
-		failure.Category == "access_denied" && failure.Message == "filesystem error: access denied"
+	Method    string
+	Params    any
+	reference func(map[string]string) (resultReference, error)
+	alternate func(map[string]string) (resultReference, error)
+	audit     auditExpectation
 }
 
 type toolCallParams struct {
@@ -200,76 +182,59 @@ type workflowDefinition struct {
 	requests []requestSpec
 }
 
+func referencePathCall(operand string) requestSpec {
+	spec := toolCallSpec("get_path_info", map[string]any{"root_id": "work", "path": operand})
+	spec.audit = referenceAudit(string(fsapp.StatOperation), operand)
+	spec.reference = func(files map[string]string) (resultReference, error) {
+		return pathReference(operand, files)
+	}
+	return spec
+}
+
+func referenceReadCall(operand string) requestSpec {
+	spec := toolCallSpec("read_file", map[string]any{"root_id": "work", "path": operand})
+	spec.audit = referenceAudit(string(fsapp.ReadOperation), operand)
+	spec.reference = func(files map[string]string) (resultReference, error) {
+		content, ok := files[operand]
+		if !ok {
+			return resultReference{}, fmt.Errorf("no reference content for %s", operand)
+		}
+		return readReference(content)
+	}
+	return spec
+}
+
+func referenceListCall(operand string) requestSpec {
+	spec := toolCallSpec("list_directory", map[string]any{"root_id": "work", "path": operand})
+	spec.audit = referenceAudit(string(fsapp.ListOperation), operand)
+	spec.reference = func(files map[string]string) (resultReference, error) {
+		return directoryReference(operand, files)
+	}
+	return spec
+}
+
 func referenceWorkflows() []workflowDefinition {
 	pathChecks := []requestSpec{initializeSpec()}
 	reads := []requestSpec{initializeSpec()}
 	for index := 0; index < 10; index++ {
 		path := fmt.Sprintf("path-checks/entry-%02d.txt", index)
-		pathChecks = append(pathChecks, toolCallSpec("get_path_info", map[string]any{"root_id": "work", "path": path}))
+		pathChecks = append(pathChecks, referencePathCall(path))
 		readPath := fmt.Sprintf("read-files/entry-%02d.txt", index)
-		reads = append(reads, toolCallSpec("read_file", map[string]any{"root_id": "work", "path": readPath}))
+		reads = append(reads, referenceReadCall(readPath))
 	}
 
 	return []workflowDefinition{
 		{name: "initialize", requests: []requestSpec{initializeSpec()}},
 		{name: "initialize_tools_list", requests: []requestSpec{initializeSpec(), toolsListSpec()}},
-		{name: "get_path_info_existing", requests: []requestSpec{initializeSpec(), toolCallSpec("get_path_info", map[string]any{"root_id": "work", "path": "existing.txt"})}},
-		{name: "get_path_info_missing", requests: []requestSpec{initializeSpec(), toolCallSpec("get_path_info", map[string]any{"root_id": "work", "path": "missing.txt"})}},
-		{name: "read_file_small", requests: []requestSpec{initializeSpec(), toolCallSpec("read_file", map[string]any{"root_id": "work", "path": "small.txt"})}},
-		{name: "read_file_64kib", requests: []requestSpec{initializeSpec(), toolCallSpec("read_file", map[string]any{"root_id": "work", "path": "text-64kib.txt"})}},
-		{name: "list_directory_small", requests: []requestSpec{initializeSpec(), toolCallSpec("list_directory", map[string]any{"root_id": "work", "path": "small-dir"})}},
-		{name: "list_directory_500_entries", requests: []requestSpec{initializeSpec(), toolCallSpec("list_directory", map[string]any{"root_id": "work", "path": "large-dir"})}},
+		{name: "get_path_info_existing", requests: []requestSpec{initializeSpec(), referencePathCall("existing.txt")}},
+		{name: "get_path_info_missing", requests: []requestSpec{initializeSpec(), referencePathCall("missing.txt")}},
+		{name: "read_file_small", requests: []requestSpec{initializeSpec(), referenceReadCall("small.txt")}},
+		{name: "read_file_64kib", requests: []requestSpec{initializeSpec(), referenceReadCall("text-64kib.txt")}},
+		{name: "list_directory_small", requests: []requestSpec{initializeSpec(), referenceListCall("small-dir")}},
+		{name: "list_directory_500_entries", requests: []requestSpec{initializeSpec(), referenceListCall("large-dir")}},
 		{name: "multiple_path_checks", requests: pathChecks},
 		{name: "multiple_file_reads", requests: reads},
 	}
-}
-
-func addResultCounters(spec requestSpec, result json.RawMessage, counters *Counters) error {
-	if spec.Method != "tools/call" {
-		return nil
-	}
-	params, ok := spec.Params.(toolCallParams)
-	if !ok {
-		return fmt.Errorf("missing tools/call parameters for result counters")
-	}
-
-	counters.Calls++
-	var envelope toolResultEnvelope
-	if err := json.Unmarshal(result, &envelope); err != nil {
-		return fmt.Errorf("decode tools/call result counters")
-	}
-	if envelope.IsError != spec.expectToolError {
-		if spec.allowAccessDenied && params.Name == "write_file" && envelope.accessDenied() {
-			return nil
-		}
-		return fmt.Errorf("%s returned isError=%t, expected %t", params.Name, envelope.IsError, spec.expectToolError)
-	}
-	if envelope.IsError {
-		return nil
-	}
-	if len(envelope.StructuredContent) == 0 {
-		return fmt.Errorf("decode tools/call result counters")
-	}
-
-	var shape struct {
-		Size    *uint64           `json:"size"`
-		Entries []json.RawMessage `json:"entries"`
-	}
-	if err := json.Unmarshal(envelope.StructuredContent, &shape); err != nil {
-		return fmt.Errorf("decode structured result counters: %w", err)
-	}
-	// The read_file contract reports the raw byte count in size in both the
-	// legacy and split result. Other tools use size for different metadata.
-	if params.Name == "read_file" {
-		if shape.Size == nil {
-			return fmt.Errorf("read_file result counters require a size")
-		}
-		counters.ReadBytes += *shape.Size
-	}
-	if shape.Entries != nil {
-		counters.Entries += uint64(len(shape.Entries))
-	}
-	return nil
 }
 
 func decodeToolsList(result json.RawMessage) (tools int, schemas int, err error) {

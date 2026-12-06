@@ -28,7 +28,41 @@ func loadValidatedBaselineArtifact(artifactPath string, budgetPath string) (Resu
 	if err := validateArtifactBudgets(artifactName, budgetPath, result); err != nil {
 		return Result{}, nil, err
 	}
+	if err := validateV1DeterministicCounters(filepath.Join(filepath.Dir(budgetPath), "workflows.json"), result); err != nil {
+		return Result{}, nil, fmt.Errorf("artifact %s historical workflow counters: %w", artifactName, err)
+	}
 	return result, raw, nil
+}
+
+func validateV1DeterministicCounters(path string, result Result) error {
+	catalog, err := loadV1WorkflowCatalog(path)
+	if err != nil {
+		return err
+	}
+	for _, spec := range catalog.Workflows {
+		for _, got := range result.Workflows {
+			if got.Name != spec.Name {
+				continue
+			}
+			for _, metric := range []struct {
+				name string
+				want *uint64
+				got  MetricSummary
+			}{
+				{"read_bytes", spec.ExpectedReadBytes, got.ReadBytes},
+				{"entries", spec.ExpectedEntries, got.Entries},
+			} {
+				if metric.want != nil {
+					value := *metric.want
+					expected := MetricSummary{Samples: got.Repetitions, Min: value, P50: value, P95: value, Max: value}
+					if metric.got != expected {
+						return fmt.Errorf("%s %s differs from the V1 fixture expectation %d", spec.Name, metric.name, value)
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func benchmarkReadError(area string, path string, err error) error {
@@ -65,12 +99,16 @@ func validateArtifactBudgets(artifactName string, budgetPath string, result Resu
 }
 
 func validateBaselineSchemaInvariants(result Result) error {
-	if result.SchemaVersion != ResultSchemaVersion {
+	if result.SchemaVersion != ResultSchemaVersion || result.SemanticEvidence != nil {
 		return fmt.Errorf("schema_version=%q, want %q", result.SchemaVersion, ResultSchemaVersion)
 	}
 	if result.BenchmarkSuiteVersion != BenchmarkSuiteVersion || result.WorkflowCatalogVersion != WorkflowCatalogVersion || result.CorpusVersion != CorpusVersion {
 		return fmt.Errorf("benchmark version provenance is invalid")
 	}
+	return validateArtifactMeasurements(result, BudgetSchemaVersion)
+}
+
+func validateArtifactMeasurements(result Result, budgetVersion string) error {
 	if result.Project != "flashgate-mcp" {
 		return fmt.Errorf("project=%q, want flashgate-mcp", result.Project)
 	}
@@ -135,7 +173,7 @@ func validateBaselineSchemaInvariants(result Result) error {
 			return err
 		}
 	}
-	if result.BudgetEvaluation.SchemaVersion != BudgetSchemaVersion || result.BudgetEvaluation.HardFailures < 0 || result.BudgetEvaluation.SoftWarnings < 0 {
+	if result.BudgetEvaluation.SchemaVersion != budgetVersion || result.BudgetEvaluation.HardFailures < 0 || result.BudgetEvaluation.SoftWarnings < 0 {
 		return fmt.Errorf("budget_evaluation violates the schema")
 	}
 	return nil

@@ -1,0 +1,37 @@
+{
+  "version": "flashgate-benchmark-workflows/v2",
+  "workflows": [
+    {"name":"initialize","steps":["initialize","notifications/initialized"],"calls":0,"payload_bytes":0,"entries":0},
+    {"name":"initialize_tools_list","steps":["initialize","notifications/initialized","tools/list"],"calls":0,"payload_bytes":0,"entries":0},
+    {"name":"get_path_info_existing","steps":["initialize","notifications/initialized","tools/call:get_path_info(existing.txt)"],"calls":1,"payload_bytes":0,"entries":0},
+    {"name":"get_path_info_missing","steps":["initialize","notifications/initialized","tools/call:get_path_info(missing.txt)"],"calls":1,"payload_bytes":0,"entries":0},
+    {"name":"read_file_small","steps":["initialize","notifications/initialized","tools/call:read_file(small.txt)"],"calls":1,"payload_bytes":26,"entries":0},
+    {"name":"read_file_64kib","steps":["initialize","notifications/initialized","tools/call:read_file(text-64kib.txt)"],"calls":1,"payload_bytes":65536,"entries":0},
+    {"name":"list_directory_small","steps":["initialize","notifications/initialized","tools/call:list_directory(small-dir)"],"calls":1,"payload_bytes":0,"entries":3},
+    {"name":"list_directory_500_entries","steps":["initialize","notifications/initialized","tools/call:list_directory(large-dir)"],"calls":1,"payload_bytes":0,"entries":500},
+    {
+      "name": "multiple_path_checks",
+      "steps": [
+        "initialize", "notifications/initialized",
+        "tools/call:get_path_info(path-checks/entry-00.txt)", "tools/call:get_path_info(path-checks/entry-01.txt)",
+        "tools/call:get_path_info(path-checks/entry-02.txt)", "tools/call:get_path_info(path-checks/entry-03.txt)",
+        "tools/call:get_path_info(path-checks/entry-04.txt)", "tools/call:get_path_info(path-checks/entry-05.txt)",
+        "tools/call:get_path_info(path-checks/entry-06.txt)", "tools/call:get_path_info(path-checks/entry-07.txt)",
+        "tools/call:get_path_info(path-checks/entry-08.txt)", "tools/call:get_path_info(path-checks/entry-09.txt)"
+      ],
+      "calls": 10, "payload_bytes": 0, "entries": 0
+    },
+    {
+      "name": "multiple_file_reads",
+      "steps": [
+        "initialize", "notifications/initialized",
+        "tools/call:read_file(read-files/entry-00.txt)", "tools/call:read_file(read-files/entry-01.txt)",
+        "tools/call:read_file(read-files/entry-02.txt)", "tools/call:read_file(read-files/entry-03.txt)",
+        "tools/call:read_file(read-files/entry-04.txt)", "tools/call:read_file(read-files/entry-05.txt)",
+        "tools/call:read_file(read-files/entry-06.txt)", "tools/call:read_file(read-files/entry-07.txt)",
+        "tools/call:read_file(read-files/entry-08.txt)", "tools/call:read_file(read-files/entry-09.txt)"
+      ],
+      "calls": 10, "payload_bytes": 260, "entries": 0
+    }
+  ]
+}
