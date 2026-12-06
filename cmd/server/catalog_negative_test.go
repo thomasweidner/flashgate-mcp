@@ -72,7 +72,7 @@ func catalogTestRegistry(t *testing.T, root string, p catalogProfileCase, versio
 		capability.RiskRead: "read", capability.RiskMutation: "mutation", capability.RiskHigh: "high",
 	}[p.ceiling]
 	grants := canonicalMCP(t, p.grants)
-	settings := fmt.Sprintf("work.access = %s\n[profiles]\nactive = 'fixture'\nmax_risk = %q\n[profiles.fixture]\ngrants = %s\n",
+	settings := fmt.Sprintf("work.allowed_capabilities = %s\n[profiles]\nbase_profile_id = 'fixture'\nmax_risk = %q\n[profiles.fixture]\nallowed_capabilities = %s\n",
 		rootRights, ceiling, grants)
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: writeConfig(t, configDocument(t, root, settings))})
 	if err != nil {

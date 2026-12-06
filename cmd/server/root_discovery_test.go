@@ -96,15 +96,15 @@ func TestNamedRootDiscoveryWire(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/write=%v", version, writable), func(t *testing.T) {
 				root := t.TempDir()
 				host := quotedConfigPath(t, root)
-				settings := "work.access = ['files.read', 'files.write']\n" +
-					"work.title = 'work'\nalpha.path = " + host + "\nalpha.policy = 'private_policy'\n" +
+				settings := "work.allowed_capabilities = ['files.read', 'files.write']\n" +
+					"work.title = 'work'\nalpha.path = " + host + "\nalpha.policy_id = 'private_policy'\n" +
 					"alpha.max_file_size = 4096\n" +
-					"hidden.path = " + host + "\nhidden.title = 'concealed title'\nhidden.access = []\n" +
-					"incoming.path = " + host + "\nincoming.title = 'Incoming <&>'\nincoming.access = ['files.write']\n" +
-					"incoming.allowed_extensions = []\nincoming.allow_extensionless = true\n" +
+					"hidden.path = " + host + "\nhidden.title = 'concealed title'\nhidden.allowed_capabilities = []\n" +
+					"incoming.path = " + host + "\nincoming.title = 'Incoming <&>'\nincoming.allowed_capabilities = ['files.write']\n" +
+					"incoming.allowed_extensions = []\nincoming.allow_files_without_extension = true\n" +
 					profileSettings(!writable) +
-					"[policy.private_policy]\naccess = ['files.read']\nmax_file_size = 8192\n" +
-					"allowed_extensions = ['.txt']\nfollow_symlinks = true\nexcluded = ['protected-name']\n"
+					"[policy.private_policy]\nallowed_capabilities = ['files.read']\nmax_file_size = 8192\n" +
+					"allowed_extensions = ['.txt']\nfollow_symbolic_links = true\nexcluded_paths = ['protected-name']\n"
 				var acquisitions atomic.Int64
 				r := discoveryRouter(t, version, root, settings, &acquisitions)
 
@@ -209,8 +209,8 @@ func checkListRootsResultLimit(t *testing.T, version string) {
 	t.Helper()
 	root := t.TempDir()
 	host := quotedConfigPath(t, root)
-	settings := "work.access = []\nalpha.path = " + host + "\nalpha.title = 'Alpha \"<&>\"'\n" +
-		"beta.path = " + host + "\nhidden.path = " + host + "\nhidden.access = []\nhidden.max_result_size = 1\n" +
+	settings := "work.allowed_capabilities = []\nalpha.path = " + host + "\nalpha.title = 'Alpha \"<&>\"'\n" +
+		"beta.path = " + host + "\nhidden.path = " + host + "\nhidden.allowed_capabilities = []\nhidden.max_result_size = 1\n" +
 		"zeta.path = " + host + "\n"
 	var acquisitions atomic.Int64
 	const firstArgs = `{"limit":2}`
@@ -249,7 +249,7 @@ func checkListRootsResultLimit(t *testing.T, version string) {
 func TestNamedRootDiscoveryEmptyAndFullPagination(t *testing.T) {
 	root, version := t.TempDir(), revision.ProductionPolicy().Supported()[0]
 	var acquisitions atomic.Int64
-	empty := discoveryRouter(t, version, root, "work.access = []\n", &acquisitions)
+	empty := discoveryRouter(t, version, root, "work.allowed_capabilities = []\n", &acquisitions)
 	page := discoveryObject[rootdiscovery.Page](t, discoveryCall(t, empty, version, "list_roots", "{}"))
 	if page.Roots == nil || len(page.Roots) != 0 || page.Next != "" {
 		t.Fatalf("authorized empty view: %+v", page)

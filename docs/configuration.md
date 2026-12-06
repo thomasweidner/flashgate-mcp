@@ -1,6 +1,6 @@
 # Runtime configuration
 
-FlashGate reads one UTF-8 TOML file at startup. Use the [complete template](flashgate-config.toml)
+FlashGate reads one UTF-8 TOML file at startup. Use the [configuration template](flashgate-config.toml)
 and set `files.work.path` to an existing absolute data directory that you
 intend to expose. The template uses the default `read` profile.
 In a Windows basic TOML string, use forward slashes or
@@ -15,7 +15,7 @@ Configure one table per root and select the default explicitly.
 
 ```toml
 [files]
-default_id = "work"
+default_root_id = "work"
 
 [files.work]
 path = 'C:\FlashGate\Work'
@@ -26,8 +26,8 @@ path = 'D:\Archive'
 ```
 
 Root IDs are case-sensitive and match `^[a-z][a-z0-9_]{0,63}$`. The keys
-`default_id` and the global size and entry settings below are reserved,
-as is the former `roots` namespace. The default
+`default_root_id` and the global size and entry settings below are reserved.
+The former `default_id` and `roots` keys are also reserved. The default
 must name a configured ID exactly. Up to 256 roots fit within the configuration
 contract, subject to the 64 KiB document limit. Every path must be an
 existing absolute directory that passes PathGuard and native protection
@@ -40,7 +40,7 @@ With an absent title or a title identical to the ID, clients display the ID.
 Filesystem operations still require an exact configured ID and relative path
 for every operand. Clients can discover usable IDs through
 [named-root discovery](tools.md#named-root-discovery).
-The [migration guide](migration.md#flat-toml-and-root-capabilities) covers
+The [migration guide](migration.md#public-identifier-cutover) covers
 upgrading an existing TOML deployment.
 
 The flat root configuration uses these logical field groups.
@@ -48,14 +48,14 @@ The flat root configuration uses these logical field groups.
 | Group | Root configuration or effective values | Public discovery |
 |---|---|---|
 | `identity` | Root ID and `title` | Standard summary |
-| `access` | Per-root `access` | Effective usage and capability IDs |
+| `access` | Per-root `allowed_capabilities` | Effective usage and capability IDs |
 | `limits` | Root sizes and effective global entry caps | Optional applicable fields |
-| `file_types` | `allowed_extensions`, `allow_extensionless` | Optional |
-| `link_policy` | `follow_symlinks` | Optional |
-| `exclusions` | `excluded` | Internal |
-| `execution` | `allow_process_cwd` | Internal |
+| `file_types` | `allowed_extensions`, `allow_files_without_extension` | Optional |
+| `link_policy` | `follow_symbolic_links` | Optional |
+| `exclusions` | `excluded_paths` | Internal |
+| `execution` | `allow_process_working_directory` | Internal |
 | `location` | `path` | Internal |
-| `policy` | `policy` reference | Internal |
+| `policy` | `policy_id` reference | Internal |
 | `backend` | Future backend selection | Internal |
 | `cloud_policy` | Future materialization, hydration, and sync policy | BL-345 |
 | `cross_root` | Future directed relationships | BL-376 |
@@ -69,13 +69,13 @@ and proves a public disclosure contract.
 
 Use `[policy.<name>]` to define a reusable policy in the same TOML file.
 Names match `^[a-z][a-z0-9_]{0,63}$` and are referenced exactly. A definition
-grants nothing by itself. A resource can reference one policy with `policy` and
+grants nothing by itself. A resource can reference one policy with `policy_id` and
 applies the fields supported by its resource type. Its explicit values override
 the referenced fields individually. Lists replace the whole value. References
 between policies are unsupported.
 
 Filesystem roots support [link policy](#symlinks-and-reparse-points), [file-type restrictions](#file-types), the five [resource limits](#resource-limits) and
-`access`, a list of unique full capability IDs that apply to filesystem
+`allowed_capabilities`, a list of unique full capability IDs that apply to filesystem
 roots. Omit the field at both levels for `["files.read"]`. Specify
 `[]` to grant no root rights, including when overriding a named policy. Unknown
 references or fields, duplicate definitions or rights, and invalid types or
@@ -83,22 +83,22 @@ values fail startup, including in unused policies.
 
 ```toml
 [policy.workspace]
-access = ["files.read", "files.write"]
+allowed_capabilities = ["files.read", "files.write"]
 
 [files]
-default_id = "documents"
+default_root_id = "documents"
 
 [files.documents]
 path = 'C:\Documents'
 
 [files.projects]
 path = 'C:\Projects'
-policy = "workspace"
+policy_id = "workspace"
 
 [files.archive]
 path = 'D:\Archive'
-policy = "workspace"
-access = ["files.read"]
+policy_id = "workspace"
+allowed_capabilities = ["files.read"]
 ```
 
 The filesystem access list accepts `files.read`, `files.write` and
@@ -114,7 +114,7 @@ ceiling. Existing write deployments can follow the
 
 ## Symlinks and reparse points
 
-`follow_symlinks` is a strict boolean supported only by named policies and
+`follow_symbolic_links` is a strict boolean supported only by named policies and
 root tables. An explicit root value replaces the inherited value, including
 false replacing true. Omission at both levels means false. Resolve each
 effective value once during startup; even unused policy definitions must be
@@ -123,17 +123,17 @@ functional capabilities.
 
 ```toml
 [policy.workspace]
-access = ["files.read", "files.write"]
-follow_symlinks = false
+allowed_capabilities = ["files.read", "files.write"]
+follow_symbolic_links = false
 
 [files.projects]
 path = 'C:\Projects'
-policy = "workspace"
+policy_id = "workspace"
 
 [files.archive]
 path = 'D:\Archive'
-policy = "workspace"
-follow_symlinks = true
+policy_id = "workspace"
+follow_symbolic_links = true
 ```
 
 False denies link traversal, including linked parents. Listings omit denied
@@ -159,23 +159,23 @@ See [tool semantics](tools.md#link-and-native-effect-semantics), the
 
 ## Process working directories
 
-Set `allow_process_cwd` only in a named policy or a root table. It accepts
+Set `allow_process_working_directory` only in a named policy or a root table. It accepts
 the TOML booleans `true` and `false` and defaults to `false`. A root inherits
 the named-policy value when its field is absent. An explicit root boolean
 overrides it independently of link policy, exclusions, access and limits.
 
 ```toml
 [policy.execution_workspace]
-allow_process_cwd = true
+allow_process_working_directory = true
 
 [files.work]
 path = "/srv/flashgate/work"
-policy = "execution_workspace"
+policy_id = "execution_workspace"
 
 [files.archive]
 path = "/srv/flashgate/archive"
-policy = "execution_workspace"
-allow_process_cwd = false
+policy_id = "execution_workspace"
+allow_process_working_directory = false
 ```
 
 An internal working-directory operand names the exact root and a relative
@@ -188,7 +188,7 @@ The current tools have no process-launch route.
 
 ## File types
 
-Set `allowed_extensions` and `allow_extensionless` only in a named policy or
+Set `allowed_extensions` and `allow_files_without_extension` only in a named policy or
 a root table. They are additional restrictions, independent of root access,
 profile grants, PathGuard, configuration protection and resource limits.
 With both fields absent at both levels, existing configurations have no
@@ -197,17 +197,17 @@ additional extension restriction, including for extensionless files.
 ```toml
 [policy.documents]
 allowed_extensions = [".txt", ".md", ".tar.gz"]
-allow_extensionless = false
+allow_files_without_extension = false
 
 [files.work]
 path = "/srv/flashgate/work"
-policy = "documents"
+policy_id = "documents"
 
 [files.other]
 path = "/srv/flashgate/other"
-policy = "documents"
+policy_id = "documents"
 allowed_extensions = "unrestricted"
-allow_extensionless = true
+allow_files_without_extension = true
 ```
 
 Each absent root field independently inherits its policy field. A root list
@@ -256,22 +256,22 @@ see [tool semantics](tools.md#file-type-enforcement).
 
 ```toml
 [files]
-default_id = "work"
+default_root_id = "work"
 
 [policy.workspace]
-excluded = ["A/X", "logs/my*.log", "reports/report-202?.pdf"]
+excluded_paths = ["A/X", "logs/my*.log", "reports/report-202?.pdf"]
 
 [files.work]
 path = "/srv/flashgate/work"
-policy = "workspace"
+policy_id = "workspace"
 
 [files.other]
 path = "/srv/flashgate/other"
-policy = "workspace"
-excluded = []
+policy_id = "workspace"
+excluded_paths = []
 ```
 
-Set `excluded` in a named policy or a root table. Omit it on a root to
+Set `excluded_paths` in a named policy or a root table. Omit it on a root to
 inherit the policy's list, with an empty list when no policy value applies.
 An explicit root list replaces the whole inherited list. In the example,
 `files.other` clears its inherited list. Any effective exclusion from
@@ -347,7 +347,7 @@ otherwise bytes. Thus all spellings of 10485760 bytes become `10 MiB`, and
 1536 bytes becomes `1536 B`. Its output roundtrips exactly. BL-373 must reuse
 this formatter. Startup normalizes in memory and never rewrites the file.
 
-Client `read_file.maxBytes` can only tighten the global, root, file and scan
+Client `read_file.max_bytes` can only tighten the global, root, file and scan
 bounds. `list_roots` applies the smallest effective root result limit among
 the roots returned on the current page. The limit covers the complete MCP
 success result including the continuation, escaping and revision fields.
@@ -371,24 +371,24 @@ revision. A granted capability alone cannot expose a new tool.
 
 ```toml
 [profiles]
-active = "dev"
-include = ["changes"]
+base_profile_id = "dev"
+additional_profile_ids = ["changes"]
 max_risk = "mutation"
 
 [profiles.dev]
-grants = ["files.read"]
+allowed_capabilities = ["files.read"]
 
 [profiles.changes]
-grants = ["files.write"]
+allowed_capabilities = ["files.write"]
 ```
 
 Profile IDs match `^[a-z][a-z0-9_]{0,63}$`. The built-ins `read` and `write`,
-the options `active`, `include`, `max_risk`, and the former `definitions`
-namespace are reserved.
+the options `base_profile_id`, `additional_profile_ids` and `max_risk`,
+and the former keys `active`, `include` and `definitions` are reserved.
 Each definition requires an explicit array of exact, unique [capability IDs](adr/capability-profiles.md#functional-capability-contract).
 An empty array contributes zero rights. Every definition is validated,
-including inactive definitions. `include` selects distinct additional
-profiles only when `active` is explicit. The union is independent of order.
+including inactive definitions. `additional_profile_ids` selects distinct additional
+profiles only when `base_profile_id` is explicit. The union is independent of order.
 Definitions contain grants only and cannot include other profiles.
 
 `max_risk = "read"` restricts an otherwise writable configuration to read
@@ -465,17 +465,19 @@ remain milliseconds.
 | Key | Type and runtime default | Effect |
 |---|---|---|
 | `runtime.mode` | String, host-selected (`"stdio"` in the current executable) | Must match the bound runtime role. |
-| `files.default_id` | Required string | Must name an existing root ID. Tool calls provide their own explicit IDs. |
+| `files.default_root_id` | Required string | Must name an existing root ID. Tool calls provide their own explicit IDs. |
 | `files.<id>.path` | Required string per root | Existing absolute data directory, subject to PathGuard. |
-| `files.<id>.policy` | Optional policy name | Reference one named policy. |
-| `files.<id>.access` | Optional capability ID array | Replace the referenced access list. Missing access at both levels defaults to `["files.read"]`. |
-| `policy.<name>.access` | Optional rights array | Supply shared filesystem rights for roots that reference the policy. |
+| `files.<id>.title` | Optional display string | Shown to callers authorized for the root. |
+| `files.<id>.policy_id` | Optional policy name | Reference one named policy. |
+| `files.<id>.allowed_capabilities` | Optional capability ID array | Replace the referenced access list. Missing access at both levels defaults to `["files.read"]`. |
+| `policy.<name>.allowed_capabilities` | Optional rights array | Supply shared filesystem rights for roots that reference the policy. |
+| `policy.<name>.excluded_paths`, `files.<id>.excluded_paths` | Optional pattern array | Inherit the policy list or replace it in full. An explicit empty list clears it for that root. |
 | `policy.<name>.allowed_extensions`, `files.<id>.allowed_extensions` | Optional extension array or exact `"unrestricted"` | Independent per-field inheritance; absent is unrestricted, `[]` denies suffixed names. |
-| `policy.<name>.allow_extensionless`, `files.<id>.allow_extensionless` | Optional boolean | Inherit independently; default true with absent/unrestricted extensions, false with a list. |
-| `profiles.active` | String, `"read"` | Select a built-in or validated custom base profile. |
-| `profiles.include` | Array of strings, empty | Explicit composition with additional distinct grant sets. Requires explicit `active`. |
+| `policy.<name>.allow_files_without_extension`, `files.<id>.allow_files_without_extension` | Optional boolean | Inherit independently; default true with absent/unrestricted extensions, false with a list. |
+| `profiles.base_profile_id` | String, `"read"` | Select a built-in or validated custom base profile. |
+| `profiles.additional_profile_ids` | Array of strings, empty | Explicit composition with additional distinct grant sets. Requires explicit `base_profile_id`. |
 | `profiles.max_risk` | String, `"mutation"` | Operation risk ceiling. Accepts `"read"`, `"mutation"`, or explicit `"high"`. |
-| `profiles.<id>.grants` | Required array of capability IDs per definition | Declare the custom profile's exact grants. |
+| `profiles.<id>.allowed_capabilities` | Required array of capability IDs per definition | Declare the custom profile's exact grants. |
 | `files.max_file_size` | Size, 10485760 | Maximum file content for read, write and copy. |
 | `files.max_write_size` | Size, 10485760 | Maximum complete write or copied content. |
 | `files.max_scan_size` | Size, 10485760 | Maximum inspected content/name bytes per operation. |
@@ -486,13 +488,13 @@ remain milliseconds.
 | `files.max_delete_entries` | Integer, 1000 | Maximum entries for recursive deletion. |
 | `security.allow_hidden_files` | Boolean, `false` | Allows dot-prefixed data paths subject to other checks. |
 | `security.allow_unc_paths` | Boolean, `false` | Allows a UNC data root subject to other checks. |
-| `policy.<name>.follow_symlinks`, `files.<id>.follow_symlinks` | Boolean, `false` | Root override replaces the named-policy value; supported relative in-root links only. |
-| `policy.<name>.allow_process_cwd`, `files.<id>.allow_process_cwd` | Boolean, `false` | Independently inherited root permission to select an eligible process working directory. |
+| `policy.<name>.follow_symbolic_links`, `files.<id>.follow_symbolic_links` | Boolean, `false` | Root override replaces the named-policy value; supported relative in-root links only. |
+| `policy.<name>.allow_process_working_directory`, `files.<id>.allow_process_working_directory` | Boolean, `false` | Independently inherited root permission to select an eligible process working directory. |
 | `protocol.max_message_size` | Size, 16777216 | Maximum inbound JSON-RPC message, including newline. |
 | `protocol.max_argument_size` | Size, 12582912 | Maximum tool call params or arguments. |
 | `protocol.max_response_size` | Size, 16777216 | Maximum serialized JSON-RPC response, including newline. |
 | `logging.level` | String, `"off"` | Select `"debug"` for optional diagnostics. |
-| `logging.sink` | String, `"stderr"` | The current supported sink. Stdout carries MCP only. |
+| `logging.target` | String, `"stderr"` | The only supported diagnostics target. Stdout carries MCP only. |
 | `logging.format` | String, `"text"` | Select `"json"` for one JSON object per diagnostic line. |
 | `logging.max_record_size` | Size, 4096 | 128 to 65536 bytes per emitted record, including its newline. |
 | `logging.max_records` | Integer, 10000 | 1 to 1000000 diagnostic records per process. |
@@ -532,6 +534,109 @@ settings. Durations accept a positive integer followed by a space and `ms`,
 `risk:read`, `risk:mutation`, and `risk:high` when present in the declaration
 set. Unknown, duplicate or incompatible selectors fail configuration
 validation.
+
+## Complete STDIO example
+
+Set both paths to existing absolute data directories. This example composes
+a read base with a custom write grant, then applies an independent root
+policy to each operand. The root `archive` overrides the shared capability,
+extension and size settings. It inherits the shared exclusions. Use the
+[starter template](flashgate-config.toml) for the read-only default.
+
+```toml
+[runtime]
+mode = "stdio"
+
+[files]
+default_root_id = "work"
+max_file_size = "10 MiB"
+max_write_size = "10 MiB"
+max_scan_size = "10 MiB"
+max_result_size = "16 MiB"
+max_temp_size = "10 MiB"
+max_list_entries = 1000
+max_delete_entries = 1000
+
+[files.work]
+path = "/srv/flashgate/work"
+title = "Work documents"
+policy_id = "documents"
+allow_process_working_directory = false
+follow_symbolic_links = false
+
+[files.archive]
+path = "/srv/flashgate/archive"
+title = "Read-only archive"
+policy_id = "documents"
+allowed_capabilities = ["files.read"]
+allowed_extensions = "unrestricted"
+allow_files_without_extension = true
+max_file_size = 1048576
+
+[policy.documents]
+allowed_capabilities = ["files.read", "files.write"]
+excluded_paths = ["private", "logs/my*.log"]
+allowed_extensions = [".txt", ".md"]
+allow_files_without_extension = false
+allow_process_working_directory = false
+follow_symbolic_links = false
+max_file_size = "2 MiB"
+max_write_size = "2 MiB"
+max_scan_size = "4 MiB"
+max_result_size = "4 MiB"
+max_temp_size = "2 MiB"
+
+[profiles]
+base_profile_id = "read"
+additional_profile_ids = ["changes"]
+max_risk = "mutation"
+
+[profiles.changes]
+allowed_capabilities = ["files.write"]
+
+[security]
+allow_hidden_files = false
+allow_unc_paths = false
+
+[protocol]
+max_message_size = "16 MiB"
+max_argument_size = "12 MiB"
+max_response_size = "16 MiB"
+
+[endpoints]
+windows_pipe_name = ""
+linux_socket_path = ""
+connect_timeout_ms = 5000
+request_timeout_ms = 30000
+shutdown_timeout_ms = 5000
+max_frame_size = "16 MiB"
+ipc_version = 1
+fallback = "disabled"
+
+[logging]
+level = "off"
+target = "stderr"
+format = "text"
+max_record_size = "4 KiB"
+max_records = 10000
+
+[audit]
+enabled = true
+failure_policy = "operation_first"
+store_path = ""
+max_store_size = "256 MiB"
+max_segment_size = "16 MiB"
+retention = "30 d"
+max_event_size = "4 KiB"
+max_queue_events = 1024
+max_queue_size = "4 MiB"
+max_batch_events = 128
+max_batch_size = "256 KiB"
+flush_interval = "100 ms"
+flush_timeout = "2 s"
+required_intent_timeout = "2 s"
+required_operations = []
+```
 
 ## Managed runtime contract
 

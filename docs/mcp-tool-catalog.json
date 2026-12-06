@@ -11,7 +11,7 @@
       "runtimeOutputSchema": true
     },
     "rootConfiguration": {
-      "tomlKey": "files.default_id",
+      "tomlKey": "files.default_root_id",
       "rootPathTomlKey": "files.<id>.path",
       "pathMode": "relative tool paths with an explicit configured root ID for each operand",
       "required": true,
@@ -20,7 +20,7 @@
       "maximumRoots": 256
     },
     "profileConfiguration": {
-      "activeTomlKey": "profiles.active",
+      "activeTomlKey": "profiles.base_profile_id",
       "default": "read",
       "builtinGrants": {
         "read": ["files.read"],
@@ -70,7 +70,7 @@
                 "name": {
                   "type": "string"
                 },
-                "isDir": {
+                "is_dir": {
                   "type": "boolean"
                 },
                 "size": {
@@ -79,7 +79,7 @@
               },
               "required": [
                 "name",
-                "isDir",
+                "is_dir",
                 "size"
               ],
               "additionalProperties": false
@@ -120,7 +120,7 @@
             "minLength": 1,
             "description": "Relative file path."
           },
-          "maxBytes": {
+          "max_bytes": {
             "type": "integer",
             "minimum": 1,
             "description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error."
@@ -202,7 +202,7 @@
               "name": {
                 "type": "string"
               },
-              "isDir": {
+              "is_dir": {
                 "type": "boolean"
               },
               "size": {
@@ -213,7 +213,7 @@
               "path",
               "exists",
               "name",
-              "isDir",
+              "is_dir",
               "size"
             ],
             "additionalProperties": false
@@ -704,26 +704,26 @@
                   "type": "string"
                 }
               },
-              "allow_extensionless": {
+              "allow_files_without_extension": {
                 "type": "boolean"
               }
             },
             "additionalProperties": false,
             "required": [
               "allowed_extensions",
-              "allow_extensionless"
+              "allow_files_without_extension"
             ]
           },
           "link_policy": {
             "type": "object",
             "properties": {
-              "follow_symlinks": {
+              "follow_symbolic_links": {
                 "type": "boolean"
               }
             },
             "additionalProperties": false,
             "required": [
-              "follow_symlinks"
+              "follow_symbolic_links"
             ]
           }
         },

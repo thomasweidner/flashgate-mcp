@@ -24,11 +24,11 @@ func TestWorkingDirectoryPolicyAndPathBinding(t *testing.T) {
 	}
 	source := filepath.Join(root, "active.toml")
 	r, catalog := workingDirectoryRegistry(t, source, "mutation", "['commands.run','files.read','files.write']",
-		rootTable(t, "work", root)+"policy='allowed'\nexcluded=['excluded']\n"+
-			rootTable(t, "blocked", filepath.Join(root, "inside"))+"policy='allowed'\nallow_process_cwd=false\n"+
-			rootTable(t, "exalias", filepath.Join(root, "excluded"))+"policy='allowed'\n"+
-			rootTable(t, "overlap", filepath.Join(root, "inside"))+"allow_process_cwd=true\n"+
-			"[policy.allowed]\nallow_process_cwd=true\n"+
+		rootTable(t, "work", root)+"policy_id='allowed'\nexcluded_paths=['excluded']\n"+
+			rootTable(t, "blocked", filepath.Join(root, "inside"))+"policy_id='allowed'\nallow_process_working_directory=false\n"+
+			rootTable(t, "exalias", filepath.Join(root, "excluded"))+"policy_id='allowed'\n"+
+			rootTable(t, "overlap", filepath.Join(root, "inside"))+"allow_process_working_directory=true\n"+
+			"[policy.allowed]\nallow_process_working_directory=true\n"+
 			"[audit]\nstore_path="+strconv.Quote(filepath.Join(root, "audit"))+"\n")
 	content, err := os.ReadFile(source)
 	if err != nil {
@@ -86,9 +86,9 @@ func TestWorkingDirectoryPolicyAndPathBinding(t *testing.T) {
 func TestWorkingDirectoryDispatchRequirements(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	document := rootTable(t, "work", root) + "allow_process_cwd=true\naccess=['files.read','files.write']\n" +
-		rootTable(t, "disabled", root) + "access=['files.write']\n" +
-		rootTable(t, "partial", root) + "allow_process_cwd=true\naccess=['files.read']\n"
+	document := rootTable(t, "work", root) + "allow_process_working_directory=true\nallowed_capabilities=['files.read','files.write']\n" +
+		rootTable(t, "disabled", root) + "allowed_capabilities=['files.write']\n" +
+		rootTable(t, "partial", root) + "allow_process_working_directory=true\nallowed_capabilities=['files.read']\n"
 	registry := func(ceiling, grants string) (*Registry, capability.Catalog) {
 		t.Helper()
 		return workingDirectoryRegistry(t, filepath.Join(t.TempDir(), "active.toml"), ceiling, grants, document)
@@ -168,7 +168,7 @@ func TestWorkingDirectoryRechecksObjectAfterEnforcementProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, catalog := workingDirectoryRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "mutation", "['commands.run','files.read']",
-		rootTable(t, "work", root)+"allow_process_cwd=true\n")
+		rootTable(t, "work", root)+"allow_process_working_directory=true\n")
 	operation := cwdOperation(t, catalog, capability.RiskRead, capability.CommandsRun)
 	read := cwdRequirement(t, catalog, capability.FilesRead)
 	err := r.PreflightProcessDispatch(WorkingDirectoryOperand{"work", "selected"}, operation, read,
@@ -199,7 +199,7 @@ func TestWorkingDirectoryRechecksRootAndParent(t *testing.T) {
 				t.Fatal(err)
 			}
 			registry, catalog := workingDirectoryRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "mutation",
-				"['commands.run','files.read']", rootTable(t, "work", root)+"allow_process_cwd=true\n")
+				"['commands.run','files.read']", rootTable(t, "work", root)+"allow_process_working_directory=true\n")
 			operation := cwdOperation(t, catalog, capability.RiskRead, capability.CommandsRun)
 			selection := WorkingDirectoryOperand{"work", relative}
 			requirement := cwdRequirement(t, catalog, capability.FilesRead)
@@ -226,9 +226,9 @@ func TestWorkingDirectoryRechecksRootAndParent(t *testing.T) {
 
 func workingDirectoryRegistry(t *testing.T, source, ceiling, grants, tables string) (*Registry, capability.Catalog) {
 	t.Helper()
-	testconfig.Write(t, source, []byte("[files]\ndefault_id='work'\n"+tables+
-		"[profiles]\nactive='execution'\nmax_risk='"+ceiling+"'\n"+
-		"[profiles.execution]\ngrants="+grants+"\n"))
+	testconfig.Write(t, source, []byte("[files]\ndefault_root_id='work'\n"+tables+
+		"[profiles]\nbase_profile_id='execution'\nmax_risk='"+ceiling+"'\n"+
+		"[profiles.execution]\nallowed_capabilities="+grants+"\n"))
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: source})
 	if err != nil {
 		t.Fatal(err)

@@ -187,14 +187,14 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 		name, settings string
 		writable       bool
 	}{
-		{"default", "[profiles.future]\ngrants = ['search.run', 'system.read']\n", false},
+		{"default", "[profiles.future]\nallowed_capabilities = ['search.run', 'system.read']\n", false},
 		{"explicit read ceiling", "[profiles]\nmax_risk = 'read'\n", false},
 		{"builtin write", profileSettings(false), true},
-		{"custom write", "[profiles]\nactive = 'dev'\n[profiles.dev]\ngrants = ['files.write', 'files.read']\n", true},
-		{"composed write", "[profiles]\nactive = 'read'\ninclude = ['changes']\n[profiles.changes]\ngrants = ['files.write']\n", true},
-		{"tightened write", "[profiles]\nactive = 'write'\nmax_risk = 'read'\n", false},
+		{"custom write", "[profiles]\nbase_profile_id = 'dev'\n[profiles.dev]\nallowed_capabilities = ['files.write', 'files.read']\n", true},
+		{"composed write", "[profiles]\nbase_profile_id = 'read'\nadditional_profile_ids = ['changes']\n[profiles.changes]\nallowed_capabilities = ['files.write']\n", true},
+		{"tightened write", "[profiles]\nbase_profile_id = 'write'\nmax_risk = 'read'\n", false},
 		{"high ceiling with default grants", "[profiles]\nmax_risk = 'high'\n", false},
-		{"high ceiling with write grants", "[profiles]\nactive = 'write'\nmax_risk = 'high'\n", true},
+		{"high ceiling with write grants", "[profiles]\nbase_profile_id = 'write'\nmax_risk = 'high'\n", true},
 	} {
 		for _, multiple := range []bool{false, true} {
 			variant := "one root"
@@ -203,7 +203,7 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 			}
 			t.Run(tc.name+"/"+variant, func(t *testing.T) {
 				root := t.TempDir()
-				settings := "work.access = ['files.read', 'files.write', 'search.run']\n" + tc.settings
+				settings := "work.allowed_capabilities = ['files.read', 'files.write', 'search.run']\n" + tc.settings
 				if multiple {
 					settings = "second.path = " + quotedConfigPath(t, t.TempDir()) + "\n" + settings
 				}
@@ -278,7 +278,7 @@ func TestStartupRejectsUnmeasuredExplicitGrants(t *testing.T) {
 		{"['files.read', 'processes.control']", "max_risk = 'high'\n"},
 		{"['files.read', 'files.write', 'processes.control']", "max_risk = 'high'\n"},
 	} {
-		path := writeConfig(t, configDocument(t, t.TempDir(), "[profiles]\nactive = 'private'\n"+tc.ceiling+"[profiles.private]\ngrants = "+tc.grants+"\n"))
+		path := writeConfig(t, configDocument(t, t.TempDir(), "[profiles]\nbase_profile_id = 'private'\n"+tc.ceiling+"[profiles.private]\nallowed_capabilities = "+tc.grants+"\n"))
 		var stdout, stderr bytes.Buffer
 		deps := defaultBootstrapDependencies(path)
 		exitCode := runMain(context.Background(), nil, &stdout, &stderr, func(ctx context.Context, _ string) error {

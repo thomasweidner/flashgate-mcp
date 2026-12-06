@@ -14,7 +14,7 @@ import (
 
 func configDocument(t testing.TB, root, settings string) string {
 	t.Helper()
-	return "[files]\ndefault_id = 'work'\nwork.path = " + quotedConfigPath(t, root) + "\n" + settings
+	return "[files]\ndefault_root_id = 'work'\nwork.path = " + quotedConfigPath(t, root) + "\n" + settings
 }
 
 func quotedConfigPath(t testing.TB, root string) string {
@@ -46,7 +46,7 @@ func profileSettings(readOnly bool) string {
 	if readOnly {
 		return ""
 	}
-	return "[profiles]\nactive = 'write'\n"
+	return "[profiles]\nbase_profile_id = 'write'\n"
 }
 
 func testRootRegistry(t *testing.T, root string, limits fs.Limits) *roots.Registry {
@@ -57,7 +57,7 @@ func testRootRegistry(t *testing.T, root string, limits fs.Limits) *roots.Regist
 
 func testRootProfile(t testing.TB, root string, limits fs.Limits, readOnly bool) (*roots.Registry, config.EffectiveProfile) {
 	t.Helper()
-	settings := fmt.Sprintf("work.access = ['files.read', 'files.write']\nmax_file_size = %d\nmax_write_size = %d\nmax_scan_size = %d\nmax_result_size = %d\nmax_temp_size = %d\nmax_list_entries = %d\nmax_delete_entries = %d\n", limits.MaxFileSize, limits.MaxWriteSize, limits.MaxScanSize, limits.MaxResultSize, limits.MaxTempSize, limits.MaxListEntries, limits.MaxDeleteEntries)
+	settings := fmt.Sprintf("work.allowed_capabilities = ['files.read', 'files.write']\nmax_file_size = %d\nmax_write_size = %d\nmax_scan_size = %d\nmax_result_size = %d\nmax_temp_size = %d\nmax_list_entries = %d\nmax_delete_entries = %d\n", limits.MaxFileSize, limits.MaxWriteSize, limits.MaxScanSize, limits.MaxResultSize, limits.MaxTempSize, limits.MaxListEntries, limits.MaxDeleteEntries)
 	path := writeConfig(t, configDocument(t, root, settings+profileSettings(readOnly)))
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: path})
 	if err != nil {

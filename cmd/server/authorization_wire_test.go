@@ -18,9 +18,9 @@ func TestProductionToolAuthorization(t *testing.T) {
 	source := filepath.Join(root, "config.toml")
 	rootPath := quotedConfigPath(t, root)
 	document := configDocument(t, root,
-		"work.access = ['files.read', 'files.write']\n"+
+		"work.allowed_capabilities = ['files.read', 'files.write']\n"+
 			"reader.path = "+rootPath+"\n"+
-			"writer.path = "+rootPath+"\nwriter.access = ['files.write']\n"+profileSettings(false))
+			"writer.path = "+rootPath+"\nwriter.allowed_capabilities = ['files.write']\n"+profileSettings(false))
 	testconfig.Write(t, source, []byte(document))
 	deps := defaultBootstrapDependencies(source)
 	cfg, err := deps.loadConfig()

@@ -164,6 +164,9 @@ var nativeSubtests = map[string]string{
 		snapshot-drift-description snapshot-drift-inputSchema snapshot-drift-name
 		snapshot-drift-outputSchema snapshot-drift-title unknown-capability`,
 	"TestMCPConformancePingSTDIO": "read write",
+	"TestMCPConformancePublicNameMutations": `
+		inspect_example/entry_id inspectExample/entry_id inspect/entry_id
+		inspect_example/entryId inspect_example/entry__id`,
 	"TestMCPConformanceSchema202012": `
 		bad-input-metaschema bad-output-metaschema catalog-drift
 		draft-keywords-and-format-annotation file-reference
@@ -187,7 +190,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "826a5a0543bea8dd763e5ca329930845753f706e65a49d73c22a7e1b5cfd18ba"
+const nativeSubtestSourceSHA256 = "6d77195c20587b483a2c1984d7181a400ddfd35685afbed403049537295a46a0"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

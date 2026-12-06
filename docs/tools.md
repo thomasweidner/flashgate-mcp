@@ -73,10 +73,10 @@ A valid unknown or hidden ID yields the same `not_found` error.
   `max_scan_size`, `max_result_size`, `max_list_entries`, and
   `max_delete_entries`. Sizes are exact integer bytes. Entry counts
   describe the applicable global limits on those operations.
-- `file_types` includes `allowed_extensions` and `allow_extensionless`.
+- `file_types` includes `allowed_extensions` and `allow_files_without_extension`.
   The extension list is `null` for unrestricted suffixes, `[]` when no
   suffixed names are allowed, or an array of allowed suffixes.
-- `link_policy` includes effective `follow_symlinks`. Native link and
+- `link_policy` includes effective `follow_symbolic_links`. Native link and
   reparse-point checks apply independently to the concrete operand.
 
 The tools project metadata from validated snapshots. Bounds that prevent a
@@ -86,7 +86,7 @@ internal policy and backend identities, and hidden roots remain private.
 ## Link and native effect semantics
 
 Every operation consumes the selected root's immutable
-[`follow_symlinks`](configuration.md#symlinks-and-reparse-points) value.
+[`follow_symbolic_links`](configuration.md#symlinks-and-reparse-points) value.
 The false default denies linked operands and parents. Listings omit them;
 stat returns the existing `invalid_path` denial rather than following a target or reporting it
 missing. True permits supported relative in-root links while absolute links,
@@ -222,7 +222,7 @@ Requires `root_id` and `path`. Use `.` to list the selected root directory.
 ```json
 {
   "entries": [
-    { "name": "tools.md", "isDir": false, "size": 123 }
+    { "name": "tools.md", "is_dir": false, "size": 123 }
   ]
 }
 ```
@@ -233,7 +233,7 @@ Exceeding either limit returns `limit_exceeded` without a partial listing.
 
 ## `read_file`
 
-Requires `root_id` and `path`. Optional `maxBytes` has a minimum of 1 and defaults to the server limit. A larger client value is capped at that limit.
+Requires `root_id` and `path`. Optional `max_bytes` has a minimum of 1 and defaults to the server limit. A larger client value is capped at that limit.
 
 The file must contain valid UTF-8. After JSON decoding, the text encodes to
 the original bytes, including any BOM, line endings, or control characters.
@@ -244,7 +244,7 @@ An empty file returns an empty string and size zero. Invalid UTF-8 returns
 {
   "root_id": "work",
   "path": "README.md",
-  "maxBytes": 4096
+  "max_bytes": 4096
 }
 ```
 
@@ -268,7 +268,7 @@ Existing path:
   "path": "README.md",
   "exists": true,
   "name": "README.md",
-  "isDir": false,
+  "is_dir": false,
   "size": 123
 }
 ```

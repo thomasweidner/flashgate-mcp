@@ -43,6 +43,8 @@ func TestMCPConformanceWireNegatives(t *testing.T) {
 			{"tools/call", `{"name":"unknown","arguments":{}}`, protocol.ErrInvalidParams},
 			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":42}}`, 0},
 			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":"seed.txt","unexpected":true}}`, 0},
+			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":"seed.txt","maxBytes":4}}`, 0},
+			{"tools/call", `{"name":"read_file","arguments":{"root_id":"work","path":"seed.txt","max_bytes":4,"maxBytes":4}}`, 0},
 		} {
 			response := mcpOperationWire(t, t.Context(), r, strings.NewReader(mcpRequest(test.method, test.params, version)), version)
 			if test.code == 0 {
@@ -105,7 +107,7 @@ func verifyUnsupportedToolLifecycle(t *testing.T) {
 
 func verifyStrictRequestAdmission(t *testing.T) {
 	root := t.TempDir()
-	path := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+profileSettings(false)))
+	path := writeConfig(t, configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+profileSettings(false)))
 	input := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"rejected","\u0070ath":"also-rejected","content":"x"}}}` + "\r\n" +
 		`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"notification","content":"x"}}}` + "\n" +
 		`{"jsonrpc":"2.0","id":90071992547409931234567890,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"admitted","content":"�"}}}` + "\n"
@@ -136,7 +138,7 @@ func verifyStrictRequestAdmission(t *testing.T) {
 
 func verifyBoundedResponseLoss(t *testing.T) {
 	root := t.TempDir()
-	path := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+profileSettings(false)))
+	path := writeConfig(t, configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+profileSettings(false)))
 	input := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"first","content":"persisted"}}}` + "\n" +
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"write_file","arguments":{"root_id":"work","path":"second","content":"do not dispatch"}}}` + "\n"
 	fault := errors.New("injected post-initialize write failure")
@@ -270,7 +272,7 @@ func TestMCPConformanceSTDIOProcess(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		settings := profileSettings(readOnly)
 		if !readOnly {
-			settings = "work.access = ['files.read', 'files.write']\n" + settings
+			settings = "work.allowed_capabilities = ['files.read', 'files.write']\n" + settings
 		}
 		configPath := writeConfig(t, configDocument(t, root, settings))
 		command := exec.CommandContext(ctx, executable, "-test.run=^TestMCPConformanceProcessHelper$", "--", configPath)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -22,7 +24,7 @@ func documentWithRoot(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return "[files]\ndefault_id = 'work'\nwork.path = " + string(value) + "\n"
+	return "[files]\ndefault_root_id = 'work'\nwork.path = " + string(value) + "\n"
 }
 
 func TestDecodeDefaultsAndValueSnapshots(t *testing.T) {
@@ -69,7 +71,7 @@ func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 		name, document string
 		category       ErrorCategory
 	}{
-		{"missing root", "[files]\ndefault_id = 'work'\n", CategoryMissingRoot},
+		{"missing root", "[files]\ndefault_root_id = 'work'\n", CategoryMissingRoot},
 		{"missing default", "[files.work]\npath = 'ignored'\n", CategoryMissingRoot},
 		{"empty default", strings.Replace(root, "'work'", "''", 1), CategoryMissingRoot},
 		{"unknown default", strings.Replace(root, "'work'", "'unknown'", 1), CategoryInvalidRoot},
@@ -79,10 +81,10 @@ func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 		{"whitespace", documentWithRoot(t, "   "), CategoryInvalidRoot},
 		{"relative root", documentWithRoot(t, "other"), CategoryInvalidRoot},
 		{"CWD", documentWithRoot(t, "."), CategoryInvalidRoot},
-		{"root type", "[files]\ndefault_id = 'work'\nwork.path = 42\n", CategoryInvalidConfig},
+		{"root type", "[files]\ndefault_root_id = 'work'\nwork.path = 42\n", CategoryInvalidConfig},
 		{"duplicate root path", root + "work.path = 'x'\n", CategoryInvalidConfig},
 		{"duplicate root table", root + "[files.work]\npath = 'x'\n", CategoryInvalidConfig},
-		{"duplicate default", root + "default_id = 'work'\n", CategoryInvalidConfig},
+		{"duplicate default", root + "default_root_id = 'work'\n", CategoryInvalidConfig},
 		{"missing secondary path", root + "[files.archive]\n", CategoryInvalidRoot},
 		{"relative secondary path", root + "archive.path = 'subdir'\n", CategoryInvalidRoot},
 		{"unknown root policy", root + "work.read_only = true\n", CategoryInvalidConfig},
@@ -90,15 +92,15 @@ func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 		{"legacy group", strings.Replace(root, "[files]", "[filesystem]", 1), CategoryInvalidConfig},
 		{"legacy group with named roots", root + "[filesystem]\n", CategoryInvalidConfig},
 		{"legacy CWD opt-in", root + "allow_cwd_root = true\n", CategoryInvalidConfig},
-		{"case alias", root + "[profiles]\nactive = 'read'\nActive = 'write'\n", CategoryInvalidConfig},
-		{"case alias in inline table", "files = { Default_ID = \"work\" }\n", CategoryInvalidConfig},
-		{"case alias in table header", "[Files]\ndefault_id = \"work\"\n", CategoryInvalidConfig},
+		{"case alias", root + "[profiles]\nbase_profile_id = 'read'\nBase_Profile_ID = 'write'\n", CategoryInvalidConfig},
+		{"case alias in inline table", "files = { Default_Root_ID = \"work\" }\n", CategoryInvalidConfig},
+		{"case alias in table header", "[Files]\ndefault_root_id = \"work\"\n", CategoryInvalidConfig},
 		{"case collision", root + "Work.path = 'x'\n", CategoryInvalidConfig},
 		{"empty unknown domain", root + "[capabilities]\n", CategoryInvalidConfig},
 		{"unknown policy", root + "[security]\nadmin = true\n", CategoryInvalidConfig},
 		{"unknown domain", root + "[capabilities]\nwrite = true\n", CategoryInvalidConfig},
 		{"duplicate table", root + "[files]\nmax_write_size = 1\n", CategoryInvalidConfig},
-		{"invalid boolean", root + "[security]\nfollow_symlinks = \"true\"\n", CategoryInvalidConfig},
+		{"invalid boolean", root + "[security]\nfollow_symbolic_links = \"true\"\n", CategoryInvalidConfig},
 		{"retired read-only key", root + "read_only = true\n", CategoryInvalidConfig},
 		{"zero limit", root + "max_write_size = 0\n", CategoryInvalidConfig},
 		{"fractional limit", root + "max_write_size = 1.0\n", CategoryInvalidConfig},
@@ -106,7 +108,7 @@ func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 		{"integer overflow", root + "[protocol]\nmax_argument_size = 9223372036854775808\n", CategoryInvalidConfig},
 		{"probe limit overflow", root + "max_file_size = 9223372036854775807\n", CategoryInvalidConfig},
 		{"future mode", root + "[runtime]\nmode = \"service\"\n", CategoryUnsupportedRuntime},
-		{"unsupported sink", root + "[logging]\nsink = \"journald\"\n", CategoryInvalidConfig},
+		{"unsupported logging target", root + "[logging]\ntarget = \"journald\"\n", CategoryInvalidConfig},
 		{"unsupported level", root + "[logging]\nlevel = \"trace\"\n", CategoryInvalidConfig},
 		{"unsupported format", root + "[logging]\nformat = \"yaml\"\n", CategoryInvalidConfig},
 		{"record cap", root + "[logging]\nmax_record_size = 2\n", CategoryInvalidConfig},
@@ -127,7 +129,7 @@ func TestDecodeNamedRootDefinitions(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	archive := root + string(filepath.Separator) + "archive" + string(filepath.Separator)
-	document := fmt.Sprintf("[files]\ndefault_id = 'work'\n[files.work]\npath = %q\n[files.a_7]\npath = %q\n", root, archive)
+	document := fmt.Sprintf("[files]\ndefault_root_id = 'work'\n[files.work]\npath = %q\n[files.a_7]\npath = %q\n", root, archive)
 	cfg, err := Decode([]byte(document), Direct)
 	if err != nil {
 		t.Fatal(err)
@@ -179,17 +181,17 @@ func TestDecodeFlatNamespaceConflicts(t *testing.T) {
 		"[files.roots.archive]\npath = 'retired'\n",
 		"[files.roots]\npath = 'reserved'\n",
 		"roots = {archive = {path = 'retired'}}\n",
-		"[profiles.definitions.other]\ngrants = []\n",
-		"[profiles.definitions]\ngrants = []\n",
-		"[profiles]\ndefinitions = {other = {grants = []}}\n",
+		"[profiles.definitions.other]\nallowed_capabilities = []\n",
+		"[profiles.definitions]\nallowed_capabilities = []\n",
+		"[profiles]\ndefinitions = {other = {allowed_capabilities = []}}\n",
 		"[[files.other]]\npath = 'array'\n",
-		"[[profiles.other]]\ngrants = []\n",
-		"[files.other]\naccess = []\nrights = []\n",
+		"[[profiles.other]]\nallowed_capabilities = []\n",
+		"[files.other]\nallowed_capabilities = []\nrights = []\n",
 		"[files.other]\ngrants = []\n",
 		"[files.other]\ncapabilities = []\n",
 		"[profiles]\nunknown_option = true\n",
-		"[profiles]\nactive = 'read'\n[profiles.active]\ngrants = []\n",
-		"[profiles]\ninclude = []\n[profiles.include]\ngrants = []\n",
+		"[profiles]\nbase_profile_id = 'read'\n[profiles.base_profile_id]\nallowed_capabilities = []\n",
+		"[profiles]\nadditional_profile_ids = []\n[profiles.additional_profile_ids]\nallowed_capabilities = []\n",
 		"[profiles]\nunknown = 2025-01-01\n",
 	} {
 		t.Run(extra, func(t *testing.T) {
@@ -197,7 +199,7 @@ func TestDecodeFlatNamespaceConflicts(t *testing.T) {
 			assertCategory(t, err, CategoryInvalidConfig)
 		})
 	}
-	for _, reserved := range []string{"default_id", "max_file_size", "max_write_size", "max_scan_size",
+	for _, reserved := range []string{"default_id", "default_root_id", "max_file_size", "max_write_size", "max_scan_size",
 		"max_result_size", "max_temp_size", "max_list_entries", "max_delete_entries"} {
 		t.Run("files."+reserved, func(t *testing.T) {
 			document := fmt.Sprintf("[files.work]\npath = %q\n[files.%s]\npath = %q\n", t.TempDir(), reserved, t.TempDir())
@@ -205,9 +207,9 @@ func TestDecodeFlatNamespaceConflicts(t *testing.T) {
 			assertCategory(t, err, CategoryInvalidConfig)
 		})
 	}
-	for _, reserved := range []string{"active", "include", "max_risk"} {
+	for _, reserved := range []string{"active", "include", "base_profile_id", "additional_profile_ids", "max_risk"} {
 		t.Run("profiles."+reserved, func(t *testing.T) {
-			_, err := Decode([]byte(root+"[profiles."+reserved+"]\ngrants = []\n"), Direct)
+			_, err := Decode([]byte(root+"[profiles."+reserved+"]\nallowed_capabilities = []\n"), Direct)
 			assertCategory(t, err, CategoryInvalidConfig)
 		})
 	}
@@ -215,8 +217,8 @@ func TestDecodeFlatNamespaceConflicts(t *testing.T) {
 
 func TestDecodeFlatInlineDefinitions(t *testing.T) {
 	t.Parallel()
-	document := fmt.Sprintf("files = {default_id = 'work', work = {path = %q, access = []}}\n"+
-		"profiles = {active = 'custom', include = ['read'], custom = {grants = ['files.write']}}\n", t.TempDir())
+	document := fmt.Sprintf("files = {default_root_id = 'work', work = {path = %q, allowed_capabilities = []}}\n"+
+		"profiles = {base_profile_id = 'custom', additional_profile_ids = ['read'], custom = {allowed_capabilities = ['files.write']}}\n", t.TempDir())
 	cfg, err := Decode([]byte(document), Direct)
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +227,94 @@ func TestDecodeFlatInlineDefinitions(t *testing.T) {
 		len(cfg.Files().Roots()[0].Access.IDs()) != 0 {
 		t.Fatal("inline tables did not preserve profile composition and explicit empty access")
 	}
+}
+
+func TestDecodePublicIdentifierCutover(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	settings := []struct {
+		scope, old, current, value string
+	}{
+		{"files", "default_id", "default_root_id", "'work'"},
+		{"files.work", "policy", "policy_id", "'shared'"},
+		{"files.work", "access", "allowed_capabilities", "[]"},
+		{"files.work", "excluded", "excluded_paths", "[]"},
+		{"files.work", "allow_process_cwd", "allow_process_working_directory", "false"},
+		{"files.work", "follow_symlinks", "follow_symbolic_links", "false"},
+		{"files.work", "allow_extensionless", "allow_files_without_extension", "true"},
+		{"policy.shared", "access", "allowed_capabilities", "['files.read']"},
+		{"policy.shared", "excluded", "excluded_paths", "['private']"},
+		{"policy.shared", "allow_process_cwd", "allow_process_working_directory", "true"},
+		{"policy.shared", "follow_symlinks", "follow_symbolic_links", "true"},
+		{"policy.shared", "allow_extensionless", "allow_files_without_extension", "false"},
+		{"profiles", "active", "base_profile_id", "'read'"},
+		{"profiles", "include", "additional_profile_ids", "['changes']"},
+		{"profiles.changes", "grants", "allowed_capabilities", "['files.write']"},
+		{"logging", "sink", "target", "'stderr'"},
+	}
+	document := func(change int, mixed bool) []byte {
+		var config strings.Builder
+		var scope string
+		for i, setting := range settings {
+			if setting.scope != scope {
+				scope = setting.scope
+				fmt.Fprintf(&config, "[%s]\n", scope)
+				if scope == "files.work" {
+					fmt.Fprintf(&config, "path = %q\n", root)
+				}
+			}
+			if i != change || mixed {
+				fmt.Fprintf(&config, "%s = %s\n", setting.current, setting.value)
+			}
+			if i == change {
+				fmt.Fprintf(&config, "%s = %s\n", setting.old, setting.value)
+			}
+		}
+		return []byte(config.String())
+	}
+	cfg, err := Decode(document(-1, false), Direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Files().DefaultID() != "work" || len(cfg.Files().Roots()[0].Access.IDs()) != 0 ||
+		cfg.Profile().ID() != ProfileRead || !cfg.Profile().Policy().Grants().Contains(capability.FilesWrite) ||
+		cfg.Logging().Sink != LogStderr {
+		t.Fatal("cutover changed root, explicit empty access, profile composition or logging semantics")
+	}
+	for i, setting := range settings {
+		t.Run(setting.scope+"."+setting.old, func(t *testing.T) {
+			for _, mixed := range []bool{false, true} {
+				_, err := Decode(document(i, mixed), Direct)
+				assertCategory(t, err, CategoryInvalidConfig)
+			}
+		})
+	}
+}
+
+func TestPublicTOMLKeySpelling(t *testing.T) {
+	snakeCase := regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+	seen := make(map[reflect.Type]bool)
+	var check func(reflect.Type)
+	check = func(typ reflect.Type) {
+		if seen[typ] {
+			return
+		}
+		seen[typ] = true
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Map, reflect.Slice:
+			check(typ.Elem())
+		case reflect.Struct:
+			for i := range typ.NumField() {
+				field := typ.Field(i)
+				name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+				if name != "" && name != "-" && !snakeCase.MatchString(name) {
+					t.Errorf("%s.%s declares noncanonical TOML key %q", typ.Name(), field.Name, name)
+				}
+				check(field.Type)
+			}
+		}
+	}
+	check(reflect.TypeFor[settings]())
 }
 
 func TestCanonicalTOMLKeysInCollections(t *testing.T) {
@@ -284,7 +374,7 @@ func TestDecodeManagedEndpointPolicy(t *testing.T) {
 func TestLoadUsesExactlyTheTrustedOverride(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(t.TempDir(), "server.toml")
-	document := documentWithRoot(t, root) + "[profiles]\nactive = 'write'\n"
+	document := documentWithRoot(t, root) + "[profiles]\nbase_profile_id = 'write'\n"
 	testconfig.Write(t, path, []byte(document))
 	t.Setenv("MCP_ROOT", "/legacy")
 	t.Setenv("MCP_READ_ONLY", "false")

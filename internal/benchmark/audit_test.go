@@ -87,8 +87,8 @@ func auditWorkloadFixture(t testing.TB, settings string) (config, data string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := fmt.Sprintf("[files]\ndefault_id = 'work'\nwork.path = %[1]s\nwork.access = ['files.read','files.write']\n"+
-		"denied.path = %[2]s\ndenied.access = ['files.write']\n[profiles]\nactive = 'write'\n", root, deniedRoot)
+	doc := fmt.Sprintf("[files]\ndefault_root_id = 'work'\nwork.path = %[1]s\nwork.allowed_capabilities = ['files.read','files.write']\n"+
+		"denied.path = %[2]s\ndenied.allowed_capabilities = ['files.write']\n[profiles]\nbase_profile_id = 'write'\n", root, deniedRoot)
 	if settings != "" {
 		doc += "[audit]\n" + settings + "\n"
 	}

@@ -84,6 +84,10 @@ Extension negotiation is not authorization. Tasks and every supported revision p
 
 ## Current result adapter
 
+FlashGate-owned fields follow the
+[public naming contract](../tool-conventions.md#naming-and-exposure).
+The MCP and JSON-RPC envelope names follow the selected protocol revision.
+
 The implemented adapter uses MCP `2025-11-25` with explicit content blocks
 and a `CallToolResult` envelope. All eight tools expose a runtime
 `outputSchema` for their successful `structuredContent` object. The

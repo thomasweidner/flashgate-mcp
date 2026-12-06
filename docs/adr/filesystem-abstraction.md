@@ -42,7 +42,7 @@ object under ordinary OS semantics. Each new FlashGate operation checks the
 current namespace. BL-375 provides no transactional isolation, snapshots,
 or content-version checks. The existing BL-107 and BL-374 checks still apply.
 
-BL-375 adds one server-side `excluded` list of root-relative patterns to
+BL-375 adds one server-side `excluded_paths` list of root-relative patterns to
 named policies and root overrides. Bootstrap validates all definitions,
 including unused policies, and publishes immutable effective lists. An
 omitted root field inherits its policy's list. With neither field set, the

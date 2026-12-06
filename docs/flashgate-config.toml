@@ -7,7 +7,7 @@
 mode = "stdio"
 
 [files]
-default_id = "work"
+default_root_id = "work"
 max_file_size = "10 MiB"
 max_write_size = "10 MiB"
 max_scan_size = "10 MiB"
@@ -21,25 +21,25 @@ path = ""
 # Optional display text published to callers with authorized root use.
 # title = "Work documents"
 # Missing access at both levels defaults to ["files.read"]. Use [] to deny all.
-# Set access = ["files.read", "files.write"] here or reference the example policy below.
-# policy = "workspace"
+# Set allowed_capabilities = ["files.read", "files.write"] here or reference the example policy below.
+# policy_id = "workspace"
 # Supported relative links inside this root only; omission defaults to false.
-follow_symlinks = false
+follow_symbolic_links = false
 # Optional process working-directory selection. Omission defaults to false.
-# allow_process_cwd = false
+# allow_process_working_directory = false
 # Optional file restrictions; omitted fields add no extension restriction.
 # allowed_extensions = [".txt", ".md", ".tar.gz"]
-# allow_extensionless = false
+# allow_files_without_extension = false
 # [] denies suffixed files. "unrestricted" removes an inherited suffix limit.
-# Override allow_extensionless separately to replace an inherited boolean.
+# Override allow_files_without_extension separately to replace an inherited boolean.
 # Optional path exclusions use root-relative components with * and ?.
 # An explicit list replaces inherited exclusions, including an empty list.
-# excluded = ["private", "logs/my*.log"]
+# excluded_paths = ["private", "logs/my*.log"]
 # [policy.workspace]
-# access = ["files.read", "files.write"]
-# follow_symlinks = false
-# allow_process_cwd = false
-# excluded = ["private", "logs/my*.log"]
+# allowed_capabilities = ["files.read", "files.write"]
+# follow_symbolic_links = false
+# allow_process_working_directory = false
+# excluded_paths = ["private", "logs/my*.log"]
 # max_file_size = "1 MiB"
 # max_write_size = "1 MiB"
 # max_scan_size = "2 MiB"
@@ -48,7 +48,7 @@ follow_symlinks = false
 
 # The default profile is "read". Mutations also require a writable profile.
 # [profiles]
-# active = "write"
+# base_profile_id = "write"
 
 [security]
 allow_hidden_files = false
@@ -72,7 +72,7 @@ fallback = "disabled"
 
 [logging]
 level = "off"
-sink = "stderr"
+target = "stderr"
 format = "text"
 max_record_size = "4 KiB"
 max_records = 10000

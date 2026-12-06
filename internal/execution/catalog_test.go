@@ -17,7 +17,7 @@ func (catalogDomainBackend[C]) Execute(_ context.Context, invocation Invocation[
 }
 
 func TestSharedCatalogDeclarationsAcrossDomainDispatchers(t *testing.T) {
-	profile := profileFixture(t, "active='write'\n")
+	profile := profileFixture(t, "base_profile_id='write'\n")
 	inspect := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
 	change := fixtureDeclaration(t, profile, capability.RiskMutation, capability.FilesWrite)
 	change.Key.Name = "another-domain.change"

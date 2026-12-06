@@ -14,14 +14,14 @@ func TestExclusionInheritance(t *testing.T) {
 		match        string
 	}{
 		{"default", "", ""},
-		{"missing policy field", "work.policy = 'empty'\n", ""},
-		{"inherit", "work.policy = 'rules'\n", "inherited"},
-		{"clear", "work.policy = 'rules'\nwork.excluded = []\n", ""},
-		{"replace", "work.policy = 'rules'\nwork.excluded = ['direct']\n", "direct"},
-		{"define", "work.excluded = ['direct']\n", "direct"},
+		{"missing policy field", "work.policy_id = 'empty'\n", ""},
+		{"inherit", "work.policy_id = 'rules'\n", "inherited"},
+		{"clear", "work.policy_id = 'rules'\nwork.excluded_paths = []\n", ""},
+		{"replace", "work.policy_id = 'rules'\nwork.excluded_paths = ['direct']\n", "direct"},
+		{"define", "work.excluded_paths = ['direct']\n", "direct"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := Decode([]byte(root+tc.fields+"[policy.rules]\nexcluded = ['inherited']\n[policy.empty]\n"), Direct)
+			cfg, err := Decode([]byte(root+tc.fields+"[policy.rules]\nexcluded_paths = ['inherited']\n[policy.empty]\n"), Direct)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,11 +51,11 @@ func TestExclusionPatternValidation(t *testing.T) {
 		`["` + strings.Repeat(strings.Repeat("n", 250)+"/", 4) + strings.Repeat("n", 21) + `"]`,
 		"[" + strings.Repeat("'valid',", maxExclusionPatterns) + "'extra']",
 	} {
-		_, err := Decode([]byte(root+"work.excluded = "+value+"\n"), Direct)
+		_, err := Decode([]byte(root+"work.excluded_paths = "+value+"\n"), Direct)
 		assertCategory(t, err, CategoryInvalidConfig)
-		_, err = Decode([]byte(root+"work.policy = 'unused'\nwork.excluded = []\n[policy.unused]\nexcluded = "+value+"\n"), Direct)
+		_, err = Decode([]byte(root+"work.policy_id = 'unused'\nwork.excluded_paths = []\n[policy.unused]\nexcluded_paths = "+value+"\n"), Direct)
 		assertCategory(t, err, CategoryInvalidConfig)
-		_, err = Decode([]byte(root+"[policy.unused]\nexcluded = "+value+"\n"), Direct)
+		_, err = Decode([]byte(root+"[policy.unused]\nexcluded_paths = "+value+"\n"), Direct)
 		assertCategory(t, err, CategoryInvalidConfig)
 	}
 	if _, err := compilePathExclusions(slices.Repeat([]string{"valid"}, maxExclusionPatterns)); err != nil {

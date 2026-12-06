@@ -22,12 +22,12 @@ func TestPathExclusionEffectsAndAliases(t *testing.T) {
 		}
 	}
 	sandbox := filepath.Join(root, "A/X")
-	document := "[files]\ndefault_id='outer'\n" +
-		rootTable(t, "outer", root) + "policy='base'\n" +
-		rootTable(t, "aliased", root) + "policy='base'\nexcluded=[]\n" +
-		rootTable(t, "nested", sandbox) + "policy='base'\nexcluded=[]\n" +
-		"[policy.base]\naccess=['files.read','files.write']\n" +
-		"excluded=['A/X','source/nested/hid?.txt','moved/nested','missing/blocked','logs/my*.log']\n"
+	document := "[files]\ndefault_root_id='outer'\n" +
+		rootTable(t, "outer", root) + "policy_id='base'\n" +
+		rootTable(t, "aliased", root) + "policy_id='base'\nexcluded_paths=[]\n" +
+		rootTable(t, "nested", sandbox) + "policy_id='base'\nexcluded_paths=[]\n" +
+		"[policy.base]\nallowed_capabilities=['files.read','files.write']\n" +
+		"excluded_paths=['A/X','source/nested/hid?.txt','moved/nested','missing/blocked','logs/my*.log']\n"
 	source := filepath.Join(t.TempDir(), "active.toml")
 	r := loadRegistry(t, source, document)
 	for _, path := range []string{"A/X/value.txt", "A/X2/visible.txt", "source/nested/hide.txt", "source/nested/keep.txt", "clean/keep/file.txt"} {
@@ -119,8 +119,8 @@ func TestNativeCaseAndExclusionScanBudget(t *testing.T) {
 	for _, name := range []string{"secret.log", "sibling"} {
 		testconfig.Write(t, filepath.Join(root, name), []byte("content"))
 	}
-	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_id='work'\nmax_list_entries=1\n"+
-		rootTable(t, "work", root)+"excluded=['SECRET.LOG']\naccess=['files.read','files.write']\n")
+	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_root_id='work'\nmax_list_entries=1\n"+
+		rootTable(t, "work", root)+"excluded_paths=['SECRET.LOG']\nallowed_capabilities=['files.read','files.write']\n")
 	_, err := r.Read(fs.Operand{RootID: "work", Path: "secret.log"}, 40)
 	if runtime.GOOS == "windows" && !errors.Is(err, fs.ErrPathExcluded) || runtime.GOOS == "linux" && err != nil {
 		t.Errorf("unexpected native case result: %v", err)
@@ -159,10 +159,10 @@ func TestPathExclusionLinkEntriesAndTargets(t *testing.T) {
 	if err := os.Symlink(filepath.Join("root", "private"), filepath.Join(base, "bound-alias")); err != nil {
 		t.Fatal(err)
 	}
-	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_id='work'\n"+
-		rootTable(t, "work", root)+"policy='workspace'\nexcluded=['private','excluded-link','virtual/data.txt']\n"+
-		rootTable(t, "alias", filepath.Join(base, "bound-alias"))+"policy='workspace'\n"+
-		"[policy.workspace]\nfollow_symlinks=true\naccess=['files.read','files.write']\n")
+	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_root_id='work'\n"+
+		rootTable(t, "work", root)+"policy_id='workspace'\nexcluded_paths=['private','excluded-link','virtual/data.txt']\n"+
+		rootTable(t, "alias", filepath.Join(base, "bound-alias"))+"policy_id='workspace'\n"+
+		"[policy.workspace]\nfollow_symbolic_links=true\nallowed_capabilities=['files.read','files.write']\n")
 	for _, path := range []string{"private-alias/data.txt", "private-alias/missing.txt", "indirect", "excluded-link", "chain", "dangling", "virtual/data.txt"} {
 		_, err := r.Read(fs.Operand{RootID: "work", Path: path}, 40)
 		if !errors.Is(err, fs.ErrPathExcluded) {
@@ -207,11 +207,11 @@ func TestExclusionChecksConfiguredRootTraversal(t *testing.T) {
 	if actual, err := security.RelativeLinkTarget(alias); err != nil || actual != target {
 		t.Fatalf("fixture did not preserve its intermediate directory: %q, %v", actual, err)
 	}
-	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_id='outer'\n"+
-		rootTable(t, "outer", root)+"policy='work'\nexcluded=['private']\n"+
-		rootTable(t, "alias", alias)+"policy='work'\n"+
-		rootTable(t, "alias_parent", filepath.Join(alias, "child"))+"policy='work'\n"+
-		"[policy.work]\nfollow_symlinks=true\naccess=['files.read','files.write']\n")
+	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_root_id='outer'\n"+
+		rootTable(t, "outer", root)+"policy_id='work'\nexcluded_paths=['private']\n"+
+		rootTable(t, "alias", alias)+"policy_id='work'\n"+
+		rootTable(t, "alias_parent", filepath.Join(alias, "child"))+"policy_id='work'\n"+
+		"[policy.work]\nfollow_symbolic_links=true\nallowed_capabilities=['files.read','files.write']\n")
 	for _, operand := range []fs.Operand{
 		{RootID: "outer", Path: "through-private/child/data.txt"},
 		{RootID: "alias", Path: "child/data.txt"},
@@ -259,10 +259,10 @@ func TestExclusionPreservesSuffixesAcrossLinkChains(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_id='work'\n"+
-		rootTable(t, "work", root)+"policy='shared'\nexcluded=['virtual/secret.txt','virtual/not-created.txt','virtual/moved/secret.txt','allowed.txt']\n"+
-		rootTable(t, "alias", filepath.Join(root, "directory-chain"))+"policy='shared'\n"+
-		"[policy.shared]\nfollow_symlinks=true\naccess=['files.read','files.write']\n")
+	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_root_id='work'\n"+
+		rootTable(t, "work", root)+"policy_id='shared'\nexcluded_paths=['virtual/secret.txt','virtual/not-created.txt','virtual/moved/secret.txt','allowed.txt']\n"+
+		rootTable(t, "alias", filepath.Join(root, "directory-chain"))+"policy_id='shared'\n"+
+		"[policy.shared]\nfollow_symbolic_links=true\nallowed_capabilities=['files.read','files.write']\n")
 	for _, operand := range []fs.Operand{
 		{RootID: "work", Path: "virtual/secret.txt"},
 		{RootID: "work", Path: "chain"},

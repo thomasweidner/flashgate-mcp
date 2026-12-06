@@ -509,40 +509,40 @@ func authorizationWireRoot(t *testing.T, setup func(string) error, rootPolicy, f
 	// Exclusions protect the physical objects across aliases. Compose a
 	// single policy per isolated fixture so a guarded root cannot affect its
 	// allowed control through a second name.
-	settings := "work.access = ['files.read', 'files.write']\n"
+	settings := "work.allowed_capabilities = ['files.read', 'files.write']\n"
 	profile := profileSettings(false)
 	var policy string
 	switch rootPolicy {
 	case "work":
 	case "reader":
-		settings = "work.access = ['files.read']\n"
+		settings = "work.allowed_capabilities = ['files.read']\n"
 	case "writer":
-		settings = "work.access = ['files.write']\n"
+		settings = "work.allowed_capabilities = ['files.write']\n"
 	case "guarded":
-		settings += "work.excluded = ['seed.txt', 'directory']\n"
+		settings += "work.excluded_paths = ['seed.txt', 'directory']\n"
 	case "guarded-target":
-		settings += "work.excluded = ['written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
+		settings += "work.excluded_paths = ['written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
 	case "inherited":
-		settings = "work.policy = 'matrix'\n"
-		policy = "[policy.matrix]\naccess = ['files.read', 'files.write']\nallowed_extensions = ['.txt']\n"
+		settings = "work.policy_id = 'matrix'\n"
+		policy = "[policy.matrix]\nallowed_capabilities = ['files.read', 'files.write']\nallowed_extensions = ['.txt']\n"
 	case "overridden":
-		settings += "work.policy = 'matrix'\nwork.excluded = []\n"
-		policy = "[policy.matrix]\naccess = []\nexcluded = ['seed.txt', 'directory', 'written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
+		settings += "work.policy_id = 'matrix'\nwork.excluded_paths = []\n"
+		policy = "[policy.matrix]\nallowed_capabilities = []\nexcluded_paths = ['seed.txt', 'directory', 'written.txt', 'new-directory', 'copied.txt', 'moved.txt']\n"
 	case "deny-all-alias":
-		settings = "work.policy = 'matrix'\nwork.access = []\npeer.path = " + quotedConfigPath(t, root) + "\npeer.policy = 'matrix'\n"
-		policy = "[policy.matrix]\naccess = ['files.read', 'files.write']\n"
+		settings = "work.policy_id = 'matrix'\nwork.allowed_capabilities = []\npeer.path = " + quotedConfigPath(t, root) + "\npeer.policy_id = 'matrix'\n"
+		policy = "[policy.matrix]\nallowed_capabilities = ['files.read', 'files.write']\n"
 	case "profile-denied":
 		profile = profileSettings(true)
 	case "risk-denied":
 		profile += "max_risk = 'read'\n"
 	case "same-path-alias":
-		settings += "peer.path = " + quotedConfigPath(t, root) + "\npeer.access = ['files.read', 'files.write']\n"
+		settings += "peer.path = " + quotedConfigPath(t, root) + "\npeer.allowed_capabilities = ['files.read', 'files.write']\n"
 	case "separate-root":
 		peer := filepath.Join(root, "peer")
 		if err := os.Mkdir(peer, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		settings += "peer.path = " + quotedConfigPath(t, peer) + "\npeer.access = ['files.read', 'files.write']\n"
+		settings += "peer.path = " + quotedConfigPath(t, peer) + "\npeer.allowed_capabilities = ['files.read', 'files.write']\n"
 	case "audit-protection", "audit-protection-missing":
 		store := filepath.Join(root, "reserved-audit")
 		if err := os.MkdirAll(filepath.Join(store, "present"), 0o700); err != nil {

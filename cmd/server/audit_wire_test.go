@@ -46,7 +46,7 @@ func testAnnotationAuthorizationAuditPriority(t *testing.T, metadata *annotation
 	source, store := filepath.Join(root, "flashgate_config.toml"), filepath.Join(root, "audit")
 	const payload = "private-read-fixture"
 	testconfig.Write(t, filepath.Join(root, "seed.txt"), []byte(payload))
-	testconfig.Write(t, source, []byte(configDocument(t, root, "work.access=['files.read']\n"+profileSettings(false)+
+	testconfig.Write(t, source, []byte(configDocument(t, root, "work.allowed_capabilities=['files.read']\n"+profileSettings(false)+
 		"[audit]\nmax_queue_events=1\nmax_batch_events=1\n")))
 	deps := defaultBootstrapDependencies(source)
 	cfg, err := deps.loadConfig()
@@ -119,7 +119,7 @@ func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMeta
 			if !tc.healthy {
 				testconfig.Write(t, store, []byte("owned fixture of the wrong type"))
 			}
-			settings := "work.access = ['files.read', 'files.write']\n" + profileSettings(false) +
+			settings := "work.allowed_capabilities = ['files.read', 'files.write']\n" + profileSettings(false) +
 				"[audit]\nfailure_policy = '" + tc.mode + "'\n"
 			if tc.required {
 				settings += "required_operations = ['filesystem.write']\nrequired_intent_timeout = '5 s'\n"
@@ -249,7 +249,7 @@ func TestNamedRootDiscoveryAudit(t *testing.T) {
 				testconfig.Write(t, store, []byte("unavailable store"))
 			}
 			settings := hidden + ".path = " + quotedConfigPath(t, root) + "\n" +
-				hidden + ".title = '" + title + "'\n" + hidden + ".access = []\n" +
+				hidden + ".title = '" + title + "'\n" + hidden + ".allowed_capabilities = []\n" +
 				"[audit]\nfailure_policy = 'audit_required'\nrequired_operations = ['roots.info','roots.list']\n"
 			testconfig.Write(t, source, []byte(configDocument(t, root, settings)))
 			deps := defaultBootstrapDependencies(source)
@@ -320,11 +320,11 @@ func TestProductionAuthorizationAudit(t *testing.T) {
 		name, settings, extra string
 		reason                audit.Reason
 	}{
-		{"allowed", "work.access=['files.read','files.write']\n" + profileSettings(false), "", audit.Allowed},
-		{"root denied", "work.access=['files.read']\n" + profileSettings(false), "", audit.RootDenied},
-		{"catalog denied", "work.access=['files.read','files.write']\n", "", audit.Denied},
-		{"risk ceiling hides mutation", "work.access=['files.read','files.write']\n" + profileSettings(false) + "max_risk='read'\n", "", audit.Denied},
-		{"untrusted argument", "work.access=['files.read','files.write']\n" + profileSettings(false), `,"caller":"untrusted-fixture"`, audit.Invalid},
+		{"allowed", "work.allowed_capabilities=['files.read','files.write']\n" + profileSettings(false), "", audit.Allowed},
+		{"root denied", "work.allowed_capabilities=['files.read']\n" + profileSettings(false), "", audit.RootDenied},
+		{"catalog denied", "work.allowed_capabilities=['files.read','files.write']\n", "", audit.Denied},
+		{"risk ceiling hides mutation", "work.allowed_capabilities=['files.read','files.write']\n" + profileSettings(false) + "max_risk='read'\n", "", audit.Denied},
+		{"untrusted argument", "work.allowed_capabilities=['files.read','files.write']\n" + profileSettings(false), `,"caller":"untrusted-fixture"`, audit.Invalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -465,7 +465,7 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 				}
 			}
 			store := filepath.Join(root, "protected-audit")
-			configPath := writeConfig(t, configDocument(t, root, "work.access=['files.read','files.write']\n"+
+			configPath := writeConfig(t, configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+
 				profileSettings(false)+"[audit]\nstore_path="+quotedConfigPath(t, store)+"\n"))
 			deps := defaultBootstrapDependencies(configPath)
 			cfg, err := deps.loadConfig()

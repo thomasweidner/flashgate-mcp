@@ -11,7 +11,7 @@ import (
 
 func TestResourceFreeAuthorization(t *testing.T) {
 	_, session, _ := sessionFixture(t, nil)
-	inspector := profileFixture(t, "active='inspector'\n[profiles.inspector]\ngrants=['system.read']\n")
+	inspector := profileFixture(t, "base_profile_id='inspector'\n[profiles.inspector]\nallowed_capabilities=['system.read']\n")
 	reader := profileFixture(t, "")
 	for _, tc := range []struct {
 		name    string
@@ -75,10 +75,10 @@ func TestAuthorizerBindsOrderedOperandsAndDerivedRisk(t *testing.T) {
 		target   []capability.ID
 		want     error
 	}{
-		{"both operands granted", "active='write'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesWrite}, nil},
-		{"source only denied", "active='write'\n", []capability.ID{capability.FilesWrite}, []capability.ID{capability.FilesWrite}, ErrDenied},
-		{"target only denied", "active='write'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesRead}, ErrDenied},
-		{"operand raises risk", "active='write'\nmax_risk='read'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesWrite}, ErrDenied},
+		{"both operands granted", "base_profile_id='write'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesWrite}, nil},
+		{"source only denied", "base_profile_id='write'\n", []capability.ID{capability.FilesWrite}, []capability.ID{capability.FilesWrite}, ErrDenied},
+		{"target only denied", "base_profile_id='write'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesRead}, ErrDenied},
+		{"operand raises risk", "base_profile_id='write'\nmax_risk='read'\n", []capability.ID{capability.FilesRead}, []capability.ID{capability.FilesWrite}, ErrDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			profile := profileFixture(t, tc.settings)

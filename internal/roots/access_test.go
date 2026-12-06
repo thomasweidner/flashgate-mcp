@@ -89,11 +89,11 @@ func TestOverlappingRootAccessUsesExactID(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := loadRegistry(t, filepath.Join(t.TempDir(), "config.toml"),
-		"[files]\ndefault_id = 'a'\n"+
-			rootTable(t, "a", a)+rootTable(t, "b", b)+"policy = 'writer'\n"+
-			rootTable(t, "c", c)+"policy = 'writer'\naccess = ['files.read']\n"+
-			rootTable(t, "blocked", c)+"policy = 'writer'\naccess = []\n"+
-			"[policy.writer]\naccess = ['files.write']\n")
+		"[files]\ndefault_root_id = 'a'\n"+
+			rootTable(t, "a", a)+rootTable(t, "b", b)+"policy_id = 'writer'\n"+
+			rootTable(t, "c", c)+"policy_id = 'writer'\nallowed_capabilities = ['files.read']\n"+
+			rootTable(t, "blocked", c)+"policy_id = 'writer'\nallowed_capabilities = []\n"+
+			"[policy.writer]\nallowed_capabilities = ['files.write']\n")
 	viaA := fs.Operand{RootID: "a", Path: "b/c/file.txt"}
 	viaB := fs.Operand{RootID: "b", Path: "c/file.txt"}
 	viaC := fs.Operand{RootID: "c", Path: "file.txt"}
@@ -140,15 +140,15 @@ func TestProfileAndRiskCannotBeExpandedByRoot(t *testing.T) {
 		name, profile string
 	}{
 		{"default profile", ""},
-		{"read risk ceiling", "[profiles]\nactive = 'write'\nmax_risk = 'read'\n"},
+		{"read risk ceiling", "[profiles]\nbase_profile_id = 'write'\nmax_risk = 'read'\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			source := filepath.Join(root, "seed.txt")
 			testconfig.Write(t, source, []byte("seed"))
 			registry := loadRegistryDocument(t, filepath.Join(t.TempDir(), "config.toml"),
-				tc.profile+"[files]\ndefault_id = 'work'\n"+rootTable(t, "work", root)+
-					"access = ['files.read', 'files.write', 'search.run']\n")
+				tc.profile+"[files]\ndefault_root_id = 'work'\n"+rootTable(t, "work", root)+
+					"allowed_capabilities = ['files.read', 'files.write', 'search.run']\n")
 			file := fs.Operand{RootID: "work", Path: "seed.txt"}
 			dest := fs.Operand{RootID: "work", Path: "new"}
 			if data, err := registry.Read(file, 32); err != nil || string(data) != "seed" {

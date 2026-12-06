@@ -13,11 +13,11 @@ import (
 func TestRootLinkPolicyMixedOverlappingIDs(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "config.txt")
-	r := loadRegistry(t, source, "[files]\ndefault_id='allow'\n"+
-		rootTable(t, "allow", root)+"policy='p'\nallowed_extensions=['.txt']\n"+
-		rootTable(t, "deny", root)+"policy='p'\nfollow_symlinks=false\n"+
-		rootTable(t, "default", root)+"access=['files.read','files.write']\n"+
-		"[policy.p]\naccess=['files.read','files.write']\nfollow_symlinks=true\n")
+	r := loadRegistry(t, source, "[files]\ndefault_root_id='allow'\n"+
+		rootTable(t, "allow", root)+"policy_id='p'\nallowed_extensions=['.txt']\n"+
+		rootTable(t, "deny", root)+"policy_id='p'\nfollow_symbolic_links=false\n"+
+		rootTable(t, "default", root)+"allowed_capabilities=['files.read','files.write']\n"+
+		"[policy.p]\nallowed_capabilities=['files.read','files.write']\nfollow_symbolic_links=true\n")
 	if err := os.WriteFile(filepath.Join(root, "ordinary.txt"), []byte("ordinary"), 0600); err != nil {
 		t.Fatal(err)
 	}

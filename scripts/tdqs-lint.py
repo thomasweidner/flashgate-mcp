@@ -18,10 +18,10 @@ REVISIONS = ("2025-11-25", "2026-07-28")
 TDQS_VERSION = "0.1.0"
 SPEC_VERSION = "1.2"
 
-# The semantic baseline rejected both heuristics. Neither file operation
-# can discover roots, and list_roots performs neither operation. Bind
-# that disposition to the exact write catalog and the reported costs.
-REVIEWED_WRITE_SHA256 = "c0858fc5bf76370859020101afc8a37f966a428d5372c11a708a7646cff83f85"
+# The BL-387 review accepted both heuristics as false positives for this
+# exact write catalog and these costs. list_roots enumerates authorized roots.
+# copy_path and move_path perform file operations with source and target paths.
+REVIEWED_WRITE_SHA256 = "516c8eb9c8988d6f1fc377b1c8afbbac3b598f87bc9d023ef913aa4fe21f190d"
 REVIEWED_SHADOWS = {("copy_path", "list_roots", 4, 0), ("move_path", "list_roots", 4, 0)}
 
 

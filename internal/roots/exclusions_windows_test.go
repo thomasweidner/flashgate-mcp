@@ -29,8 +29,8 @@ func TestExclusionNativeWindowsCaseSensitiveDirectory(t *testing.T) {
 		t.Fatalf("case-sensitive directory did not classify: %v, %v", insensitive, err)
 	}
 	testconfig.Write(t, filepath.Join(sensitive, "lower.txt"), []byte("ordinary"))
-	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_id='work'\n"+
-		rootTable(t, "work", root)+"excluded=['sensitive/LOWER.TXT']\n")
+	r := loadRegistry(t, filepath.Join(t.TempDir(), "active.toml"), "[files]\ndefault_root_id='work'\n"+
+		rootTable(t, "work", root)+"excluded_paths=['sensitive/LOWER.TXT']\n")
 	if data, err := r.Read(fs.Operand{RootID: "work", Path: "sensitive/lower.txt"}, 40); err != nil || string(data) != "ordinary" {
 		t.Fatalf("case-sensitive sibling was blocked: %v", err)
 	}

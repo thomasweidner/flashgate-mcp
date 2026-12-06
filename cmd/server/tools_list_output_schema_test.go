@@ -30,8 +30,8 @@ func TestToolsListWireOutputSchemasAndPayloadSizes(t *testing.T) {
 		expectedResponseBytes int
 		expectedResultBytes   int
 	}{
-		{"read", true, 3, 3031, 2996},
-		{"write", false, 8, 8334, 8299},
+		{"read", true, 3, 3036, 3001},
+		{"write", false, 8, 8339, 8304},
 	}
 
 	for _, tc := range tests {

@@ -269,6 +269,15 @@ reference STDIO delimiter and bind the actual transport framing and complete
 wire limit separately. Include every page in the effective total if a later
 owner supports paginated discovery.
 
+For a public identifier change, compare equivalent complete calls, catalogs
+and success and error results after the existing workflow semantic checks.
+Report framed wire bytes, compact JSON bytes and the bytes/4 approximation
+separately. When using reference encodings such as `cl100k_base` or
+`o200k_base`, record the tokenizer implementation, version, encoding and
+exact serialized input. The approximation describes bytes and the reference
+count describes the selected encoding. Tool-selection quality requires its
+own evidence.
+
 ### Effective composition
 
 The server first resolves the allowed base and optional capability components

@@ -38,7 +38,7 @@ Server-side checks remain authoritative. MCP tool annotations are not authorizat
 The server supports multiple named roots addressed by explicit root ID and
 relative path. BL-104 resolves [named policies](../configuration.md#named-policies)
 and per-root overrides from the typed configuration. BL-108 resolves profile
-`grants` and resource `access` against the same catalog snapshot. Code maps
+and resource `allowed_capabilities` against the same catalog snapshot. Code maps
 requirements to operands. The root registry requires both the effective
 profile policy and the applicable access of the exact root ID before backend
 dispatch. An available backend supplies no authority. BL-105 limits and BL-106

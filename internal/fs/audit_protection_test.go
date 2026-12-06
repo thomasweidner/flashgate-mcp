@@ -172,8 +172,8 @@ func checkNativeAuditListingPresence(t *testing.T, exclude bool) {
 	var rules []config.PathExclusions
 	if exclude {
 		writeTestFile(t, filepath.Join(root, "listed", "excluded.txt"), "excluded witness")
-		document := "[files]\ndefault_id='work'\n[files.work]\npath=" + strconv.Quote(filepath.ToSlash(root)) +
-			"\nexcluded=['listed/excluded.txt']\n"
+		document := "[files]\ndefault_root_id='work'\n[files.work]\npath=" + strconv.Quote(filepath.ToSlash(root)) +
+			"\nexcluded_paths=['listed/excluded.txt']\n"
 		cfg, err := config.Decode([]byte(document), config.Direct)
 		if err != nil {
 			t.Fatal(err)

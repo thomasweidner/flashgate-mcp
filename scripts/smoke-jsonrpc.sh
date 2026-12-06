@@ -53,7 +53,7 @@ if [[ ! -x "${BINARY_PATH}" ]]; then
 fi
 
 mkdir -p "${REPO_ROOT}/build"
-(umask 077; python3 -c 'import json,sys; print("[files]\ndefault_id = \"work\"\n[files.work]\npath = " + json.dumps(sys.argv[1], ensure_ascii=False) + ("\naccess = [\"files.read\", \"files.write\"]\n[profiles]\nactive = \"write\"" if sys.argv[2] == "false" else ""))' "${REPO_ROOT}" "$read_only" > "$CONFIG_PATH")
+(umask 077; python3 -c 'import json,sys; print("[files]\ndefault_root_id = \"work\"\n[files.work]\npath = " + json.dumps(sys.argv[1], ensure_ascii=False) + ("\nallowed_capabilities = [\"files.read\", \"files.write\"]\n[profiles]\nbase_profile_id = \"write\"" if sys.argv[2] == "false" else ""))' "${REPO_ROOT}" "$read_only" > "$CONFIG_PATH")
 
 cat > "${REQUEST_PATH}" <<'JSONRPC'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke-test","version":"dev"}}}

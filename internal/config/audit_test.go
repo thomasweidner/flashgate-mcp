@@ -11,7 +11,7 @@ import (
 
 func TestAuditConfigDefaultsAndValidation(t *testing.T) {
 	root := t.TempDir()
-	doc := "[files]\ndefault_id='work'\nwork.path=" + strconv.Quote(root) + "\n"
+	doc := "[files]\ndefault_root_id='work'\nwork.path=" + strconv.Quote(root) + "\n"
 	cfg, err := Decode([]byte(doc), Direct)
 	if err != nil || !cfg.Audit().Enabled || len(cfg.Audit().RequiredOperations) != 0 {
 		t.Fatalf("audit default required and enabled state: %v", err)

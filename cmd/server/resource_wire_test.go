@@ -24,7 +24,7 @@ func resourceWire(t *testing.T, root, settings, params, id string) ([]byte, json
 
 func resourceWireVersion(t *testing.T, root, settings, params, id, version string) ([]byte, json.RawMessage) {
 	t.Helper()
-	document := configDocument(t, root, "work.access=['files.read','files.write']\n"+settings)
+	document := configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+settings)
 	source := writeConfig(t, document)
 	deps := defaultBootstrapDependencies(source)
 	if version == revision.Stateless {
@@ -108,12 +108,12 @@ func TestResourceStatelessCompletionBoundaries(t *testing.T) {
 		}
 	}
 	const write = `{"name":"write_file","arguments":{"root_id":"work","path":"target","content":"ok"}}`
-	baseline, result = resourceWireVersion(t, root, "[profiles]\nactive='write'\n", write, id, revision.Stateless)
+	baseline, result = resourceWireVersion(t, root, "[profiles]\nbase_profile_id='write'\n", write, id, revision.Stateless)
 	if err := os.Remove(filepath.Join(root, "target")); err != nil {
 		t.Fatal(err)
 	}
 	for _, settings := range []string{fmt.Sprintf("work.max_result_size=%d\n", len(result)-1), fmt.Sprintf("[protocol]\nmax_response_size=%d\n", len(baseline)-1)} {
-		out, _ := resourceWireVersion(t, root, settings+"[profiles]\nactive='write'\n", write, id, revision.Stateless)
+		out, _ := resourceWireVersion(t, root, settings+"[profiles]\nbase_profile_id='write'\n", write, id, revision.Stateless)
 		if bytes.Contains(out, []byte(`"written":true`)) {
 			t.Fatal("oversize completed write receipt succeeded")
 		}
@@ -129,7 +129,7 @@ func TestResourceResultAndFramedWireBoundaries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "source"), content, 0600); err != nil {
 		t.Fatal(err)
 	}
-	const params = `{"name":"read_file","arguments":{"root_id":"work","path":"source","maxBytes":1000000}}`
+	const params = `{"name":"read_file","arguments":{"root_id":"work","path":"source","max_bytes":1000000}}`
 	id := fmt.Sprintf("%q", strings.Repeat("<", 48))
 	baseline, result := resourceWire(t, root, "", params, id)
 	if bytes.Contains(result, []byte(`"isError":true`)) {
@@ -158,7 +158,7 @@ func TestResourceResultAndFramedWireBoundaries(t *testing.T) {
 func TestResourceWireDenialsHaveNoMutationAndNoStartupWrite(t *testing.T) {
 	for _, field := range []string{"work.max_result_size=1\n", "[protocol]\nmax_response_size=200\n"} {
 		root := t.TempDir()
-		out, _ := resourceWire(t, root, field+"[profiles]\nactive='write'\n", `{"name":"write_file","arguments":{"root_id":"work","path":"denied","content":"abc"}}`, `"bounded-receipt"`)
+		out, _ := resourceWire(t, root, field+"[profiles]\nbase_profile_id='write'\n", `{"name":"write_file","arguments":{"root_id":"work","path":"denied","content":"abc"}}`, `"bounded-receipt"`)
 		if bytes.Contains(out, []byte(`"written":true`)) {
 			t.Fatal("denied write success")
 		}

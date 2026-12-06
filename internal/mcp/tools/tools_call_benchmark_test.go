@@ -256,10 +256,30 @@ type historicalReadFileResult struct {
 	Size    int64  `json:"size"`
 }
 
+// Keep the original result keys in the historical serialization fixtures.
+// The handler and wire benchmarks exercise the current product contract.
+type historicalPathInfoResult struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
+	Name   string `json:"name"`
+	IsDir  bool   `json:"isDir"`
+	Size   int64  `json:"size"`
+}
+
+type historicalDirectoryEntry struct {
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
+	Size  int64  `json:"size"`
+}
+
+type historicalDirectoryResult struct {
+	Entries []historicalDirectoryEntry `json:"entries"`
+}
+
 func callToolResultBenchmarkFixtures() []callToolResultBenchmarkFixture {
-	largeEntries := make([]fs.Entry, 500)
+	largeEntries := make([]historicalDirectoryEntry, 500)
 	for index := range largeEntries {
-		largeEntries[index] = fs.Entry{
+		largeEntries[index] = historicalDirectoryEntry{
 			Name:  fmt.Sprintf("entry-%04d.txt", index),
 			Size:  int64(index * 17),
 			IsDir: index%10 == 0,
@@ -268,9 +288,9 @@ func callToolResultBenchmarkFixtures() []callToolResultBenchmarkFixture {
 
 	return []callToolResultBenchmarkFixture{
 		{"path_info_missing", getPathInfoMissingResult{Path: "does-not-exist.txt", Exists: false}},
-		{"path_info_existing", getPathInfoExistingResult{Path: "docs/readme.txt", Exists: true, Name: "readme.txt", Size: 128}},
-		{"directory_small", listDirectoryResult{Entries: []fs.Entry{{Name: "a.txt", Size: 12}, {Name: "sub", IsDir: true}}}},
-		{"directory_500_entries", listDirectoryResult{Entries: largeEntries}},
+		{"path_info_existing", historicalPathInfoResult{Path: "docs/readme.txt", Exists: true, Name: "readme.txt", Size: 128}},
+		{"directory_small", historicalDirectoryResult{Entries: []historicalDirectoryEntry{{Name: "a.txt", Size: 12}, {Name: "sub", IsDir: true}}}},
+		{"directory_500_entries", historicalDirectoryResult{Entries: largeEntries}},
 		{"text_file_small", historicalReadFileResult{Content: "FlashGate benchmark text.\n", Size: 26}},
 		{"text_file_64kib", historicalReadFileResult{Content: strings.Repeat("x", 64*1024), Size: 64 * 1024}},
 	}

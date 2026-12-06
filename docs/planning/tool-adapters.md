@@ -25,6 +25,10 @@ Public MCP tool names use lower-case snake case and the pattern:
 <verb>_<object>[_<qualifier>]
 ```
 
+Apply the [public naming rules](../tool-conventions.md#naming-and-exposure)
+to public schemas, configuration and references under the activating
+owner's [acceptance](implementation-contract.md#bl-387-public-identifier-contract).
+
 `verb_object` is preferred over `object_verb` because the verb makes the requested action immediately unambiguous to an agent. Domain grouping is provided by deterministic catalog ordering and profile-specific exposure rather than by reversing public names.
 
 ### 2.1 Canonical verb semantics

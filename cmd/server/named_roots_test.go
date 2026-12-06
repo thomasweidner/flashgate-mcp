@@ -21,7 +21,7 @@ func TestFilesystemNamedRootWire(t *testing.T) {
 	}
 	source := writeConfig(t, configDocument(t, work,
 		"archive.path = "+quotedConfigPath(t, archive)+"\n"+
-			"archive.access = ['files.read', 'files.write']\n"+
+			"archive.allowed_capabilities = ['files.read', 'files.write']\n"+
 			"alias.path = "+quotedConfigPath(t, archive)+"\n"+profileSettings(false)))
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: source})
 	if err != nil {

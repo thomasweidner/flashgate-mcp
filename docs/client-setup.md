@@ -150,7 +150,7 @@ set the path to your existing test directory. Keep the default `read` profile.
 
 ```toml
 [files]
-default_id = "work"
+default_root_id = "work"
 
 [files.work]
 path = 'C:\FlashGateData\ReadOnlyRoot'
@@ -322,7 +322,7 @@ read-only acceptance checks. FlashGate offers a direct STDIO transport.
 ## Current read-only behavior
 
 The current tools require a configured root ID and relative path for every operand.
-Omit `profiles.active` to use `read`. Mutations require a writable
+Omit `profiles.base_profile_id` to use `read`. Mutations require a writable
 [profile](configuration.md#profiles) and explicit
 [write access](configuration.md#named-policies) on the selected root.
 
@@ -348,7 +348,7 @@ from tool annotations alone.
 Ask the client to list the `work` root without modifying anything. Confirm
 it called FlashGate's `list_directory` with `{"root_id":"work","path":"."}`.
 Then ask it to read a harmless `hello.txt` using `read_file` with
-`{"root_id":"work","path":"hello.txt","maxBytes":4096}`. Choose a file no
+`{"root_id":"work","path":"hello.txt","max_bytes":4096}`. Choose a file no
 larger than 4096 bytes and check that the data directory is unchanged.
 
 For developer or operator acceptance beyond the first task, use the
@@ -382,7 +382,7 @@ actual server results rather than relying only on a direct command-line test.
 | `untrusted_config` | Path, access, file type, or consistency fails source checks | Use a stable absolute path to an OS-readable regular file. |
 | `invalid_config` | Syntax, fields, types, or limits fail validation | Compare the file against the template and supported settings. |
 | `unsupported_runtime` | The configured mode cannot run under this host | Use `runtime.mode = "stdio"` for this client. |
-| `missing_root` | No root definitions or no nonempty default ID | Define a named root and set `files.default_id`. |
+| `missing_root` | No root definitions or no nonempty default ID | Define a named root and set `files.default_root_id`. |
 | `invalid_root` | Invalid ID, unresolved default ID, or missing or non-absolute path | Check the ID and absolute path of every configured root. |
 | `root_not_found` | Root does not exist | Check the path and local availability. |
 | `root_not_directory` | Root is a file | Select an existing directory. |

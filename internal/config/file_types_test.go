@@ -70,8 +70,8 @@ func TestFileTypeUnrestrictedNativeNames(t *testing.T) {
 	for _, fields := range []string{
 		"",
 		"work.allowed_extensions='unrestricted'\n",
-		"work.allowed_extensions='unrestricted'\nwork.allow_extensionless=true\n",
-		"work.policy='p'\nwork.allowed_extensions='unrestricted'\nwork.allow_extensionless=true\n[policy.p]\nallowed_extensions=['.txt']\nallow_extensionless=false\n",
+		"work.allowed_extensions='unrestricted'\nwork.allow_files_without_extension=true\n",
+		"work.policy_id='p'\nwork.allowed_extensions='unrestricted'\nwork.allow_files_without_extension=true\n[policy.p]\nallowed_extensions=['.txt']\nallow_files_without_extension=false\n",
 	} {
 		cfg, err := Decode([]byte(root+fields), Direct)
 		if err != nil {
@@ -99,21 +99,21 @@ func TestFileTypeInheritance(t *testing.T) {
 		{"empty", "allowed_extensions=[]", "", false, false, false},
 		{"unrestricted", "allowed_extensions='unrestricted'", "", true, true, true},
 		{"restricted", "allowed_extensions=['.txt']", "", true, false, false},
-		{"empty plus true", "allowed_extensions=[]\nwork.allow_extensionless=true", "", false, false, true},
-		{"inherit", "policy='p'", "allowed_extensions=['.txt']", true, false, false},
-		{"inherit false with reset", "policy='p'\nwork.allowed_extensions='unrestricted'", "allowed_extensions=['.txt']\nallow_extensionless=false", true, true, false},
-		{"reset both", "policy='p'\nwork.allowed_extensions='unrestricted'\nwork.allow_extensionless=true", "allowed_extensions=['.txt']\nallow_extensionless=false", true, true, true},
-		{"empty replacement", "policy='p'\nwork.allowed_extensions=[]", "allowed_extensions=['.txt']\nallow_extensionless=true", false, false, true},
-		{"list replacement default", "policy='p'\nwork.allowed_extensions=['.txt']", "allowed_extensions='unrestricted'", true, false, false},
-		{"independent boolean override", "policy='p'\nwork.allow_extensionless=false", "allowed_extensions=['.txt']\nallow_extensionless=true", true, false, false},
-		{"empty policy", "policy='p'", "", true, true, true},
+		{"empty plus true", "allowed_extensions=[]\nwork.allow_files_without_extension=true", "", false, false, true},
+		{"inherit", "policy_id='p'", "allowed_extensions=['.txt']", true, false, false},
+		{"inherit false with reset", "policy_id='p'\nwork.allowed_extensions='unrestricted'", "allowed_extensions=['.txt']\nallow_files_without_extension=false", true, true, false},
+		{"reset both", "policy_id='p'\nwork.allowed_extensions='unrestricted'\nwork.allow_files_without_extension=true", "allowed_extensions=['.txt']\nallow_files_without_extension=false", true, true, true},
+		{"empty replacement", "policy_id='p'\nwork.allowed_extensions=[]", "allowed_extensions=['.txt']\nallow_files_without_extension=true", false, false, true},
+		{"list replacement default", "policy_id='p'\nwork.allowed_extensions=['.txt']", "allowed_extensions='unrestricted'", true, false, false},
+		{"independent boolean override", "policy_id='p'\nwork.allow_files_without_extension=false", "allowed_extensions=['.txt']\nallow_files_without_extension=true", true, false, false},
+		{"empty policy", "policy_id='p'", "", true, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := root
 			if tc.root != "" {
 				settings += "work." + tc.root + "\n"
 			}
-			if strings.Contains(tc.root, "policy=") {
+			if strings.Contains(tc.root, "policy_id=") {
 				settings += "[policy.p]\n" + tc.policy + "\n"
 			}
 			cfg, err := Decode([]byte(settings), Direct)
@@ -143,7 +143,7 @@ func TestFileTypeInvalidDocuments(t *testing.T) {
 			assertCategory(t, err, CategoryInvalidConfig)
 		}
 	}
-	for _, extra := range []string{"allowed_extensions=['.txt']", "work.allow_extensionless='true'", "work.allowed_extensions=[]\nwork.allowed_extensions=[]", "[policy.unused]\nallow_extensionless=1", "work.policy='missing'\nwork.allowed_extensions='unrestricted'", "work.ALLOWED_EXTENSIONS=[]"} {
+	for _, extra := range []string{"allowed_extensions=['.txt']", "work.allow_files_without_extension='true'", "work.allowed_extensions=[]\nwork.allowed_extensions=[]", "[policy.unused]\nallow_files_without_extension=1", "work.policy_id='missing'\nwork.allowed_extensions='unrestricted'", "work.ALLOWED_EXTENSIONS=[]"} {
 		_, err := Decode([]byte(root+extra+"\n"), Direct)
 		assertCategory(t, err, CategoryInvalidConfig)
 	}

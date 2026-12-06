@@ -90,8 +90,8 @@ func runNativeFault(t *testing.T, tt ioCase) {
 	if tt.name == "read grant denied" {
 		rights = "['files.write']"
 	}
-	testconfig.Write(t, settings, []byte("[files]\ndefault_id='work'\nwork.path="+strconv.Quote(root)+
-		"\nwork.access="+rights+"\n[profiles]\nactive='write'\n"+
+	testconfig.Write(t, settings, []byte("[files]\ndefault_root_id='work'\nwork.path="+strconv.Quote(root)+
+		"\nwork.allowed_capabilities="+rights+"\n[profiles]\nbase_profile_id='write'\n"+
 		"[audit]\nfailure_policy='audit_required'\nrequired_operations=['filesystem.copy','filesystem.write']\nrequired_intent_timeout='5 s'\n"))
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: settings})
 	if err != nil {

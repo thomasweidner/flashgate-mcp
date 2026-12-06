@@ -71,6 +71,6 @@ type getPathInfoExistingResult struct {
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
 	Name   string `json:"name"`
-	IsDir  bool   `json:"isDir"`
+	IsDir  bool   `json:"is_dir"`
 	Size   int64  `json:"size"`
 }
