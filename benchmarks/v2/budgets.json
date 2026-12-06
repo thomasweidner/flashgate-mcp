@@ -1,0 +1,23 @@
+{
+  "version": "flashgate-benchmark-budgets/v2",
+  "hard": "exact_fixture_wire_limits",
+  "soft": {
+    "subsequent_process_start_p95_ns": 100000000,
+    "max_idle_working_set_bytes": 33554432,
+    "max_peak_working_set_bytes": 67108864,
+    "max_user_cpu_ns": 1000000000,
+    "max_system_cpu_ns": 1000000000,
+    "workflow_p95_ns": {
+      "initialize": 100000000,
+      "initialize_tools_list": 100000000,
+      "get_path_info_existing": 100000000,
+      "get_path_info_missing": 100000000,
+      "read_file_small": 100000000,
+      "read_file_64kib": 250000000,
+      "list_directory_small": 100000000,
+      "list_directory_500_entries": 1000000000,
+      "multiple_path_checks": 250000000,
+      "multiple_file_reads": 250000000
+    }
+  }
+}

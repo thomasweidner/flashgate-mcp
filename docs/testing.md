@@ -848,6 +848,18 @@ The `2026-07-28` candidate has separate wire tests using the production server a
 
 ### Benchmarks
 
+The V2 STDIO reference suite qualifies ten defined startup and filesystem
+workflows, plus the separate first and subsequent starts and both effective
+catalog profiles. Fixture-based Go tests exercise actual wire frames and
+the independent V2 artifact validator. The gate rejects incomplete
+operation sequences, wrong payloads of the same length, mismatched
+operand identities, drift in either profile catalog and fabricated
+deterministic aggregates even when budget limits would pass.
+
+Use the [V2 artifact validation command](../benchmarks/README.md#reference-workflows)
+for a retained V2 result. Historical platform artifacts remain on the V1
+validator and retain only their historical qualification.
+
 The benchmark suite covers performance-sensitive operations including:
 
 - directory listing

@@ -12,7 +12,13 @@ const (
 	// WorkflowCatalogVersion identifies the reference workflow catalog.
 	WorkflowCatalogVersion = "flashgate-benchmark-workflows/v1"
 	// CorpusVersion identifies the deterministic benchmark fixture corpus.
-	CorpusVersion = "flashgate-benchmark-corpus/v1"
+	CorpusVersion      = "flashgate-benchmark-corpus/v1"
+	ResultSchemaV2     = "flashgate-benchmark/v2"
+	BudgetSchemaV2     = "flashgate-benchmark-budgets/v2"
+	BenchmarkSuiteV2   = "flashgate-benchmark-suite/v2"
+	WorkflowCatalogV2  = "flashgate-benchmark-workflows/v2"
+	CorpusVersionV2    = "flashgate-benchmark-corpus/v2"
+	SemanticEvidenceV2 = "flashgate-benchmark-semantic-evidence/v2"
 )
 
 // Result is the versioned, host-path-free benchmark result.
@@ -41,6 +47,26 @@ type Result struct {
 	BudgetEvaluation       BudgetEvaluation         `json:"budget_evaluation"`
 	Warnings               []string                 `json:"warnings"`
 	UnsupportedMetrics     []string                 `json:"unsupported_metrics"`
+	SemanticEvidence       *SemanticEvidence        `json:"semantic_evidence,omitempty"`
+}
+
+// SemanticEvidence retains an ordered compact observation for every qualified
+// startup, catalog process and workflow repetition.
+type SemanticEvidence struct {
+	Version            string                   `json:"version"`
+	ContractSHA256     string                   `json:"contract_sha256"`
+	NativeCorpusSHA256 string                   `json:"native_corpus_sha256"`
+	BudgetsApplied     bool                     `json:"budgets_applied"`
+	Samples            []semanticSampleEvidence `json:"samples"`
+}
+
+type semanticSampleEvidence struct {
+	Scenario          string                `json:"scenario"`
+	Profile           string                `json:"profile"`
+	Repetition        int                   `json:"repetition"`
+	InitializedSHA256 string                `json:"initialized_sha256"`
+	ExitStatus        int                   `json:"exit_status"`
+	Operations        []semanticObservation `json:"operations"`
 }
 
 // ProcessStartMeasurements separates the first start after build from later new processes.

@@ -1,0 +1,8 @@
+{
+  "version": "flashgate-benchmark-suite/v2",
+  "result": "flashgate-benchmark/v2",
+  "workflows": "flashgate-benchmark-workflows/v2",
+  "corpus": "flashgate-benchmark-corpus/v2",
+  "budgets": "flashgate-benchmark-budgets/v2",
+  "evidence": "flashgate-benchmark-semantic-evidence/v2"
+}

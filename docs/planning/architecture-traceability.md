@@ -338,6 +338,16 @@ not proof that later targets have closed.
 
 ### Completed-foundation consumer acceptance
 
+[BL-317 workflow semantics](implementation-contract.md#bl-317-workflow-semantics)
+binds the current startup, catalog and benchmark workflow controls to
+independent result expectations before aggregation or budget evaluation.
+The canonical backlog carries one individual applicability decision per open
+owner. Direct producers bind request, context, payload and effect. Indirect
+consumers preserve the qualified boundary through their adapter, lifecycle
+or evidence projection. Validation owners use executable fixtures to reject
+incomplete or incorrect work regardless of response size. Doccheck verifies
+that future owner rows include the appropriate binding.
+
 The canonical backlog rows hold the individual test or closure obligation.
 These groups identify the affected current controls and where the evidence
 lands. The bindings below are consumer, retrofit, activation or validation

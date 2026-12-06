@@ -1,0 +1,7 @@
+{
+  "version": "flashgate-benchmark-corpus/v2",
+  "small_file": "FlashGate benchmark text.\n",
+  "large_file_bytes": 65536,
+  "large_directory_entries": 500,
+  "repeated_calls": 10
+}

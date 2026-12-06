@@ -194,6 +194,8 @@ Use `build/flashgate-mcp.exe` as the output on Windows. The
 [validation entry point](docs/testing.md#validation-entry-point) for the current
 checks, [benchmarks](benchmarks/README.md) for measurement and
 [build metadata](docs/build-metadata.md) for release candidates.
+New benchmark results retain independently verifiable workflow evidence
+before reporting wire, timing and resource measurements.
 
 ## License
 

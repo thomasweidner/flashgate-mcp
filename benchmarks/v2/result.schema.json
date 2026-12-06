@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flashgate.local/schemas/benchmark-result-v2.json",
+  "title": "FlashGate MCP benchmark result V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "benchmark_suite_version", "workflow_catalog_version", "corpus_version",
+    "project", "commit", "working_tree_dirty", "generated_at_utc", "go_version", "os", "architecture",
+    "runtime_mode", "transport", "execution_backend", "profile", "parallelism", "repetitions",
+    "start_measurements", "resource_measurements", "tools_list_measurements", "workflow_measurements",
+    "budget_evaluation", "warnings", "unsupported_metrics", "semantic_evidence"
+  ],
+  "properties": {
+    "schema_version": {"const": "flashgate-benchmark/v2"},
+    "benchmark_suite_version": {"const": "flashgate-benchmark-suite/v2"},
+    "workflow_catalog_version": {"const": "flashgate-benchmark-workflows/v2"},
+    "corpus_version": {"const": "flashgate-benchmark-corpus/v2"},
+    "project": {"const": "flashgate-mcp"},
+    "commit": {"type": "string", "pattern": "^(unknown|[0-9a-f]{7,40})$"},
+    "working_tree_dirty": {"type": "boolean"},
+    "generated_at_utc": {"type": "string", "format": "date-time"},
+    "go_version": {"type": "string", "minLength": 1},
+    "os": {"type": "string", "minLength": 1},
+    "architecture": {"type": "string", "minLength": 1},
+    "runtime_mode": {"const": "direct_stdio"},
+    "transport": {"const": "stdio"},
+    "execution_backend": {"const": "current_process"},
+    "profile": {"const": "read_only"},
+    "parallelism": {"const": 1},
+    "repetitions": {"type": "integer", "minimum": 1},
+    "start_measurements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["first_process_start", "subsequent_process_start"],
+      "properties": {
+        "first_process_start": {"$ref": "benchmark-baseline-v1.json#/$defs/startMeasurement"},
+        "subsequent_process_start": {"$ref": "benchmark-baseline-v1.json#/$defs/startMeasurement"}
+      }
+    },
+    "resource_measurements": {"$ref": "benchmark-baseline-v1.json#/$defs/resources"},
+    "tools_list_measurements": {"type": "array", "items": {"$ref": "benchmark-baseline-v1.json#/$defs/toolsListMeasurement"}},
+    "workflow_measurements": {"type": "array", "items": {"$ref": "benchmark-baseline-v1.json#/$defs/workflowMeasurement"}},
+    "budget_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "hard_failures", "soft_warnings", "messages"],
+      "properties": {
+        "schema_version": {"const": "flashgate-benchmark-budgets/v2"},
+        "hard_failures": {"type": "integer", "minimum": 0},
+        "soft_warnings": {"type": "integer", "minimum": 0},
+        "messages": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "unsupported_metrics": {"type": "array", "items": {"type": "string"}},
+    "semantic_evidence": {"$ref": "benchmark-semantic-evidence-v2.json"}
+  }
+}

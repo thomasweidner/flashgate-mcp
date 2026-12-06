@@ -173,7 +173,8 @@ $BuildDirectory = Join-Path $RepoRoot 'build'
 $ServerBinary = Join-Path $BuildDirectory 'flashgate-mcp.exe'
 $BenchmarkBinary = Join-Path $BuildDirectory 'flashgate-benchmark.exe'
 $ProtectedBaselineDirectory = Join-Path $RepoRoot 'benchmarks'
-$BudgetPath = Join-Path $RepoRoot 'benchmarks\budgets.json'
+$ContractDirectory = Join-Path $ProtectedBaselineDirectory 'v2'
+$BudgetPath = Join-Path $ContractDirectory 'budgets.json'
 
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $BuildDirectory 'benchmark-current.windows-amd64.json'
@@ -205,6 +206,7 @@ try {
         '-binary', $ServerBinary,
         '-output', $RunOutputPath,
         '-commit', $Commit,
+        '-contracts', $ContractDirectory,
         '-budgets', $BudgetPath,
         '-protected-baseline-dir', $ProtectedBaselineDirectory
     )
@@ -226,7 +228,7 @@ try {
     }
 
     $Status = 'PASS'
-    $NextAction = 'Compare the current result with the versioned baseline.'
+    $NextAction = 'Validate the retained result against the V2 benchmark contract.'
 }
 catch {
     $FailureCount = [Math]::Max(1, $FailureCount)
