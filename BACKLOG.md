@@ -783,6 +783,290 @@ any corresponding implementation or activation.
 | MCP Multi Round-Trip Requests | Assess the `2026-07-28` retry-based interaction model and real client support for operations needing additional input. Distinguish its continuation semantics from Jobs and MCP Tasks. [MCP 2026-07-28 release](https://blog.modelcontextprotocol.io/posts/2026-07-28/). | BL-209, BL-210, BL-211, BL-219, BL-370 | Confirm revision support, replay bounds, privacy and current authorization on every round. Decide whether a concrete use case and compatible clients justify activation. |
 | Additional MCP packaging options | Compare client- and installer-specific formats outside the Registry preparation scope for discoverability and native onboarding. [MCP Registry](https://github.com/modelcontextprotocol/registry), [GitHub MCP Server](https://github.com/github/github-mcp-server). | BL-243, BL-263, BL-364, BL-383 | Preserve provenance and existing release assets. Decide whether a specific format merits a new owner and separately authorized distribution path. |
 
+### FlashGate quality assessment and public evidence
+
+The FlashGate maintainer owns this planned evaluation under the
+[contributor scope](CONTRIBUTING.md#scope). Its deliverable is an internal,
+evidence-backed comparison and a shortlist of defensible quality claims and
+badges. The comparison should identify practical software quality improvements,
+reproducible technical measurements, and measurable advantages over comparable
+MCP servers. Consider only options available at no additional cost. Prefer
+existing checks and methods with low setup and operating effort. The BL
+references below identify existing owners and reusable evidence for each
+subject. Their acceptance, statuses and release assignments continue to govern
+their own work.
+
+Evaluation, implementation or activation, and publication require separate
+decisions. Evaluate results internally first. Treat providers that automatically
+make an assessment public as a publication decision before submitting or
+enabling anything. The user decides which evidence to publish and where after
+evaluation. No sprint, release gate, tool installation, external account or
+service activation, permission or CI change, badge creation, or public
+documentation change is authorized by this registration.
+
+#### MCP quality and validation
+
+| Candidate | Evaluation scope |
+|---|---|
+| TDQS | Tool Definition Quality Score, tier and official badge. |
+| Glama | MCP directory, server card, quality rating and badge. Compare its methodology with TDQS and identify overlapping evidence. |
+| Arcade ToolBench | MCP evaluation and peer comparison. Record the overall score and the technical subscores separately. |
+| MCP Shelf | Installation, handshake and eligibility for the Verified designation. |
+| MCP Observatory | Runtime analysis, security, regression, Health Score and SVG badge. |
+| McpStamp | Remote MCP readiness and official badge. |
+| `mcp-scan` | Defensive MCP security assessment and badge availability for the native Go distribution. |
+| MCP Conformance Framework | Official standardized protocol tests. Reuse the existing Official MCP Conformance over STDIO evaluation above for direct subprocess suitability and preserve historical `NOT_RUN` evidence. |
+| MCP Specification | Assess conformance against the exact protocol revisions actually supported by the evaluated build and transport. Identify disabled candidates separately. |
+
+Record original external scores and results as issued and verify their visibility
+before use. Keep community size, stars, contributors and organizational backing
+separate from technical product quality. Preserve the local-first STDIO design
+when a provider weights other transports more heavily. Keep Native FlashGate
+Conformance and Official Conformance evidence distinct. BL-204, BL-212 and
+BL-257 supply native MCP, schema and CI evidence. BL-207, BL-208 and BL-219 own
+the exact-revision contracts and activation. See
+[MCP conformance validation](docs/mcp-conformance.md#official-evaluation-and-limits).
+
+Record applicability separately for STDIO, HTTP and publicly reachable remote
+HTTP. Defer each HTTP-specific test or badge assessment until BL-370 has
+implemented and validated the required Streamable HTTP capability and it is
+available for that assessment. A test or badge requiring a public endpoint
+also depends on an actually available, separately authorized public deployment.
+Use the existing BL-370 revision-specific official conformance work when
+applicable. Defer unsupported combinations and record the reason. Keep the
+evaluation independent of new bridges, transport architecture and public hosting
+created solely to obtain a rating. See the
+[BL-370 contract](docs/planning/implementation-contract.md#bl-370-future-streamable-http-mcp-transport).
+
+#### Static code quality
+
+| Candidate | Potential evidence |
+|---|---|
+| SonarQube Cloud | Quality Gate, security, reliability, maintainability, coverage, duplication and technical debt. |
+| Codacy | Code quality grade and coverage. |
+| CodeFactor | Code quality grade. |
+| DeepSource | Issues, coverage and other quality ratings. |
+| Qlty Cloud | Maintainability and coverage. |
+
+Compare free eligibility for public open-source projects, compatibility with
+the actual Go version and other repository file types and tools, incremental
+findings beyond the BL-005 and BL-260 build, test, vet and lint baseline,
+official badges, installation and maintenance effort, repository and platform
+permissions, public visibility and publishing requirements, and overlap across
+providers. Multiple official ratings may qualify if the extra evidence or
+marketing value warrants the small marginal effort. Keep mandatory CI free of
+duplicate checks whose sole purpose is another badge.
+
+#### Test quality and coverage
+
+- Compare Codecov, Coveralls and SonarQube coverage against Go statement
+  coverage from the existing product package closure. Reuse the SonarQube Cloud
+  provider assessment above and existing tests, frameworks and coverage results.
+- Assess unit, integration, contract and negative tests, race detection,
+  coverage-guided fuzzing, Google OSS-Fuzz, suitable Go mutation testing, load
+  and stability tests, error-handling and recovery tests, and cross-platform
+  runtime tests. Verify actual Google OSS-Fuzz admission requirements and defer
+  it if they are unmet. Favor tests that improve behavior and risk coverage.
+  Treat race, fuzz and security passes as evidence for the cases exercised.
+
+Reuse BL-005 and BL-260 for CI and product statement coverage, BL-204, BL-212
+and BL-257 for contract and conformance coverage, BL-252 and BL-320 for their
+respective race scopes, and BL-242 and BL-384 for native mode and platform
+coverage. Use the existing test evidence and qualify omissions by platform,
+mode and feature. See [testing](docs/testing.md#test-strategy).
+
+#### Security and best practices
+
+- Assess OpenSSF Best Practices for achievable Passing, Silver and Gold badge
+  criteria, OpenSSF Scorecard for automated security and repository assessment,
+  OSPS Baseline for practical open-source controls, OWASP MCP Top 10 and the
+  MCP Server Security Standard (MSSS) for MCP-specific risks and controls,
+  OWASP ASVS for supplementary applicable controls, and NIST SSDF for secure
+  development practices.
+- Assess GitHub CodeQL for static security analysis, Snyk for vulnerability
+  analysis and badge availability, and TrustOSS for repository and trust
+  assessment. Consider only freely available ISO/IEC 25010 guidance on
+  software quality characteristics. Exclude formal ISO assessment,
+  certification, standards administration and assessment infrastructure.
+- Compare `govulncheck`, Trivy, OSV-Scanner, Gitleaks, GitHub Secret Scanning,
+  `golangci-lint`, `go vet`, actionlint and zizmor against existing controls
+  for coverage, overlap and incremental findings.
+
+Evaluate organizational criteria in the context of a single-maintainer project.
+Assess achievable OpenSSF Best Practices tiers using proportionate controls.
+Record security-critical findings independently of favorable scores elsewhere.
+Reuse BL-160, BL-161 and BL-171 for native security acceptance, BL-173 for the
+public security policy, BL-260 for test, vet and lint evidence, BL-324 for
+dependency monitoring, BL-332 for release leak validation and BL-366 for
+SBOM/CVE assessment. See [security testing](docs/security.md#security-testing).
+
+#### Supply chain and license quality
+
+- Assess REUSE / FSFE for machine-readable license metadata and a compliance
+  badge, and FOSSA for license and dependency checks and official badges.
+- Assess SLSA for build and release integrity, GitHub Artifact Attestations
+  for cryptographic provenance, and SPDX and CycloneDX for SBOM evidence.
+  Claim a SLSA level only with evidence for every applicable requirement of
+  that level. Exclude paid certification.
+- Assess dependency scanning for security and license risks and release
+  checksums for published artifact integrity. Reuse the current build,
+  security and release pipelines and their evidence.
+
+Reuse BL-175 for the license, BL-262 for the current SPDX inventory and release
+provenance, BL-324 and BL-366 for dependency and SBOM security, and BL-364 for
+publication checksums. BL-367 owns potential GitHub Artifact Attestations.
+See [release and supply-chain tests](docs/testing.md#release-and-supply-chain-tests).
+
+#### Performance, resource efficiency and agentic quality
+
+- Assess cold startup time, tool-call latency P50/P95/P99, idle and peak memory,
+  CPU time per operation, CPU utilization, tool-call throughput, network
+  consumption, binary size, tool-definition and response token footprint, and
+  task-completion token cost. Include stability under load, resource behavior
+  on failures, and compatibility with supported MCP clients, platforms and
+  backends. Distinguish process startup from a measured cold-cache condition
+  and approximate tokens from model-specific counts.
+- Assess tool selection accuracy and task completion success rate using
+  comparable synthetic and real task profiles. Consider `go test -bench`,
+  `pprof`, existing FlashGate benchmarks, AgentHunter Eval, MCP-Universe,
+  and other free agentic evaluation methods with proportionate effort. Identify
+  whether each result measures the MCP server, the model or the whole system.
+  Keep the measures separate and exclude external model or API costs.
+
+Reuse the BL-189 through BL-199 benchmark foundation, BL-205, BL-214 and
+BL-215 for wire and catalog evidence, BL-244 for runtime-mode comparisons,
+BL-249 and BL-250 for CI benchmarks and baselines, BL-261 for equivalent-workload
+peer comparisons, BL-309 for benchmark documentation, and BL-319 and BL-323
+for provenance and accurate coverage claims. Bind measurements to comparable
+versions, workloads, host conditions, security settings and native platforms.
+Follow the existing benchmark, workspace, host-load and security constraints.
+See [FlashGate benchmarks](benchmarks/README.md).
+
+#### Project and GitHub evidence
+
+Assess existing coverage and badge suitability for each of the following.
+Distinguish GitHub workflow badges, official provider badges and project
+badges based on reproducible measurements. Reuse the relevant evidence and
+owners above, the BL-301 link checks and BL-315 documentation acceptance, and
+BL-369 for release quality reporting. Keep a single evaluation for each
+underlying method. A badge can point to that evidence without adding a quality
+engine, composite quality score or server infrastructure.
+
+| Potential evidence | Basis to assess |
+|---|---|
+| Build, tests and integration | `go build`, `go test` and integration tests. |
+| MCP protocol and security tests | MCP contract and conformance tests and positive and negative security tests. |
+| Race and fuzz tests | `go test -race` and `go test -fuzz`. |
+| Lint, Go vet and CodeQL | `golangci-lint`, `go vet` and static security analysis. |
+| Vulnerability and secret scans | `govulncheck`, Trivy, OSV-Scanner, Gitleaks and GitHub Secret Scanning. |
+| CI security and platform tests | actionlint, zizmor and native cross-platform validation. |
+| Documentation | Link checker, Markdownlint and documentation consistency checks. |
+| Provenance and SBOM | Artifact Attestations, SPDX and CycloneDX. |
+| Mutation score and performance | Suitable mutation testing and reproducible benchmark results. |
+| Resource efficiency | CPU, RAM and network measurements. |
+| Token efficiency | Reproducible token measurements. |
+| Agentic quality | Tool selection and task success evidence. |
+
+#### Public quality evidence and marketing
+
+- Assess Latest Release, License, Supported Platforms, Supported Architectures,
+  MCP Protocol Version, Go Version, Runtime Dependencies, Go Reference
+  (`pkg.go.dev`), Release Downloads, MCP Registry Listing and Verified Publisher.
+- Consider all suitable official MCP directory badges and server cards, official
+  quality, security, coverage and compliance badges, GitHub workflow badges, and
+  project performance and efficiency badges backed by reproducible evidence.
+  Record registry presence, downloads and publisher verification as distribution
+  or discovery evidence, separately from technical quality.
+- Assess placement at the top of the README, in dedicated quality guidance,
+  security, benchmark and performance or release documentation, or in another
+  relevant public document. Collect suitable candidates even when they would
+  be placed outside the main README. Leave selection, placement and actual
+  publication for a separate user decision after assessment.
+
+Use BL-175 for license facts, BL-207, BL-208 and BL-219 for revision claims,
+BL-245 and BL-372 for version identity, BL-263, BL-363 and BL-364 for release and
+distribution evidence, BL-365 for README onboarding, BL-383 for Registry and
+publisher preparation, and BL-384 for native platform evidence. BL-369 owns
+the distinct per-release reporting work and can reuse eligible evidence.
+
+#### Evaluation criteria and acceptance
+
+Record each candidate or method in the internal comparison, with a reproducible
+source reference and scope for any measured or third-party evidence. Use the
+following criteria for every entry, including a reason for inapplicability
+or deferral where relevant.
+
+1. Availability at no additional cost.
+2. Current availability and maturity.
+3. Technical fit for FlashGate and its actual Go toolchain.
+4. Transport and deployment prerequisites.
+5. Incremental quality gain.
+6. What the assessment actually establishes and its limits.
+7. Availability of an official provider badge.
+8. Feasibility of a reproducible project-owned quality claim.
+9. Marketing value.
+10. Setup effort.
+11. Ongoing maintenance and resource costs.
+12. Overlap with existing checks and other candidates.
+13. External services and permissions required.
+14. Publication prerequisites and visibility.
+15. Dependencies on existing backlog work.
+16. A reasoned recommendation to adopt, use optionally, defer or reject.
+
+Assess quality gain, marketing value and effort independently. An accurate
+claim with little incremental quality gain can qualify on marketing value
+when its extra effort is low. The shortlist must trace every proposed claim
+to its source evidence and the existing owner, identify untested or inapplicable
+combinations, and flag separately authorized follow-up. Preserve original
+provider results and explicit prerequisites. Exclude paid services and
+self-hosting of discontinued services such as Go Report Card.
+
+#### Follow-up implementation and publication
+
+For every candidate, record a reasoned recommendation of **Adopt**,
+**Optional use**, **Defer**, or **Reject**, together with the user's decision
+or its pending status. Bind each accepted improvement and evidence deliverable
+to a concrete scope and verifiable acceptance under a suitable existing owner.
+Register genuinely new work under the contributor scope after user approval.
+Record the dependency or condition for reconsidering each deferred candidate,
+including the BL-370 and public-deployment conditions above where applicable.
+Implementation and activation require separate authorization. The evaluation
+can close once accepted work has an owner and scope and pending decisions are
+visible, while implementation and publication are still pending.
+
+The authorized implementation scope must deliver or activate the selected
+checks, reuse existing tests, tools and evidence, and reproduce actual scores
+and measurements. Record and prioritize relevant quality and security findings,
+assign required fixes to their owners, and revalidate affected quality measures
+after the fixes. Document results and limitations. Use the existing checks
+and avoid redundant validation, artificial score optimization and added costs.
+
+After the user separately approves publication, badge selection and placement,
+deliver the approved changes to the README and supporting documentation. Place
+selected marketing-relevant quality badges near the top of the README and
+additional badges in the relevant guides. Explain measured product advantages,
+methods, scope, results and limitations. Link the README and supporting
+evidence consistently and reuse existing quality, security, testing, benchmark
+and release documentation. Reuse the completed BL-365 README baseline and the
+BL-315 documentation and closure checks where applicable. BL-368 owns navigation
+automation, BL-369 owns per-release reporting, and BL-383 owns Registry and
+publisher preparation within their existing scopes.
+
+Integrate the approved official provider badges, GitHub workflow badges,
+project badges backed by reproducible measurements, and relevant Registry,
+publisher and distribution evidence. Link each published quality badge to
+reachable, relevant and verifiable evidence for the actual version, subject,
+scope and validation status. Preserve `NOT_RUN`, `NOT_APPLICABLE` and
+`UNVERIFIED` as distinct from `PASS`. Report community maturity and popularity
+separately from technical quality.
+
+Assign an owner for upkeep of the published evidence. Prefer dynamic provider
+and GitHub badges where suitable. Refresh project measurement badges after
+relevant measurements or releases. Reuse existing CI and release processes
+where upkeep is low. Check freshness, meaning and link availability, and
+correct or remove stale claims. Keep maintenance within existing infrastructure
+and pipelines, without adding a permanent quality engine.
+
 ## Cross-epic rules
 
 - Human status describes execution state. Record sprint placement and optional release assignment explicitly in the backlog. Change milestone scope through a documented planning decision.
