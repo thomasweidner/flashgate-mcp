@@ -85,7 +85,7 @@ New-Item -ItemType Directory -Path (Split-Path $rootFile) -Force | Out-Null
 [System.IO.File]::WriteAllText($rootFile, "not a directory", [System.Text.UTF8Encoding]::new($false))
 
 try {
-    $header = "[files]`ndefault_id = 'work'`n"
+    $header = "[files]`ndefault_root_id = 'work'`n"
     $quotedRoot = ConvertTo-Json -InputObject $repoRoot -Compress
     $quotedMissing = ConvertTo-Json -InputObject $missingRoot -Compress
     $quotedFile = ConvertTo-Json -InputObject $rootFile -Compress
@@ -108,7 +108,7 @@ try {
         @{ Name = 'file root'; Document = $file; Exit = 3; Category = 'root_not_directory' }
         @{ Name = 'missing secondary root'; Document = "$($absolute)archive.path = $quotedMissing"; Exit = 3; Category = 'root_not_found' }
         @{ Name = 'retired read-only option'; Document = "$($absolute)read_only = true"; Exit = 3; Category = 'invalid_config' }
-        @{ Name = 'unknown profile'; Document = "$($absolute)[profiles]`nactive = 'unknown'"; Exit = 3; Category = 'invalid_profile' }
+        @{ Name = 'unknown profile'; Document = "$($absolute)[profiles]`nbase_profile_id = 'unknown'"; Exit = 3; Category = 'invalid_profile' }
         @{ Name = 'valid absolute root'; Document = $absolute; Exit = 0; Stderr = '' }
         @{ Name = 'valid overlapping roots'; Document = "$($absolute)archive.path = $quotedRoot"; Exit = 0; Stderr = '' }
     )

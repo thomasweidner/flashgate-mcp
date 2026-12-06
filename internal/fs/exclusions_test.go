@@ -18,8 +18,8 @@ func protectedTestExclusions(t *testing.T, dataRoot, patterns string, follow boo
 	if err := os.WriteFile(source, []byte("protected"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	document := "[files]\ndefault_id='work'\n[files.work]\npath=" + strconv.Quote(filepath.ToSlash(dataRoot)) +
-		"\nexcluded=" + patterns + "\n"
+	document := "[files]\ndefault_root_id='work'\n[files.work]\npath=" + strconv.Quote(filepath.ToSlash(dataRoot)) +
+		"\nexcluded_paths=" + patterns + "\n"
 	cfg, err := config.Decode([]byte(document), config.Direct)
 	if err != nil {
 		t.Fatal(err)

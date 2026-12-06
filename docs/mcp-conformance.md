@@ -64,6 +64,12 @@ not a general release-report generator.
 
 ## Snapshots and completeness
 
+Conformance checks the spelling of actual tool names and FlashGate-owned
+schema properties, including nested result objects. Catalog and snapshot
+parity bind those definitions to each effective runtime view. Review the
+meaning and quality of new names under the
+[public naming contract](tool-conventions.md#naming-and-exposure).
+
 Four snapshots under `cmd/server/testdata/mcp` bind actual startup-registry
 definitions, including name, title, description, complete input/output schemas
 and every explicit boolean annotation. They also bind actual `tools/list`

@@ -25,7 +25,7 @@ func TestFilesystemExclusionSTDIO(t *testing.T) {
 	testconfig.Write(t, sibling, []byte("ordinary payload"))
 	source := filepath.Join(t.TempDir(), "active.toml")
 	testconfig.Write(t, source, []byte(configDocument(t, root,
-		"work.access=['files.read','files.write']\nwork.excluded=['"+pattern+"']\n"+profileSettings(false))))
+		"work.allowed_capabilities=['files.read','files.write']\nwork.excluded_paths=['"+pattern+"']\n"+profileSettings(false))))
 	calls := []string{
 		`"name":"list_directory","arguments":{"root_id":"work","path":"."}`,
 		`"name":"get_path_info","arguments":{"root_id":"work","path":"` + excluded + `"}`,

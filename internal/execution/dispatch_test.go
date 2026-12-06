@@ -22,7 +22,7 @@ func (f probeBackend) Execute(ctx context.Context, call Invocation[probe]) (Comp
 func profileFixture(t *testing.T, settings string) config.EffectiveProfile {
 	t.Helper()
 	path := strconv.Quote(t.TempDir())
-	cfg, err := config.Decode([]byte("[files]\ndefault_id='work'\nwork.path="+path+"\n[profiles]\n"+settings), config.Direct)
+	cfg, err := config.Decode([]byte("[files]\ndefault_root_id='work'\nwork.path="+path+"\n[profiles]\n"+settings), config.Direct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func fixtureRoutes(declaration Declaration, resources ...Resource) Routes[probe]
 }
 
 func TestCancellationBetweenAuthorizationAndBackend(t *testing.T) {
-	profile := profileFixture(t, "active='read'\n")
+	profile := profileFixture(t, "base_profile_id='read'\n")
 	_, session, _ := sessionFixture(t, nil)
 	policy, request := fixturePolicy(t, session, profile)
 	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.ID("files.read"))
@@ -206,8 +206,8 @@ func testAuthorizationAndUnprovedEffects(t *testing.T, metadata string) {
 	runtime, session, request := sessionFixture(t, nil)
 	_, _, foreignRequest := sessionFixture(t, nil)
 	read := profileFixture(t, "")
-	write := profileFixture(t, "active='write'\n")
-	readOnlyRisk := profileFixture(t, "active='write'\nmax_risk='read'\n")
+	write := profileFixture(t, "base_profile_id='write'\n")
+	readOnlyRisk := profileFixture(t, "base_profile_id='write'\nmax_risk='read'\n")
 	readDeclaration := fixtureDeclaration(t, read, capability.RiskRead, capability.FilesRead)
 	readRoutes := fixtureRoutes(readDeclaration)
 	unknown := readRoutes

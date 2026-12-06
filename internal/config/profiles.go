@@ -21,13 +21,13 @@ type profileFields struct {
 }
 
 type profileOptions struct {
-	Active  *ProfileID  `toml:"active"`
-	Include []ProfileID `toml:"include"`
+	Active  *ProfileID  `toml:"base_profile_id"`
+	Include []ProfileID `toml:"additional_profile_ids"`
 	MaxRisk string      `toml:"max_risk"`
 }
 
 type profileDefinitionFields struct {
-	Grants []capability.ID `toml:"grants"`
+	Grants []capability.ID `toml:"allowed_capabilities"`
 }
 
 // EffectiveProfile is the validated, immutable policy of one startup snapshot.
@@ -81,7 +81,7 @@ func (p profileFields) resolve() (EffectiveProfile, error) {
 		}
 		grants := p.Definitions[id].Grants
 		if grants == nil {
-			return EffectiveProfile{}, errors.New("profile grants are required")
+			return EffectiveProfile{}, errors.New("profile allowed_capabilities is required")
 		}
 		definitions[id], err = catalog.NewSet(grants...)
 		if err != nil {
@@ -97,7 +97,7 @@ func (p profileFields) resolve() (EffectiveProfile, error) {
 	}
 	grants, exists := definitions[active]
 	if !exists {
-		return EffectiveProfile{}, errors.New("unknown active profile")
+		return EffectiveProfile{}, errors.New("unknown base profile")
 	}
 	selected := map[ProfileID]bool{active: true}
 	for _, id := range p.Include {

@@ -203,12 +203,12 @@ Configuration:
 
 ```toml
 [policy.workspace]
-follow_symlinks = false
+follow_symbolic_links = false
 ```
 
 Default: `false`.
 
-When `follow_symlinks = false`, existing symlink path components are denied before filesystem operations. Create targets are denied when the nearest existing parent contains a symlink. `list_directory` filters symlink entries instead of exposing them.
+When `follow_symbolic_links = false`, existing symlink path components are denied before filesystem operations. Create targets are denied when the nearest existing parent contains a symlink. `list_directory` filters symlink entries instead of exposing them.
 
 Configure this boolean per named policy/root only; a root value replaces the
 inherited value and omission at both levels means false. The old global
@@ -340,7 +340,7 @@ FlashGate applies configurable hard limits for protocol input, tool arguments, f
 
 | TOML setting | Default | Scope |
 |---|---:|---|
-| `files.max_file_size` | `10485760` | File content bound for read/write/copy; client `maxBytes` can only lower it. |
+| `files.max_file_size` | `10485760` | File content bound for read/write/copy; client `max_bytes` can only lower it. |
 | `protocol.max_message_size` | `16777216` | Maximum single JSON-RPC message read from stdin. |
 | `protocol.max_argument_size` | `12582912` | Maximum `tools/call` params or arguments payload. |
 | `files.max_write_size` | `10485760` | Maximum complete write or copied file content. |
@@ -681,7 +681,7 @@ confinement and native link, reparse, junction and mount checks. An
 unresolved or unsupported path must fail closed at the shared boundary.
 
 BL-375 evaluates an existing hardlink by the name used. With
-`excluded = ["A/X"]`, `A/X/secret.txt` is denied. An existing
+`excluded_paths = ["A/X"]`, `A/X/secret.txt` is denied. An existing
 `B/alias.txt` hardlink to the same file can read or write the shared content
 when its own path passes every applicable control. BL-374
 continues to protect the selected configuration by path and object
@@ -777,7 +777,7 @@ stdout and stderr are separately bounded. Command lines, environments, and outpu
 
 ### Process working-directory and delegated effects
 
-`allow_process_cwd` is a strict boolean on each named policy and root. It
+`allow_process_working_directory` is a strict boolean on each named policy and root. It
 defaults to `false`. An explicit root value replaces the inherited value
 independently of its other fields. With `true`, the exact selected root ID
 and explicit relative path identify the directory. Use `.` for the root

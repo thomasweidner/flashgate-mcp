@@ -5,6 +5,66 @@ FlashGate builds. Follow the current [tool reference](tools.md),
 [protocol reference](protocol.md), and [changelog](../CHANGELOG.md) when
 updating an integration. Internal task renumbering is not a product migration.
 
+## Public identifier cutover
+
+The pre-1.0 identifier update applies to both the selected TOML file and
+clients that send arguments or parse structured results. Earlier sections
+below document their original transitions and may use their historical
+spellings. Apply this mapping when taking those deployments to the current
+contract.
+
+| Previous TOML key | Current TOML key |
+|---|---|
+| `files.default_id` | `files.default_root_id` |
+| `files.<root>.policy` | `files.<root>.policy_id` |
+| `files.<root>.access` | `files.<root>.allowed_capabilities` |
+| `policy.<policy>.access` | `policy.<policy>.allowed_capabilities` |
+| `profiles.<profile>.grants` | `profiles.<profile>.allowed_capabilities` |
+| `files.<root>.excluded` | `files.<root>.excluded_paths` |
+| `policy.<policy>.excluded` | `policy.<policy>.excluded_paths` |
+| `profiles.active` | `profiles.base_profile_id` |
+| `profiles.include` | `profiles.additional_profile_ids` |
+| `files.<root>.allow_process_cwd` | `files.<root>.allow_process_working_directory` |
+| `policy.<policy>.allow_process_cwd` | `policy.<policy>.allow_process_working_directory` |
+| `files.<root>.follow_symlinks` | `files.<root>.follow_symbolic_links` |
+| `policy.<policy>.follow_symlinks` | `policy.<policy>.follow_symbolic_links` |
+| `files.<root>.allow_extensionless` | `files.<root>.allow_files_without_extension` |
+| `policy.<policy>.allow_extensionless` | `policy.<policy>.allow_files_without_extension` |
+| `logging.sink` | `logging.target` |
+
+| Location | Previous field | Current field |
+|---|---|---|
+| `read_file` arguments | `maxBytes` | `max_bytes` |
+| `list_directory` entries and existing-path `get_path_info` result | `isDir` | `is_dir` |
+| `get_root_info` link policy | `follow_symlinks` | `follow_symbolic_links` |
+| `get_root_info` file-type policy | `allow_extensionless` | `allow_files_without_extension` |
+
+1. Retain the previous binary, selected configuration and matching client
+   settings. Record the intended root IDs, paths, policy references and
+   profile components before editing.
+2. Rename the keys by table and scope. Preserve each value, explicit empty
+   list and omitted field. Keep `logging.target = "stderr"` when an explicit
+   target is needed. Old keys, mixed spellings and case variants fail
+   validation.
+3. If a custom root is named `default_root_id`, or a custom profile is named
+   `base_profile_id` or `additional_profile_ids`, choose an unused ID
+   deliberately. Update that table, all references and any client root
+   operands together. The new options and the retired options
+   `default_id`, `active` and `include` are reserved in their respective
+   namespaces. FlashGate rejects collisions at startup.
+4. Update client arguments, schema caches and result readers. Read the
+   current result field names in `structuredContent` and any compatibility
+   JSON text containing the same result. Continue to treat effective
+   `capabilities` as authorized discovery data.
+5. Start the new binary with the migrated file. Refresh discovery and
+   verify the intended catalog, root capabilities and representative allowed
+   and denied calls before returning clients to normal use.
+
+To roll back, stop the new host and restore the previous binary and its
+original configuration as a pair. Restore the matching client settings and
+refresh discovery. FlashGate validates the selected configuration at
+startup and leaves its bytes intact.
+
 ## STDIO initialization and strict JSON
 
 For `2025-11-25`, send `initialize` with the requested revision, a capabilities

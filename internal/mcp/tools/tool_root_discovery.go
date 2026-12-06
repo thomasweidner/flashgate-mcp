@@ -96,12 +96,12 @@ func (t rootDiscoveryTool) outputSchema() map[string]any {
 	}
 	root[string(rootdiscovery.Limits)] = closedRootObject(limits)
 	root[string(rootdiscovery.FileTypePolicy)] = objectOutputSchema(map[string]any{
-		"allowed_extensions":  map[string]any{"type": []string{"array", "null"}, "items": stringValue},
-		"allow_extensionless": boolValue,
-	}, "allowed_extensions", "allow_extensionless")
+		"allowed_extensions":            map[string]any{"type": []string{"array", "null"}, "items": stringValue},
+		"allow_files_without_extension": boolValue,
+	}, "allowed_extensions", "allow_files_without_extension")
 	root[string(rootdiscovery.LinkPolicyGroup)] = objectOutputSchema(map[string]any{
-		"follow_symlinks": boolValue,
-	}, "follow_symlinks")
+		"follow_symbolic_links": boolValue,
+	}, "follow_symbolic_links")
 	return objectOutputSchema(root, append(required, "available_fields")...)
 }
 

@@ -591,8 +591,8 @@
       "max_token_cost_milli": 1500
     },
     "collection-large": {
-      "max_response_bytes": 25000,
-      "max_result_bytes": 24950,
+      "max_response_bytes": 25500,
+      "max_result_bytes": 25450,
       "max_overhead_bytes": 600,
       "max_amplification_milli": 1040,
       "max_token_cost_milli": 265

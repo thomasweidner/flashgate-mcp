@@ -239,7 +239,7 @@ func TestAuthorizationOfOptionalResultField(t *testing.T) {
 		protected     bool
 	}{
 		{"public field still released", "", false},
-		{"both fields released", "active='fixture'\n[profiles.fixture]\ngrants=['files.read','system.read']\n", true},
+		{"both fields released", "base_profile_id='fixture'\n[profiles.fixture]\nallowed_capabilities=['files.read','system.read']\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, session, _ := sessionFixture(t, nil)

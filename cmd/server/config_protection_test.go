@@ -39,8 +39,8 @@ func testConfigurationProtectionOnMCPWire(t *testing.T, metadata *annotationWire
 	source := filepath.Join(dir, "config.toml")
 	document := "# " + marker + "\n" + configDocument(t, root,
 		"max_file_size = 512\nsettings.path = "+quotedConfigPath(t, dir)+"\n"+
-			"work.policy = 'workspace'\nsettings.policy = 'workspace'\n"+
-			"[policy.workspace]\naccess = ['files.read', 'files.write']\nfollow_symlinks = true\n"+profileSettings(false))
+			"work.policy_id = 'workspace'\nsettings.policy_id = 'workspace'\n"+
+			"[policy.workspace]\nallowed_capabilities = ['files.read', 'files.write']\nfollow_symbolic_links = true\n"+profileSettings(false))
 	testconfig.Write(t, source, []byte(document))
 	info, err := os.Stat(source)
 	if err != nil {

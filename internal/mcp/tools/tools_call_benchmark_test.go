@@ -170,7 +170,7 @@ type callToolHandlerBenchmarkFixture struct {
 	params  json.RawMessage
 }
 
-func callToolHandlerBenchmarkFixtures(b *testing.B) []callToolHandlerBenchmarkFixture {
+func callToolHandlerBenchmarkFixtures(tb testing.TB) []callToolHandlerBenchmarkFixture {
 	result := make([]callToolHandlerBenchmarkFixture, 0, len(callToolResultBenchmarkFixtures()))
 	for _, fixture := range callToolResultBenchmarkFixtures() {
 		filesystem := newFakeFileSystem()
@@ -180,19 +180,22 @@ func callToolHandlerBenchmarkFixtures(b *testing.B) []callToolHandlerBenchmarkFi
 		switch value := fixture.value.(type) {
 		case getPathInfoMissingResult:
 			filesystem.statErr = fs.ErrNotFound
-			requireRegistration(b, registry, NewGetPathInfoTool(filesystem))
+			requireRegistration(tb, registry, NewGetPathInfoTool(filesystem))
 			params = json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"missing.txt"}}`)
-		case getPathInfoExistingResult:
+		case historicalPathInfoResult:
 			filesystem.statMetadata = fs.Metadata{Name: value.Name, IsDir: value.IsDir, Size: value.Size}
-			requireRegistration(b, registry, NewGetPathInfoTool(filesystem))
+			requireRegistration(tb, registry, NewGetPathInfoTool(filesystem))
 			params = json.RawMessage(`{"name":"get_path_info","arguments":{"root_id":"work","path":"docs/readme.txt"}}`)
-		case listDirectoryResult:
-			filesystem.entries = value.Entries
-			requireRegistration(b, registry, NewListDirectoryTool(filesystem))
+		case historicalDirectoryResult:
+			filesystem.entries = make([]fs.Entry, len(value.Entries))
+			for index, entry := range value.Entries {
+				filesystem.entries[index] = fs.Entry(entry)
+			}
+			requireRegistration(tb, registry, NewListDirectoryTool(filesystem))
 			params = json.RawMessage(`{"name":"list_directory","arguments":{"root_id":"work","path":"fixtures"}}`)
 		case historicalReadFileResult:
 			filesystem.readContent = []byte(value.Content)
-			requireRegistration(b, registry, NewReadFileTool(filesystem, 64*1024))
+			requireRegistration(tb, registry, NewReadFileTool(filesystem, 64*1024))
 			params = json.RawMessage(`{"name":"read_file","arguments":{"root_id":"work","path":"fixture.txt"}}`)
 		default:
 			panic(fmt.Sprintf("unsupported benchmark fixture %T", fixture.value))
@@ -256,10 +259,30 @@ type historicalReadFileResult struct {
 	Size    int64  `json:"size"`
 }
 
+// Keep the original result keys in the historical serialization fixtures.
+// The handler and wire benchmarks exercise the current product contract.
+type historicalPathInfoResult struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
+	Name   string `json:"name"`
+	IsDir  bool   `json:"isDir"`
+	Size   int64  `json:"size"`
+}
+
+type historicalDirectoryEntry struct {
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
+	Size  int64  `json:"size"`
+}
+
+type historicalDirectoryResult struct {
+	Entries []historicalDirectoryEntry `json:"entries"`
+}
+
 func callToolResultBenchmarkFixtures() []callToolResultBenchmarkFixture {
-	largeEntries := make([]fs.Entry, 500)
+	largeEntries := make([]historicalDirectoryEntry, 500)
 	for index := range largeEntries {
-		largeEntries[index] = fs.Entry{
+		largeEntries[index] = historicalDirectoryEntry{
 			Name:  fmt.Sprintf("entry-%04d.txt", index),
 			Size:  int64(index * 17),
 			IsDir: index%10 == 0,
@@ -268,11 +291,22 @@ func callToolResultBenchmarkFixtures() []callToolResultBenchmarkFixture {
 
 	return []callToolResultBenchmarkFixture{
 		{"path_info_missing", getPathInfoMissingResult{Path: "does-not-exist.txt", Exists: false}},
-		{"path_info_existing", getPathInfoExistingResult{Path: "docs/readme.txt", Exists: true, Name: "readme.txt", Size: 128}},
-		{"directory_small", listDirectoryResult{Entries: []fs.Entry{{Name: "a.txt", Size: 12}, {Name: "sub", IsDir: true}}}},
-		{"directory_500_entries", listDirectoryResult{Entries: largeEntries}},
+		{"path_info_existing", historicalPathInfoResult{Path: "docs/readme.txt", Exists: true, Name: "readme.txt", Size: 128}},
+		{"directory_small", historicalDirectoryResult{Entries: []historicalDirectoryEntry{{Name: "a.txt", Size: 12}, {Name: "sub", IsDir: true}}}},
+		{"directory_500_entries", historicalDirectoryResult{Entries: largeEntries}},
 		{"text_file_small", historicalReadFileResult{Content: "FlashGate benchmark text.\n", Size: 26}},
 		{"text_file_64kib", historicalReadFileResult{Content: strings.Repeat("x", 64*1024), Size: 64 * 1024}},
+	}
+}
+
+func TestCallToolHandlerBenchmarkFixtures(t *testing.T) {
+	for _, fixture := range callToolHandlerBenchmarkFixtures(t) {
+		t.Run(fixture.name, func(t *testing.T) {
+			_, rpcErr := fixture.handler.Handle(handlers.Context{Context: context.Background()}, fixture.params)
+			if rpcErr != nil {
+				t.Fatalf("fixture tools/call failed: %s", rpcErr.Message)
+			}
+		})
 	}
 }
 

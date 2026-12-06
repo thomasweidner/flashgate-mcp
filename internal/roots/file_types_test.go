@@ -14,11 +14,11 @@ import (
 func TestRootFileTypesExactIDAndConfigurationProtection(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "config.toml")
-	r := loadRegistry(t, source, "[files]\ndefault_id='restricted'\n"+
-		rootTable(t, "restricted", root)+"policy='text'\n"+
-		rootTable(t, "unrestricted", root)+"access=['files.read','files.write']\n"+
-		rootTable(t, "readonly", root)+"policy='text'\naccess=['files.read']\n"+
-		"[policy.text]\naccess=['files.read','files.write']\nallowed_extensions=['.txt']\n")
+	r := loadRegistry(t, source, "[files]\ndefault_root_id='restricted'\n"+
+		rootTable(t, "restricted", root)+"policy_id='text'\n"+
+		rootTable(t, "unrestricted", root)+"allowed_capabilities=['files.read','files.write']\n"+
+		rootTable(t, "readonly", root)+"policy_id='text'\nallowed_capabilities=['files.read']\n"+
+		"[policy.text]\nallowed_capabilities=['files.read','files.write']\nallowed_extensions=['.txt']\n")
 	bad := filepath.Join(root, "bad.exe")
 	if err := os.WriteFile(bad, []byte("bad"), 0600); err != nil {
 		t.Fatal(err)

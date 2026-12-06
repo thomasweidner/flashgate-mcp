@@ -534,6 +534,13 @@ go build -o build/flashgate-mcp.exe ./cmd/server
 
 ### MCP conformance CI gate
 
+The conformance suite validates public identifier spelling and
+schema/registry/runtime parity across revisions and profiles. The typed
+configuration tests exercise the TOML naming and exact-key admission
+contracts, including legacy names and table collisions. Apply the
+[public naming acceptance](planning/implementation-contract.md#bl-387-public-identifier-contract)
+when changing a declaration or projection.
+
 The Windows and Linux test jobs run `go run -mod=vendor ./cmd/mcpcheck`
 with a fresh `-report` path under the runner's temporary directory. This
 blocking step checks schema and catalog parity, exact snapshot bytes, and

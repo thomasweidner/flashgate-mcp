@@ -92,14 +92,14 @@ func DefaultLimits() Limits {
 // Entry represents a filesystem directory entry.
 type Entry struct {
 	Name  string `json:"name"`
-	IsDir bool   `json:"isDir"`
+	IsDir bool   `json:"is_dir"`
 	Size  int64  `json:"size"`
 }
 
 // Metadata represents filesystem metadata.
 type Metadata struct {
 	Name  string `json:"name"`
-	IsDir bool   `json:"isDir"`
+	IsDir bool   `json:"is_dir"`
 	Size  int64  `json:"size"`
 }
 

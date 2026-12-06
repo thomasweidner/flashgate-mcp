@@ -69,7 +69,7 @@ func TestAllToolsRejectExplicitNullFields(t *testing.T) {
 		raw  []string
 	}{
 		{"list_directory", NewListDirectoryTool(newFakeFileSystem()), []string{`{"root_id":"work","path":null}`}},
-		{"read_file", NewReadFileTool(newFakeFileSystem(), 1024), []string{`{"root_id":"work","path":null}`, `{"root_id":"work","path":"file","maxBytes":null}`}},
+		{"read_file", NewReadFileTool(newFakeFileSystem(), 1024), []string{`{"root_id":"work","path":null}`, `{"root_id":"work","path":"file","max_bytes":null}`}},
 		{"get_path_info", NewGetPathInfoTool(newFakeFileSystem()), []string{`{"root_id":"work","path":null}`}},
 		{"write_file", NewWriteFileTool(newFakeFileSystem()), []string{`{"root_id":"work","path":"file","content":null}`, `{"root_id":"work","path":"file","overwrite":null}`}},
 		{"create_directory", NewCreateDirectoryTool(newFakeFileSystem()), []string{`{"root_id":"work","path":null}`}},

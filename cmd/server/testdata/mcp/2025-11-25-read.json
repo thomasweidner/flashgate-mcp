@@ -13,13 +13,13 @@
       "success": {
         "content": [
           {
-            "text": "{\"path\":\"seed.txt\",\"exists\":true,\"name\":\"seed.txt\",\"isDir\":false,\"size\":4}",
+            "text": "{\"path\":\"seed.txt\",\"exists\":true,\"name\":\"seed.txt\",\"is_dir\":false,\"size\":4}",
             "type": "text"
           }
         ],
         "structuredContent": {
           "exists": true,
-          "isDir": false,
+          "is_dir": false,
           "name": "seed.txt",
           "path": "seed.txt",
           "size": 4
@@ -90,7 +90,7 @@
         "structuredContent": {
           "entries": [
             {
-              "isDir": false,
+              "is_dir": false,
               "name": "seed.txt",
               "size": 4
             }
@@ -197,7 +197,7 @@
               "exists": {
                 "const": true
               },
-              "isDir": {
+              "is_dir": {
                 "type": "boolean"
               },
               "name": {
@@ -214,7 +214,7 @@
               "path",
               "exists",
               "name",
-              "isDir",
+              "is_dir",
               "size"
             ],
             "type": "object"
@@ -284,7 +284,7 @@
           "file_types": {
             "additionalProperties": false,
             "properties": {
-              "allow_extensionless": {
+              "allow_files_without_extension": {
                 "type": "boolean"
               },
               "allowed_extensions": {
@@ -299,7 +299,7 @@
             },
             "required": [
               "allowed_extensions",
-              "allow_extensionless"
+              "allow_files_without_extension"
             ],
             "type": "object"
           },
@@ -336,12 +336,12 @@
           "link_policy": {
             "additionalProperties": false,
             "properties": {
-              "follow_symlinks": {
+              "follow_symbolic_links": {
                 "type": "boolean"
               }
             },
             "required": [
-              "follow_symlinks"
+              "follow_symbolic_links"
             ],
             "type": "object"
           },
@@ -406,7 +406,7 @@
             "items": {
               "additionalProperties": false,
               "properties": {
-                "isDir": {
+                "is_dir": {
                   "type": "boolean"
                 },
                 "name": {
@@ -418,7 +418,7 @@
               },
               "required": [
                 "name",
-                "isDir",
+                "is_dir",
                 "size"
               ],
               "type": "object"
@@ -523,7 +523,7 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
-          "maxBytes": {
+          "max_bytes": {
             "description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
             "minimum": 1,
             "type": "integer"
@@ -675,7 +675,7 @@
               "items": {
                 "additionalProperties": false,
                 "properties": {
-                  "isDir": {
+                  "is_dir": {
                     "type": "boolean"
                   },
                   "name": {
@@ -687,7 +687,7 @@
                 },
                 "required": [
                   "name",
-                  "isDir",
+                  "is_dir",
                   "size"
                 ],
                 "type": "object"
@@ -713,7 +713,7 @@
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
-            "maxBytes": {
+            "max_bytes": {
               "description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
               "minimum": 1,
               "type": "integer"
@@ -804,7 +804,7 @@
                 "exists": {
                   "const": true
                 },
-                "isDir": {
+                "is_dir": {
                   "type": "boolean"
                 },
                 "name": {
@@ -821,7 +821,7 @@
                 "path",
                 "exists",
                 "name",
-                "isDir",
+                "is_dir",
                 "size"
               ],
               "type": "object"
@@ -970,7 +970,7 @@
             "file_types": {
               "additionalProperties": false,
               "properties": {
-                "allow_extensionless": {
+                "allow_files_without_extension": {
                   "type": "boolean"
                 },
                 "allowed_extensions": {
@@ -985,7 +985,7 @@
               },
               "required": [
                 "allowed_extensions",
-                "allow_extensionless"
+                "allow_files_without_extension"
               ],
               "type": "object"
             },
@@ -1022,12 +1022,12 @@
             "link_policy": {
               "additionalProperties": false,
               "properties": {
-                "follow_symlinks": {
+                "follow_symbolic_links": {
                   "type": "boolean"
                 }
               },
               "required": [
-                "follow_symlinks"
+                "follow_symbolic_links"
               ],
               "type": "object"
             },

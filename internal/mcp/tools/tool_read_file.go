@@ -51,7 +51,7 @@ func (t *ReadFileTool) InputSchema() any {
 				"minLength":   1,
 				"description": "Relative file path.",
 			},
-			"maxBytes": map[string]any{
+			"max_bytes": map[string]any{
 				"type":        "integer",
 				"description": "Maximum whole-file size in bytes for this call. Omit for the configured limit. Larger values are capped and oversized files return an error.",
 				"minimum":     1,
@@ -86,9 +86,9 @@ func (t *ReadFileTool) Execute(ctx context.Context, rawArguments json.RawMessage
 	var path fs.Operand
 	var requestedMaxBytes *int64
 	if err := decodeStrictArguments(ctx, rawArguments, map[string]any{
-		"root_id":  &path.RootID,
-		"path":     &path.Path,
-		"maxBytes": &requestedMaxBytes,
+		"root_id":   &path.RootID,
+		"path":      &path.Path,
+		"max_bytes": &requestedMaxBytes,
 	}); err != nil {
 		return ToolResult{}, err
 	}

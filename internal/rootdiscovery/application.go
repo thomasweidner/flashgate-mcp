@@ -67,11 +67,11 @@ func (i Info) EncodedBytes() int { return i.encodedBytes }
 
 type FileTypes struct {
 	AllowedExtensions  []string `json:"allowed_extensions"`
-	AllowExtensionless bool     `json:"allow_extensionless"`
+	AllowExtensionless bool     `json:"allow_files_without_extension"`
 }
 
 type LinkPolicy struct {
-	FollowSymlinks bool `json:"follow_symlinks"`
+	FollowSymlinks bool `json:"follow_symbolic_links"`
 }
 
 type query struct {

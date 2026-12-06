@@ -28,7 +28,7 @@ func rootTable(t *testing.T, id config.RootID, path string) string {
 
 func loadRegistry(t *testing.T, source, document string) *Registry {
 	t.Helper()
-	return loadRegistryDocument(t, source, "[profiles]\nactive = 'write'\n"+document)
+	return loadRegistryDocument(t, source, "[profiles]\nbase_profile_id = 'write'\n"+document)
 }
 
 func loadRegistryDocument(t *testing.T, source, document string) *Registry {
@@ -49,9 +49,9 @@ func TestRegistryResolvesDistinctRootsAndIsolatesSnapshots(t *testing.T) {
 	t.Parallel()
 	work, archive := t.TempDir(), t.TempDir()
 	r := loadRegistry(t, filepath.Join(t.TempDir(), "config.toml"),
-		"[files]\ndefault_id = 'work'\nmax_write_size = 4\n[security]\nallow_hidden_files = true\n"+
-			rootTable(t, "work", work)+"access = ['files.read', 'files.write']\n"+
-			rootTable(t, "archive", archive)+"access = ['files.read', 'files.write']\n")
+		"[files]\ndefault_root_id = 'work'\nmax_write_size = 4\n[security]\nallow_hidden_files = true\n"+
+			rootTable(t, "work", work)+"allowed_capabilities = ['files.read', 'files.write']\n"+
+			rootTable(t, "archive", archive)+"allowed_capabilities = ['files.read', 'files.write']\n")
 	want := []config.RootID{"archive", "work"}
 	if ids := r.IDs(); !slices.Equal(ids, want) {
 		t.Fatalf("unexpected root selection: %v", ids)
@@ -98,10 +98,10 @@ func TestRegistryProtectsConfigThroughOverlappingRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := filepath.Join(inner, "config.toml")
-	document := "[profiles]\nactive = 'write'\n[files]\ndefault_id = 'outer'\n" +
-		rootTable(t, "outer", outer) + "policy = 'workspace'\n" +
-		rootTable(t, "inner", inner) + "policy = 'workspace'\n" +
-		"[policy.workspace]\naccess = ['files.read', 'files.write']\nfollow_symlinks = true\n"
+	document := "[profiles]\nbase_profile_id = 'write'\n[files]\ndefault_root_id = 'outer'\n" +
+		rootTable(t, "outer", outer) + "policy_id = 'workspace'\n" +
+		rootTable(t, "inner", inner) + "policy_id = 'workspace'\n" +
+		"[policy.workspace]\nallowed_capabilities = ['files.read', 'files.write']\nfollow_symbolic_links = true\n"
 	r := loadRegistryDocument(t, source, document)
 	outerPath := func(path string) fs.Operand { return fs.Operand{RootID: "outer", Path: path} }
 	innerPath := func(path string) fs.Operand { return fs.Operand{RootID: "inner", Path: path} }
@@ -182,8 +182,8 @@ func TestRegistryDeniesDriftOnOneRootAndKeepsSiblingRootUsable(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := loadRegistry(t, filepath.Join(base, "config.toml"),
-		"[files]\ndefault_id = 'work'\n"+rootTable(t, "work", work)+"access = ['files.read', 'files.write']\n"+
-			rootTable(t, "archive", archive)+"access = ['files.write']\n")
+		"[files]\ndefault_root_id = 'work'\n"+rootTable(t, "work", work)+"allowed_capabilities = ['files.read', 'files.write']\n"+
+			rootTable(t, "archive", archive)+"allowed_capabilities = ['files.write']\n")
 	if err := os.Rename(work, filepath.Join(base, "previous")); err != nil {
 		t.Fatal(err)
 	}

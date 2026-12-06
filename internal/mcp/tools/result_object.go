@@ -63,7 +63,7 @@ func resultObjectFits(object resultObject, limit int) (bool, error) {
 	case getPathInfoMissingResult:
 		return resultStringsFit(limit-len(`{"path":,"exists":}`)-boolSize(value.Exists), value.Path), nil
 	case getPathInfoExistingResult:
-		return resultStringsFit(limit-len(`{"path":,"exists":,"name":,"isDir":,"size":}`)-
+		return resultStringsFit(limit-len(`{"path":,"exists":,"name":,"is_dir":,"size":}`)-
 			boolSize(value.Exists)-boolSize(value.IsDir)-decimalSize(value.Size), value.Path, value.Name), nil
 	case writeFileResult:
 		return resultStringsFit(limit-len(`{"path":,"size":,"written":}`)-
@@ -96,7 +96,7 @@ func directoryResultFits(result listDirectoryResult, limit int) bool {
 		if index > 0 {
 			remaining-- // comma between entries
 		}
-		remaining -= len(`{"name":,"isDir":,"size":}`) + boolSize(entry.IsDir) + decimalSize(entry.Size)
+		remaining -= len(`{"name":,"is_dir":,"size":}`) + boolSize(entry.IsDir) + decimalSize(entry.Size)
 		if !consumeResultString(&remaining, entry.Name) {
 			return false
 		}

@@ -460,7 +460,7 @@ func collectionWireCase(id benchmark.WireIdentity, variant tools.ResultVariant, 
 	id.Fixture = "500-entries"
 	entries := make([]map[string]any, 500)
 	for index := range entries {
-		entries[index] = map[string]any{"name": fmt.Sprintf("entry-%04d.txt", index), "isDir": false, "size": 0}
+		entries[index] = map[string]any{"name": fmt.Sprintf("entry-%04d.txt", index), "is_dir": false, "size": 0}
 	}
 	want, err := replaceWireBody(template, map[string]any{"structuredContent": map[string]any{"entries": entries}})
 	if err != nil {

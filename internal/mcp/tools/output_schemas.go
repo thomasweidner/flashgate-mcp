@@ -7,10 +7,10 @@ func filesystemOutputSchema(toolName string) map[string]any {
 			"entries": map[string]any{
 				"type": "array",
 				"items": objectOutputSchema(map[string]any{
-					"name":  map[string]any{"type": "string"},
-					"isDir": map[string]any{"type": "boolean"},
-					"size":  map[string]any{"type": "integer"},
-				}, "name", "isDir", "size"),
+					"name":   map[string]any{"type": "string"},
+					"is_dir": map[string]any{"type": "boolean"},
+					"size":   map[string]any{"type": "integer"},
+				}, "name", "is_dir", "size"),
 			},
 		}, "entries")
 	case readFileToolName:
@@ -29,9 +29,9 @@ func filesystemOutputSchema(toolName string) map[string]any {
 					"path":   map[string]any{"type": "string"},
 					"exists": map[string]any{"const": true},
 					"name":   map[string]any{"type": "string"},
-					"isDir":  map[string]any{"type": "boolean"},
+					"is_dir": map[string]any{"type": "boolean"},
 					"size":   map[string]any{"type": "integer"},
-				}, "path", "exists", "name", "isDir", "size"),
+				}, "path", "exists", "name", "is_dir", "size"),
 			},
 		}
 	case writeFileToolName:

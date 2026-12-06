@@ -79,7 +79,10 @@ Windows uses Win32 current/peak working set and user/kernel CPU time. Linux uses
 
 Machine-readable format `flashgate-benchmark/v1` excludes host paths and private environment data. Deterministic tool/schema counts, wire sizes, stable allocation records, workflow calls, and counters are hard local budgets. Startup, p50/p95, working set, and CPU are soft review budgets. Full CI execution and cross-run baseline comparison remain deferred to BL-249 and BL-250.
 
-The sole token orientation is `ceil(UTF-8 bytes / 4)`. It is not model-specific, does not use a tokenizer, and is not suitable for billing.
+The portable planning metric is `ceil(UTF-8 bytes / 4)`. Reference-tokenizer
+evaluations record the encoding and exact input bytes alongside that
+approximation. The implementation and quality gates preserve complete
+semantically equivalent data for meaningful comparisons.
 
 BL-214 checks actual framed responses against independent semantic references
 and versioned wire budgets in the ordinary Go suite. The gate derives its

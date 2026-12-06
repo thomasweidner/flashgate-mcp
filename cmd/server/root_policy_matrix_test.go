@@ -487,7 +487,7 @@ func rootPolicyAuditListingCases(route mcptest.AuthorizationRoute, wire mcpOpera
 		}
 		return os.Symlink("linked.txt", filepath.Join(listing, "chain.txt"))
 	}
-	wire.success.want = []any{map[string]any{"name": "sibling.txt", "isDir": false, "size": json.Number("7")}}
+	wire.success.want = []any{map[string]any{"name": "sibling.txt", "is_dir": false, "size": json.Number("7")}}
 	var cases []mcptest.AuthorizationCase
 	for _, phase := range []struct {
 		name, policy string
@@ -498,9 +498,9 @@ func rootPolicyAuditListingCases(route mcptest.AuthorizationRoute, wire mcpOpera
 		{"audit-listing-with-exclusion-missing", "audit-protection-missing", true},
 	} {
 		fixture := wire
-		settings := "work.follow_symlinks = true\n"
+		settings := "work.follow_symbolic_links = true\n"
 		if phase.exclusion {
-			settings += "work.excluded = ['listed/excluded.txt']\n"
+			settings += "work.excluded_paths = ['listed/excluded.txt']\n"
 			fixture.setup = func(root string) error {
 				if err := wire.setup(root); err != nil {
 					return err

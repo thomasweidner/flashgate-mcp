@@ -16,10 +16,10 @@ type policyID string
 type policyFields struct {
 	resourceFields
 	fileTypeFields
-	Access          accessFields `toml:"access"`
-	Excluded        []string     `toml:"excluded"`
-	FollowSymlinks  *bool        `toml:"follow_symlinks"`
-	AllowProcessCWD *bool        `toml:"allow_process_cwd"`
+	Access          accessFields `toml:"allowed_capabilities"`
+	Excluded        []string     `toml:"excluded_paths"`
+	FollowSymlinks  *bool        `toml:"follow_symbolic_links"`
+	AllowProcessCWD *bool        `toml:"allow_process_working_directory"`
 }
 
 // A nil list means absent. A present empty list explicitly grants no access.

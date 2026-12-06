@@ -48,6 +48,11 @@ Do not add an interpreter runtime to implement an MCP operation. Deployment scri
 
 ## Data and payloads
 
+Use the [public naming rules](tool-conventions.md#naming-and-exposure) for
+FlashGate-owned MCP fields and TOML keys. Go names follow the Go conventions
+above. Verify exact public spellings in the relevant schema, decoder and
+serialized result.
+
 - Use typed structs for stable productive results.
 - Keep ordering deterministic.
 - Avoid duplicating payload-heavy data between text, structured, audit, cache, and IPC representations.

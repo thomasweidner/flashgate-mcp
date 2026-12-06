@@ -92,9 +92,9 @@ func TestFilesystemDirectAuthorizationPolicy(t *testing.T) {
 		name, config string
 		allowed      bool
 	}{
-		{"all rights and sufficient ceiling", "active='write'\nmax_risk='mutation'\n", true},
-		{"partial rights with high ceiling", "active='read'\nmax_risk='high'\n", false},
-		{"all rights with insufficient ceiling", "active='write'\nmax_risk='read'\n", false},
+		{"all rights and sufficient ceiling", "base_profile_id='write'\nmax_risk='mutation'\n", true},
+		{"partial rights with high ceiling", "base_profile_id='read'\nmax_risk='high'\n", false},
+		{"all rights with insufficient ceiling", "base_profile_id='write'\nmax_risk='read'\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -103,8 +103,8 @@ func TestFilesystemDirectAuthorizationPolicy(t *testing.T) {
 			const value = "authorized-source"
 			testconfig.Write(t, source, []byte(value))
 			path := filepath.Join(t.TempDir(), "settings.toml")
-			testconfig.Write(t, path, []byte("[files]\ndefault_id='work'\nwork.path="+strconv.Quote(root)+
-				"\nwork.access=['files.read','files.write']\n[profiles]\n"+tc.config))
+			testconfig.Write(t, path, []byte("[files]\ndefault_root_id='work'\nwork.path="+strconv.Quote(root)+
+				"\nwork.allowed_capabilities=['files.read','files.write']\n[profiles]\n"+tc.config))
 			cfg, err := config.Load(config.Source{Role: config.Direct, Path: path})
 			if err != nil {
 				t.Fatal(err)

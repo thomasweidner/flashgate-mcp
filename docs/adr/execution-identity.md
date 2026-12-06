@@ -53,6 +53,10 @@ The system-service root policy selects the backend administratively. Tool calls 
 
 Version 1.0 supports `service-account`. A reserved `user-worker` configuration value must fail closed until the later backend is implemented and explicitly enabled.
 
+The root's `allow_process_working_directory` policy governs eligible
+directory selection. The effective identity and execution authorization
+govern process effects independently.
+
 ## Rationale
 
 The hybrid architecture preserves the low RAM, CPU, and latency advantages of one service process for normal shared roots while avoiding an architectural dead end for personal user resources.

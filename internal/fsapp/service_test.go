@@ -23,10 +23,10 @@ func directFixture(t *testing.T, profileName string) (*roots.Registry, config.Ef
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.toml")
-	document := "[files]\ndefault_id='work'\nwork.path=" + strconv.Quote(dir) +
-		"\nwork.access=['files.read','files.write']\n" +
+	document := "[files]\ndefault_root_id='work'\nwork.path=" + strconv.Quote(dir) +
+		"\nwork.allowed_capabilities=['files.read','files.write']\n" +
 		"reader.path=" + strconv.Quote(dir) + "\n" +
-		"[profiles]\nactive=" + strconv.Quote(profileName) + "\n"
+		"[profiles]\nbase_profile_id=" + strconv.Quote(profileName) + "\n"
 	testconfig.Write(t, path, []byte(document))
 	cfg, err := config.Load(config.Source{Role: config.Direct, Path: path})
 	if err != nil {

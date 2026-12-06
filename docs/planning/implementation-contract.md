@@ -111,6 +111,58 @@ shadowing candidate to its exact reviewed catalog evidence. Record both measured
 catalogs and byte deltas, complete the independent review and leave release
 versioning and distribution to their existing owners.
 
+### BL-387 public identifier contract
+
+BL-387 owns the pre-1.0 naming cutover at the typed TOML ingress, MCP tool
+adapter and effective root discovery projection. Reuse the existing typed
+configuration, profile union, root and named policy override, strict JSON,
+effective catalog, authorization and native operation boundaries. The
+completed BL-317 and BL-386 contracts supply workflow semantics and definition
+quality evidence. No planned work is a prerequisite.
+
+Retrofit the TOML options listed in the [migration guide](../migration.md),
+including reserved option admission. Retrofit `read_file.max_bytes`,
+`is_dir` for path metadata and directory entries, and
+`follow_symbolic_links` and `allow_files_without_extension` in root detail.
+Migrate decoders, result types, schema declarations, documentation, snapshots,
+benchmarks and downstream fixtures together. Preserve configured rights and
+the distinction between those rights and the authorized `capabilities`
+projection. Preserve exact IDs, failure categories, authorization, defaults,
+effects, MCP-defined names and existing stored evidence formats. Use one
+strict cutover with a manual migration and compatible configuration/binary
+rollback.
+
+Every later owner that introduces or materially changes a public identifier
+applies the [naming rules](../tool-conventions.md#naming-and-exposure). Bind
+the affected public declarations and ingress or result consumers. Verify
+syntax, exact identity and collision handling, schema/runtime agreement and
+the meaning of each name in its own context. Apply relevant wire, catalog,
+workflow and definition-quality checks against complete authorized
+representations. Review semantic clarity and tool selection independently
+of syntactic tests and approximate token counts.
+
+| Later owner | Acceptance |
+|---|---|
+| BL-181–BL-188 | Apply the naming rules to provider and module IDs and their references when defining each provider contract. |
+| BL-219 | Bind fingerprints and cache identity to the actual catalog and effective public projections. Exercise misses when an identifier changes contract identity. |
+| BL-256 | Apply the naming and definition checks to each exact composition in catalog-budget validation. |
+| BL-258 | Measure full payload and response variants with the current field names and prove complete semantic results. |
+| BL-263 | Verify the shipped identifier contract and its migration evidence before stable Version 1.0. |
+| BL-373 | Use the current configuration keys and distinguish configured rights from authorized effective projections. |
+| BL-382 | Apply the rules and reserved-name checks to restrictive tool and operation selectors. |
+| BL-385 | Preserve the current public JSON fields and independently verify persisted formats during JSON migration. |
+
+Run native Windows and Linux config, authorization, effect, wire and catalog
+acceptance on both revision/profile paths. Validate the complete snapshots
+with the pinned TDQS gate, compare before and after, and require fresh
+disposition for findings on changed catalogs. Measure bytes and reference
+tokens on semantically equivalent full projections. For the 500-entry
+`list_directory` fixture, `is_dir` adds one UTF-8 byte per entry. The
+`collection-large` response and result ceilings each account for those
+500 bytes. Overhead, amplification and approximate token-cost ceilings
+retain their existing limits. The independent review binds the candidate, tests, migration and
+Unreleased notes. BL-263 consumes the delivered contract.
+
 ## Release-unassigned protocol, integrity, and capabilities
 
 These owners use the existing architecture, security and validation
@@ -823,18 +875,18 @@ The typed bootstrap model supports the following fields under
 ```toml
 [policy.documents]
 allowed_extensions = [".txt", ".md", ".tar.gz"]
-allow_extensionless = false
+allow_files_without_extension = false
 
 [files.work]
 path = "/srv/flashgate/work"
-policy = "documents"
+policy_id = "documents"
 allowed_extensions = [".txt", ".md"]
 
 [files.unrestricted]
 path = "/srv/flashgate/unrestricted"
-policy = "documents"
+policy_id = "documents"
 allowed_extensions = "unrestricted"
-allow_extensionless = true
+allow_files_without_extension = true
 ```
 
 An absent root field inherits that field from its referenced policy. An
@@ -847,13 +899,13 @@ not a reset. If `allowed_extensions` is absent at both levels, there is no
 additional extension restriction. Preserve this distinction in the typed
 model: absence and an explicit empty list must never collapse to one value.
 
-If `allow_extensionless` is absent at both levels, its effective default is
+If `allow_files_without_extension` is absent at both levels, its effective default is
 true for absent or explicit unrestricted extensions, and false for an
 explicit extension list, including `[]`. An explicit or inherited boolean
 always takes precedence over this mode-dependent default. Thus a root that
 removes a restrictive policy for all names sets both fields as in the
 `unrestricted` example above; the scalar alone does not erase an inherited
-`allow_extensionless = false`. A root can likewise replace an unrestricted
+`allow_files_without_extension = false`. A root can likewise replace an unrestricted
 extension mode with a list while independently retaining or overriding the
 inherited extensionless setting.
 
@@ -889,7 +941,7 @@ not `a.gz`. `.txt` admits `A.TXT`, not `a.txt.exe`. Never trim trailing dots
 or spaces, decode escapes, normalize lookalikes or remove a final suffix
 to obtain a match. Deny ambiguous native name mappings that cannot preserve
 this interpretation. A name with no dot after its first character, including
-`.env`, is extensionless and requires `allow_extensionless = true`;
+`.env`, is extensionless and requires `allow_files_without_extension = true`;
 `.env.txt` is suffixed. A trailing dot or empty final segment is not an
 extensionless escape. An extension requires a nonempty basename before its
 leading dot.
@@ -983,7 +1035,7 @@ file-type checks and selected-configuration identity protection. Retrofit all
 eight existing operations, their recursive/compound effects and bootstrap.
 There is no second registry, policy engine or generic execution engine.
 
-Only named policies and root tables accept `follow_symlinks`, a strict
+Only named policies and root tables accept `follow_symbolic_links`, a strict
 boolean. Resolve root override, inherited value and default false once at
 bootstrap. Validate unused policies. Remove `security.follow_symlinks` without
 an alias or automatic migration. A link setting adds no capability or access.
@@ -1035,7 +1087,7 @@ records the same dependencies and retrofit.
 
 1. **Target architecture role.** Add a server-enforced restriction to the
    configuration, named-root and native filesystem policy boundary below MCP.
-   An immutable bootstrap snapshot binds an effective `excluded` list to each
+   An immutable bootstrap snapshot binds an effective `excluded_paths` list to each
    named root. A component pattern match on a whole path or ancestor denies
    that path regardless of object type or existence. Apply every applicable
    root's exclusions at the shared resolution and effect boundary.
@@ -1075,7 +1127,7 @@ records the same dependencies and retrofit.
    management (BL-373) must demonstrate the boundary for their own effects
    and results when applicable.
 6. **Public contract delta.** The
-   [server-side `excluded` list](../configuration.md#path-exclusions) applies
+   [server-side `excluded_paths` list](../configuration.md#path-exclusions) applies
    to named policies and root overrides. Omission inherits or defaults to
    empty. An explicit root list replaces the inherited list, including
    `[]`. Only `*` and `?` have wildcard meaning within a component. Existing

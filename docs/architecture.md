@@ -80,7 +80,7 @@ Startup fails closed before runtime exposure if any configured root fails
 validation. Each root gets its own PathGuard. All roots share the selected
 configuration protection and filesystem effect coordination.
 
-BL-107 resolves a strict `follow_symlinks` boolean per root from named-policy
+BL-107 resolves a strict `follow_symbolic_links` boolean per root from named-policy
 inheritance and root override, defaulting to false. The retired global field
 is rejected. PathGuard owns relative-link classification and confinement;
 `internal/fs` binds native opens/effects to the root and inspected parents/
@@ -287,7 +287,7 @@ BL-151 owns productive activation in SPR-057 after BL-163 and the applicable
 execution controls are effective. The unadvertised candidate provides the
 native validation surface before the same reviewed launcher is enabled.
 
-The shared root registry resolves `allow_process_cwd` together with its
+The shared root registry resolves `allow_process_working_directory` together with its
 immutable root policy. Its transport-neutral preflight binds an exact root ID
 and relative directory to the checked native identity without adding a
 launcher or exposing a host path. The execution owner applies the
@@ -374,7 +374,7 @@ settings preserve existing extension behavior; explicit restrictions and
 unsupported classification fail closed under the [file-type contract](configuration.md#file-types).
 
 [BL-375 exclusions](adr/filesystem-abstraction.md#bl-375-path-exclusions)
-bind an immutable `excluded` policy to the same bootstrap and native
+bind an immutable `excluded_paths` policy to the same bootstrap and native
 filesystem boundary. Every applicable root contributes its effective
 path exclusions independently of profile grants, risk and the selected
 root's access. The shared boundary checks affected entry and resolved

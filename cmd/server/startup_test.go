@@ -351,7 +351,7 @@ func assertNoHostPathLeak(t *testing.T, output string) {
 }
 
 func TestStartupBindsOverlappingRootsAndHardlinks(t *testing.T) {
-	for _, profile := range []string{"[profiles]\nactive = 'write'\n", ""} {
+	for _, profile := range []string{"[profiles]\nbase_profile_id = 'write'\n", ""} {
 		for _, aliasRoot := range []bool{false, true} {
 			root := t.TempDir()
 			path := filepath.Join(root, "private-config.toml")
@@ -367,7 +367,7 @@ func TestStartupBindsOverlappingRootsAndHardlinks(t *testing.T) {
 					t.Logf("native directory symlink unavailable: %v", err)
 					continue
 				}
-				settings = "work.follow_symlinks = true\n" + settings
+				settings = "work.follow_symbolic_links = true\n" + settings
 			}
 			document := configDocument(t, configuredRoot, settings)
 			testconfig.Write(t, path, []byte(document))
@@ -426,7 +426,7 @@ func TestRunWithIOUsesExplicitNamedRoots(t *testing.T) {
 		testconfig.Write(t, filepath.Join(dir, "input.txt"), []byte(content))
 	}
 	path := writeConfig(t, configDocument(t, work,
-		"archive.path = "+quotedConfigPath(t, archive)+"\narchive.access = ['files.read', 'files.write']\n"+profileSettings(false)))
+		"archive.path = "+quotedConfigPath(t, archive)+"\narchive.allowed_capabilities = ['files.read', 'files.write']\n"+profileSettings(false)))
 	input := strings.NewReader(
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}` + "\n" +
 			`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +

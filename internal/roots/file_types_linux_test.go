@@ -21,8 +21,8 @@ func TestFileTypesNativeLinuxStructuralConfigurationAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := filepath.Join(root, dir, "config.txt")
-	r := loadRegistry(t, source, "[files]\ndefault_id='work'\n"+
-		rootTable(t, "work", root)+"access=['files.read','files.write']\nallowed_extensions=['.txt']\n")
+	r := loadRegistry(t, source, "[files]\ndefault_root_id='work'\n"+
+		rootTable(t, "work", root)+"allowed_capabilities=['files.read','files.write']\nallowed_extensions=['.txt']\n")
 	op := func(name string) fs.Operand { return fs.Operand{RootID: "work", Path: name} }
 	before, err := os.ReadFile(source)
 	if err != nil {
@@ -52,14 +52,14 @@ func TestFileTypesNativeLinuxUnrestrictedCompatibility(t *testing.T) {
 	for _, mode := range []struct{ name, fields string }{
 		{"absent", ""},
 		{"unrestricted default", "allowed_extensions='unrestricted'\n"},
-		{"unrestricted true", "allowed_extensions='unrestricted'\nallow_extensionless=true\n"},
-		{"root reset", "policy='p'\nallowed_extensions='unrestricted'\nallow_extensionless=true\n[policy.p]\nallowed_extensions=['.txt']\nallow_extensionless=false\n"},
+		{"unrestricted true", "allowed_extensions='unrestricted'\nallow_files_without_extension=true\n"},
+		{"root reset", "policy_id='p'\nallowed_extensions='unrestricted'\nallow_files_without_extension=true\n[policy.p]\nallowed_extensions=['.txt']\nallow_files_without_extension=false\n"},
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			root := t.TempDir()
 			source := filepath.Join(root, "config.toml")
-			r := loadRegistry(t, source, "[files]\ndefault_id='work'\n"+
-				rootTable(t, "work", root)+"access=['files.read','files.write']\n"+mode.fields)
+			r := loadRegistry(t, source, "[files]\ndefault_root_id='work'\n"+
+				rootTable(t, "work", root)+"allowed_capabilities=['files.read','files.write']\n"+mode.fields)
 			op := func(name string) fs.Operand { return fs.Operand{RootID: "work", Path: name} }
 			assertBytes := func(t *testing.T, name, want string) {
 				t.Helper()
@@ -180,12 +180,12 @@ func TestFileTypesNativeLinuxUnrestrictedCompatibility(t *testing.T) {
 func TestFileTypesNativeLinuxRestrictiveNamesRemainDenied(t *testing.T) {
 	for _, fields := range []string{
 		"allowed_extensions=['.txt']\n",
-		"allowed_extensions='unrestricted'\nallow_extensionless=false\n",
-		"allow_extensionless=false\n",
+		"allowed_extensions='unrestricted'\nallow_files_without_extension=false\n",
+		"allow_files_without_extension=false\n",
 	} {
 		root := t.TempDir()
-		r := loadRegistry(t, filepath.Join(root, "config.toml"), "[files]\ndefault_id='work'\n"+
-			rootTable(t, "work", root)+"access=['files.read','files.write']\n"+fields)
+		r := loadRegistry(t, filepath.Join(root, "config.toml"), "[files]\ndefault_root_id='work'\n"+
+			rootTable(t, "work", root)+"allowed_capabilities=['files.read','files.write']\n"+fields)
 		op := func(name string) fs.Operand { return fs.Operand{RootID: "work", Path: name} }
 		if err := r.Write(op("normal.txt"), []byte("allowed"), false); err != nil {
 			t.Fatal(err)

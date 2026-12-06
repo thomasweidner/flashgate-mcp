@@ -449,6 +449,10 @@ packaging decision or Registry publication has its own authorization.
 
 `BL-263` must verify at minimum:
 
+Verify the [BL-387 public identifier contract](implementation-contract.md#bl-387-public-identifier-contract)
+and manual configuration and client migration before stable Version 1.0.
+BL-387 is pre-1.0 work without an assigned sprint or specific release.
+
 Bind every enabled tool, transport and backend with applicable read,
 disclosure or mutation effects to passing direct or indirect
 [protection evidence](../testing.md#configuration-protection-acceptance)

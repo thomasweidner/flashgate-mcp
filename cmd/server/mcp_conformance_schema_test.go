@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,6 +44,114 @@ func mcpRequireSchemaInstance(t *testing.T, label string, schema *jsonschema.Sch
 	}
 	if err != nil {
 		t.Fatalf("%s: %v", label, err)
+	}
+}
+
+var publicSnakeCase = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+
+func mcpCheckPublicNames(name string, schemas mcpToolSchemas) error {
+	if !publicSnakeCase.MatchString(name) || !strings.Contains(name, "_") {
+		return fmt.Errorf("tool %q must use verb_object[_qualifier] spelling", name)
+	}
+	seen := make(map[*jsonschema.Schema]bool)
+	var check func(*jsonschema.Schema) error
+	check = func(schema *jsonschema.Schema) error {
+		if schema == nil || seen[schema] {
+			return nil
+		}
+		seen[schema] = true
+		property := func(field string) error {
+			if !publicSnakeCase.MatchString(field) {
+				return fmt.Errorf("%s: property %q must use lowercase snake_case", schema.Location, field)
+			}
+			return nil
+		}
+		children := []*jsonschema.Schema{
+			schema.Ref, schema.Not, schema.If, schema.Then, schema.Else, schema.Contains,
+			schema.Items2020, schema.UnevaluatedItems, schema.UnevaluatedProperties, schema.ContentSchema,
+		}
+		if schema.DynamicRef != nil {
+			children = append(children, schema.DynamicRef.Ref)
+		}
+		if additional, ok := schema.AdditionalProperties.(*jsonschema.Schema); ok {
+			children = append(children, additional)
+		}
+		for _, branch := range [][]*jsonschema.Schema{schema.AllOf, schema.AnyOf, schema.OneOf, schema.PrefixItems} {
+			children = append(children, branch...)
+		}
+		for field, child := range schema.Properties {
+			if err := property(field); err != nil {
+				return err
+			}
+			children = append(children, child)
+		}
+		for _, field := range schema.Required {
+			if err := property(field); err != nil {
+				return err
+			}
+		}
+		for field, child := range schema.DependentSchemas {
+			if err := property(field); err != nil {
+				return err
+			}
+			children = append(children, child)
+		}
+		for field, required := range schema.DependentRequired {
+			for _, dependent := range append([]string{field}, required...) {
+				if err := property(dependent); err != nil {
+					return err
+				}
+			}
+		}
+		for _, child := range schema.PatternProperties {
+			children = append(children, child)
+		}
+		for _, child := range children {
+			if err := check(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, schema := range []*jsonschema.Schema{schemas.input, schemas.output} {
+		if err := check(schema); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestMCPConformancePublicNameMutations(t *testing.T) {
+	input := json.RawMessage(`{"type":"object","additionalProperties":false}`)
+	for _, test := range []struct {
+		name, field string
+		valid       bool
+	}{
+		{"inspect_example", "entry_id", true},
+		{"inspectExample", "entry_id", false},
+		{"inspect", "entry_id", false},
+		{"inspect_example", "entryId", false},
+		{"inspect_example", "entry__id", false},
+	} {
+		t.Run(test.name+"/"+test.field, func(t *testing.T) {
+			output := map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"entries": map[string]any{
+						"type": "array", "items": map[string]any{
+							"type": "object", "properties": map[string]any{test.field: true},
+						},
+					},
+				},
+			}
+			schemas, err := mcpCompileSchemas([]protocol.Tool{{Name: test.name, InputSchema: input, OutputSchema: output}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mcpCheckPublicNames(test.name, schemas[test.name]); (err == nil) != test.valid {
+				t.Fatalf("public name validation: %v", err)
+			}
+		})
 	}
 }
 
@@ -150,7 +259,14 @@ func TestMCPConformanceSchema202012(t *testing.T) {
 			t.Fatal(err)
 		}
 		schema := schemas[tool.Name()]
-		for _, raw := range []string{`{"root_id":"work","path":42}`, `{}`, `{"root_id":"work","path":"seed.txt","extra":true}`, `{"root_id":"work","path":"seed.txt","maxBytes":0}`, `{"root_id":"work","path":null}`, `null`, `{"root_id":"work","path":"seed.txt"} {}`} {
+		for _, raw := range []string{
+			`{"root_id":"work","path":42}`, `{}`, `{"root_id":"work","path":"seed.txt","extra":true}`,
+			`{"root_id":"work","path":"seed.txt","max_bytes":0}`, `{"root_id":"work","path":null}`,
+			`null`, `{"root_id":"work","path":"seed.txt"} {}`,
+			`{"root_id":"work","path":"seed.txt","maxBytes":4}`,
+			`{"root_id":"work","path":"seed.txt","max_bytes":4,"maxBytes":4}`,
+			`{"root_id":"work","path":"seed.txt","Max_Bytes":4}`,
+		} {
 			value, err := mcptest.SchemaInstance([]byte(raw))
 			if err == nil && schema.input.Validate(value) == nil {
 				t.Errorf("input schema accepted %s", raw)

@@ -138,6 +138,9 @@ client may prefix tool names with the server name. The read-only configuration
 exposes five tools. See the [first-task checks](docs/client-setup.md#acceptance-checks)
 for the expected catalog, a file-read example and troubleshooting links.
 
+If you are upgrading an existing deployment, update the paired TOML and
+client field names using the [identifier migration guide](docs/migration.md#public-identifier-cutover).
+
 ## Security by design
 
 - **Named roots.** Each operand names an authorized root and a relative path.

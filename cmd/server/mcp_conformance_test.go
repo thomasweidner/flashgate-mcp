@@ -132,7 +132,7 @@ func mcpToolCases() map[string]mcpToolCase {
 			}),
 		}, denied: `{"root_id":"foreign"}`, readOnly: true, errors: discoveryErrors(true)},
 		"list_directory": {operations: []mcpOperationCase{
-			mcpReferenceOperation(fsapp.ListOperation, "complete", mcpSuccessCase{`{"root_id":"work","path":"."}`, "entries", []any{map[string]any{"name": "seed.txt", "isDir": false, "size": json.Number("4")}}, []protocol.ContentBlock{protocol.NewTextContent("See structuredContent for the result.")}}),
+			mcpReferenceOperation(fsapp.ListOperation, "complete", mcpSuccessCase{`{"root_id":"work","path":"."}`, "entries", []any{map[string]any{"name": "seed.txt", "is_dir": false, "size": json.Number("4")}}, []protocol.ContentBlock{protocol.NewTextContent("See structuredContent for the result.")}}),
 		}, denied: `{"root_id":"work","path":"../outside"}`, readOnly: true, errors: mcpFilesystemErrors(`{"root_id":"work","path":"."}`, map[string]mcpErrorCase{
 			"not_found":             {arguments: `{"root_id":"work","path":"missing.txt"}`},
 			"already_exists":        {reason: "Listing does not create or replace a path."},
@@ -146,7 +146,7 @@ func mcpToolCases() map[string]mcpToolCase {
 			"already_exists":        {reason: "Reading does not create or replace a path."},
 			"unsupported_path_type": {arguments: `{"root_id":"work","path":"directory"}`, setup: wireDirectory},
 			"invalid_text_encoding": {arguments: `{"root_id":"work","path":"invalid.txt"}`, setup: wireInvalidText, copiedBytes: uint64(len(wireInvalidTextBytes))},
-			"limit_exceeded":        {arguments: `{"root_id":"work","path":"seed.txt","maxBytes":3}`},
+			"limit_exceeded":        {arguments: `{"root_id":"work","path":"seed.txt","max_bytes":3}`},
 		})},
 		"get_path_info": {operations: []mcpOperationCase{
 			mcpReferenceOperation(fsapp.StatOperation, "existing", mcpSuccessCase{arguments: `{"root_id":"work","path":"seed.txt"}`, field: "exists", want: true}),
@@ -559,6 +559,9 @@ func TestMCPConformanceSnapshots(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, definition := range definitions {
+					if err := mcpCheckPublicNames(definition.Name, schemas[definition.Name]); err != nil {
+						t.Fatalf("%s: %v", definition.Name, err)
+					}
 					if err := mcpAnnotations(canonicalMCP(t, definition)); err != nil {
 						t.Fatal(err)
 					}

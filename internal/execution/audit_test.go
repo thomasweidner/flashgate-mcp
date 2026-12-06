@@ -77,10 +77,10 @@ func TestAuthorizationDecisionAuditRecords(t *testing.T) {
 		operandWrite  bool
 		reason        audit.Reason
 	}{
-		{"allowed", "active='write'\n", true, audit.Allowed},
-		{"missing grant", "active='read'\nmax_risk='high'\n", true, audit.GrantDenied},
-		{"risk ceiling", "active='write'\nmax_risk='read'\n", true, audit.RiskDenied},
-		{"operand denied", "active='write'\n", false, audit.RootDenied},
+		{"allowed", "base_profile_id='write'\n", true, audit.Allowed},
+		{"missing grant", "base_profile_id='read'\nmax_risk='high'\n", true, audit.GrantDenied},
+		{"risk ceiling", "base_profile_id='write'\nmax_risk='read'\n", true, audit.RiskDenied},
+		{"operand denied", "base_profile_id='write'\n", false, audit.RootDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const path = "restricted-fixture.txt"
@@ -183,7 +183,7 @@ func TestPanickingBackendRecordsUncertainOutcome(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			_, session, _ := sessionFixture(t, nil)
-			profile := profileFixture(t, "active='inspector'\n[profiles.inspector]\ngrants=['system.read']\n")
+			profile := profileFixture(t, "base_profile_id='inspector'\n[profiles.inspector]\nallowed_capabilities=['system.read']\n")
 			decl := fixtureDeclaration(t, profile, capability.RiskRead, capability.SystemRead)
 			decl.DurableIntent = true
 			routes := fixtureRoutes(decl)
@@ -250,7 +250,7 @@ func TestPanickingBackendRecordsUncertainOutcome(t *testing.T) {
 
 func TestAuditKeepsObservedBytesWhenCompletionIsRejected(t *testing.T) {
 	_, session, _ := sessionFixture(t, nil)
-	profile := profileFixture(t, "active='inspector'\n[profiles.inspector]\ngrants=['system.read']\n")
+	profile := profileFixture(t, "base_profile_id='inspector'\n[profiles.inspector]\nallowed_capabilities=['system.read']\n")
 	routes := fixtureRoutes(fixtureDeclaration(t, profile, capability.RiskRead, capability.SystemRead))
 	sink := &auditProbeSink{}
 	recorder, err := audit.NewRecorder(audit.Limits{
@@ -304,7 +304,7 @@ func TestAuditKeepsObservedBytesWhenCompletionIsRejected(t *testing.T) {
 
 func TestDeclaredSyntheticAuditAndLaterAuthorization(t *testing.T) {
 	_, session, _ := sessionFixture(t, nil)
-	allowed := profileFixture(t, "active='inspector'\n[profiles.inspector]\ngrants=['system.read']\n")
+	allowed := profileFixture(t, "base_profile_id='inspector'\n[profiles.inspector]\nallowed_capabilities=['system.read']\n")
 	denied := profileFixture(t, "")
 	decl := fixtureDeclaration(t, allowed, capability.RiskRead, capability.SystemRead)
 	decl.Key.Name = "future_job.resume"

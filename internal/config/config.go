@@ -106,11 +106,11 @@ type rootFields struct {
 	fileTypeFields
 	Title           *string      `toml:"title"`
 	Path            string       `toml:"path"`
-	Policy          *policyID    `toml:"policy"`
-	Access          accessFields `toml:"access"`
-	Excluded        []string     `toml:"excluded"`
-	FollowSymlinks  *bool        `toml:"follow_symlinks"`
-	AllowProcessCWD *bool        `toml:"allow_process_cwd"`
+	Policy          *policyID    `toml:"policy_id"`
+	Access          accessFields `toml:"allowed_capabilities"`
+	Excluded        []string     `toml:"excluded_paths"`
+	FollowSymlinks  *bool        `toml:"follow_symbolic_links"`
+	AllowProcessCWD *bool        `toml:"allow_process_working_directory"`
 }
 
 type filesFields struct {
@@ -119,7 +119,7 @@ type filesFields struct {
 }
 
 type fileOptions struct {
-	DefaultID        RootID    `toml:"default_id"`
+	DefaultID        RootID    `toml:"default_root_id"`
 	MaxFileSize      sizeValue `toml:"max_file_size"`
 	MaxWriteSize     sizeValue `toml:"max_write_size"`
 	MaxScanSize      sizeValue `toml:"max_scan_size"`
@@ -173,7 +173,7 @@ const (
 
 type loggingFields struct {
 	Level         LogLevel  `toml:"level"`
-	Sink          LogSink   `toml:"sink"`
+	Sink          LogSink   `toml:"target"`
 	Format        LogFormat `toml:"format"`
 	MaxRecordSize sizeValue `toml:"max_record_size"`
 	MaxRecords    int       `toml:"max_records"`

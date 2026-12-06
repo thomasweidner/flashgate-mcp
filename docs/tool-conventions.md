@@ -2,18 +2,38 @@
 
 ## Naming and exposure
 
-Tool names use stable lower-case snake case and describe the user-visible operation. The implemented baseline is:
+MCP tool names describe the user-visible action in
+`verb_object[_qualifier]` order. FlashGate-owned public JSON fields and
+TOML keys use lowercase `snake_case`. The [tool reference](tools.md)
+lists the current names and supported operations.
 
-```text
-list_directory
-read_file
-get_path_info
-write_file
-create_directory
-delete_path
-copy_path
-move_path
-```
+| Purpose | Naming convention |
+|---|---|
+| Boolean permission | `allow_...` |
+| List of allowed items | `allowed_...` |
+| List of excluded items | `excluded_...` |
+| Upper limit | `max_...` |
+| Single or multiple ID references | Use `_id` or `_ids` when needed to identify the reference unambiguously. |
+| Numeric quantity with a fixed unit | Name the unit or define it unambiguously in the contract. |
+
+Use natural English word order and abbreviations that are established and
+unambiguous in context, such as ID and URL. Leave out words already supplied
+by the enclosing object and implementation, backend or product prefixes
+that add no meaning. Keep names as short as clarity permits. Existing
+technical length limits still apply. A longer name is warranted when it
+clarifies a policy decision, such as `allow_process_working_directory`.
+
+Preserve externally specified names, existing tool names, capability IDs
+and normalized errors. Apply the established identity grammar to exact
+root, profile, policy, command and provider references. Use Go naming
+conventions internally. Configured `allowed_capabilities` and authorized
+result `capabilities` describe different stages of the authorization path.
+
+Assess names in the complete schema and operation description. Prefer
+unambiguous tool selection and parameter meaning over reducing character
+count. Model tokenization depends on the serializer and encoding. Use the
+[catalog and measurement contract](planning/efficiency.md#tool-catalog-and-initialization-budgets)
+to verify the effect of changes on complete projections.
 
 Future names in the [tool and adapter plan](planning/tool-adapters.md) are candidates, not current registry entries. Use `get` for metadata/state and `read` for content; `get_path_info` remains the single path-metadata query. Keep `list_directory` rather than adding `get_directory`/`get_directories` aliases. Compare must cover files and trees; `watch_paths` denotes filesystem events and must not collide with process observation. Archive inspect/create/extract names remain verb-consistent. Reject ambiguous names such as `get_access_context`.
 
@@ -82,7 +102,7 @@ The current MCP `2025-11-25` tool definitions expose this exact annotation matri
 
 Each client path is relative to the root specified for that operand. Results may echo the public relative path supplied by the client. Keep PathGuard-resolved host paths internal.
 
-`get_path_info` reports genuine absence as a successful `{path, exists:false}` domain result inside both `CallToolResult` representations, with no `isError=true`. Existing paths include `name`, `isDir`, and `size`. Policy denials are never converted to absence.
+`get_path_info` reports genuine absence as a successful `{path, exists:false}` domain result inside both `CallToolResult` representations, with no `isError=true`. Existing paths include `name`, `is_dir`, and `size`. Policy denials are never converted to absence.
 
 `create_directory.created` is `true` only when the leaf directory was created by that call and `false` for an existing directory.
 
@@ -103,7 +123,7 @@ get_root_info
 
 `write_file`, `create_directory`, `delete_path`, `copy_path`, and `move_path` are write-gated and absent from the read-only registry.
 
-Omit `profiles.active` in TOML for `read`. The read and negative STDIO smokes
+Omit `profiles.base_profile_id` in TOML for `read`. The read and negative STDIO smokes
 require the same generic Invalid params response for write-gated and retired
 tool names.
 

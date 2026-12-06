@@ -150,7 +150,7 @@ func (e *extensionValue) UnmarshalTOML(raw []byte) error {
 
 type fileTypeFields struct {
 	AllowedExtensions  *extensionValue `toml:"allowed_extensions"`
-	AllowExtensionless *bool           `toml:"allow_extensionless"`
+	AllowExtensionless *bool           `toml:"allow_files_without_extension"`
 }
 
 func (f fileTypeFields) resolveFileTypes(inherited fileTypeFields) (FileTypePolicy, error) {

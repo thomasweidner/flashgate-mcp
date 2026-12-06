@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"reflect"
+	"slices"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -18,10 +19,10 @@ func (s *settings) decode(document []byte) error {
 	if err := decodeTOML(document, &wire); err != nil {
 		return err
 	}
-	if err := decodeFlatSection(wire.Files, &s.Files.fileOptions, &s.Files.Roots, "roots"); err != nil {
+	if err := decodeFlatSection(wire.Files, &s.Files.fileOptions, &s.Files.Roots, "roots", "default_id"); err != nil {
 		return err
 	}
-	if err := decodeFlatSection(wire.Profiles, &s.Profiles.profileOptions, &s.Profiles.Definitions, "definitions"); err != nil {
+	if err := decodeFlatSection(wire.Profiles, &s.Profiles.profileOptions, &s.Profiles.Definitions, "definitions", "active", "include"); err != nil {
 		return err
 	}
 	s.commonSettings = wire.commonSettings
@@ -31,7 +32,7 @@ func (s *settings) decode(document []byte) error {
 // Use the typed options' TOML tags as the reservation source. A new option
 // reserves its name in the same change that declares the option.
 func decodeFlatSection[Options any, ID ~string, Definition any](
-	section map[string]any, options *Options, definitions *map[ID]Definition, retired string,
+	section map[string]any, options *Options, definitions *map[ID]Definition, retired ...string,
 ) error {
 	optionNames := make(map[string]bool)
 	optionType := reflect.TypeFor[Options]()
@@ -40,7 +41,7 @@ func decodeFlatSection[Options any, ID ~string, Definition any](
 	}
 	fixed, named := make(map[string]any), make(map[string]any)
 	for key, value := range section {
-		if key == retired {
+		if slices.Contains(retired, key) {
 			return errors.New("retired configuration namespace")
 		}
 		if optionNames[key] {

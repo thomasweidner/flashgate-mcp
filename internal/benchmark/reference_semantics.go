@@ -203,7 +203,7 @@ func pathReference(operand string, files map[string]string) (resultReference, er
 			Path   string `json:"path"`
 			Exists bool   `json:"exists"`
 			Name   string `json:"name"`
-			IsDir  bool   `json:"isDir"`
+			IsDir  bool   `json:"is_dir"`
 			Size   int    `json:"size"`
 		}{Path: operand, Exists: true, Name: path.Base(operand), Size: len(content)}, nil, "existing")
 	}

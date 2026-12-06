@@ -10,6 +10,10 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Adopt consistent TOML names for root and profile references, capability lists, exclusions, link and file-type policies, process working-directory selection, and the logging target. MCP uses `max_bytes`, `is_dir`, `follow_symbolic_links`, and `allow_files_without_extension`. Follow the [manual cutover and rollback guide](docs/migration.md#public-identifier-cutover) when upgrading an existing installation or client.
+
 ### Changed
 
 - Qualify benchmark startup, catalogs and deterministic workflow results against independent fixtures before aggregating V2 measurements. Retain the historical V1 benchmark baselines and contracts.
