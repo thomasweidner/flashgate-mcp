@@ -10,8 +10,16 @@ import (
 
 func main() {
 	root := flag.String("root", ".", "repository root")
+	inventory := flag.Bool("benchmark-inventory", false, "print the derived benchmark inventory without editing documentation")
 	flag.Parse()
 	result := checkRepository(*root)
+	if *inventory && flag.NArg() == 0 {
+		if result.benchmarkInventory != "" {
+			fmt.Print(result.benchmarkInventory)
+			return
+		}
+		result.Findings = append(result.Findings, finding{Path: benchmarkGuide, Rule: "BENCHMARK_INVENTORY", Detail: "No bound benchmark inventory is available."})
+	}
 	result.Findings = append(result.Findings, checkRuntime(*root)...)
 	if flag.NArg() != 0 {
 		result.Findings = append(result.Findings, finding{Rule: "ARGUMENTS", Detail: "Unexpected positional arguments."})

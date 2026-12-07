@@ -25,6 +25,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/gotest"
 )
 
 type requirementMap struct {
@@ -195,15 +197,11 @@ const nativeSubtestSourceSHA256 = "6d77195c20587b483a2c1984d7181a400ddfd35685afb
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.
 func nativeTestNames(ctx context.Context) (map[string]bool, error) {
-	raw, err := exec.CommandContext(ctx, "go", "list", "-mod=vendor", "-json", "./cmd/server").Output()
+	pkg, err := gotest.List(ctx, "", "./cmd/server")
 	if err != nil {
-		return nil, fmt.Errorf("native test inventory unavailable: %w", err)
+		return nil, err
 	}
-	var pkg struct {
-		ImportPath, Dir           string
-		TestGoFiles, XTestGoFiles []string
-	}
-	if err := json.Unmarshal(raw, &pkg); err != nil || pkg.ImportPath != serverPackage {
+	if pkg.ImportPath != serverPackage {
 		return nil, errors.New("invalid native test package inventory")
 	}
 	names := make(map[string]bool)
@@ -283,36 +281,6 @@ func verifyNativeInventorySource(files map[string][sha256.Size]byte, expected st
 	return nil
 }
 
-type testEvent struct {
-	Action, Test, Package, Time, Output, ImportPath, FailedBuild string
-}
-
-func decodeTestEvent(line []byte) (testEvent, error) {
-	var event testEvent
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	seen := make(map[string]bool)
-	open, err := decoder.Token()
-	if err != nil || open != json.Delim('{') {
-		return event, errors.New("invalid go test JSON evidence")
-	}
-	for decoder.More() {
-		key, err := decoder.Token()
-		name, ok := key.(string)
-		if err != nil || !ok || seen[strings.ToLower(name)] {
-			return event, errors.New("invalid or duplicate go test event field")
-		}
-		seen[strings.ToLower(name)] = true
-		var raw json.RawMessage
-		if err := decoder.Decode(&raw); err != nil {
-			return event, errors.New("invalid go test event value")
-		}
-	}
-	if err := json.Unmarshal(line, &event); err != nil {
-		return event, errors.New("invalid go test JSON evidence")
-	}
-	return event, nil
-}
-
 // Both inputs share the native contract evaluator. A broad producer adds an
 // independently discovered selection and keeps only the original MCP events.
 func testResults(raw []byte, expected map[string]bool) (map[string]string, []byte, error) {
@@ -329,7 +297,7 @@ func testResults(raw []byte, expected map[string]bool) (map[string]string, []byt
 	var projection bytes.Buffer
 	for scanner.Scan() {
 		line := scanner.Bytes()
-		event, err := decodeTestEvent(line)
+		event, err := gotest.Decode(line)
 		if err != nil {
 			return nil, nil, err
 		}

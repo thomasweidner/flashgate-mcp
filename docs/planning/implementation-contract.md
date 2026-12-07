@@ -307,6 +307,74 @@ relationships do not add blanket implementation prerequisites.
 
 `SPR-048` defines release/protocol/payload/native policy contracts that can be built before profiles and Jobs. `SPR-053` establishes configuration and named-root/profile contracts, then BL-236 context, BL-159 authorization, BL-110 effective catalog, BL-166 audit/correlation, and BL-239 state binding; it completes BL-216/219/256 against those contracts. `SPR-049` builds BL-084–BL-089 lifecycle, then BL-090 storage, then dependent Operations, BL-210 Tasks mapping, BL-218 MCP resource handoff, and BL-258 payload/resource CI. Later domains consume these foundations. BL-213 single-transmission work does not require BL-090; BL-218 does. BL-220 defines early native/no-interpreter policy; BL-163 and typed-execution owners implement it later. Exact hard edges and validation/retrofit owners are maintained in [architecture traceability](architecture-traceability.md).
 
+### BL-323 benchmark coverage
+
+BL-323 supplies the evidence contract for benchmark and efficiency coverage
+claims. Reuse the V2 runner and independent artifact validator from BL-317,
+the BL-214/215 wire and fixture gates, the effective catalog from BL-110/111,
+the reviewed BL-386 snapshots, and the applicable authorization and native
+effect gates. The [coverage inventory](../../benchmarks/README.md#coverage-inventory)
+projects these executable contracts and identifies the original V1 baseline
+artifacts using their historical validator. Product operation and result
+contracts remain with their current owners.
+
+Every new or materially changed owner records one foundation, direct,
+indirect, validation or reasoned inapplicable relationship in its canonical
+backlog row. An applicable relationship names a representative `Scenario`,
+independently observed `Evidence`, applicable `Budget`, `Positive` and
+`Negative` outcomes, and an executable `Gate`. Include the actual platform,
+profile, revision, backend or transport wherever it changes what is measured.
+Plan future gates with the owner that will activate or validate the workload.
+Reuse of the foundation creates no hard scheduling dependency.
+
+The acceptance fields appear once and in the documented order. A planning row
+names its intended gate. It can then identify required case names in
+`Workloads` and the supported native test targets in `Targets`. List the
+workloads as space-separated `operation:fixture` identities and the targets
+as `windows`, `linux` or both. Before a public tool is marked implemented in
+the adapter inventory, or an applicable owner becomes `Completed`, bind
+`Workloads`, `Targets` and `Proof` in that order. The referenced Go gate uses
+an owner-specific name such as `TestBL067Coverage` with a tracked project
+`path/to/workload_test.go#TestBL067Coverage` locator.
+
+- `Proof: V2 <scenario>/<profile> <gate>` binds an executable V2 scenario with
+  its independently qualified requests and loaded hard and soft budgets.
+  Each required workload matches the native operation and the request's
+  bound fixture. For protocol-only requests use the method as the operation.
+- `Proof: Wire <source>/<revision>/<profile>/<transport> <case> <gate>` binds an
+  exact production or candidate wire case. This proof applies to validation
+  and indirect consumers with an applicable wire obligation. The required
+  workload matches the exact fixture and its tool or non-tool route.
+- `Proof: Go <benchmark> <budget-test> <gate>` binds an owner-specific Go
+  benchmark name, an owner-specific budget test with `Budget` in its name,
+  and the owner gate. Every symbol uses the `path#symbol` locator. The budget
+  test and the owner gate both run one named subtest per required workload.
+
+On each named native target, Doccheck resolves the locators against the Go
+tool's selected test files. It checks any benchmark in the compiled Go test
+inventory, then runs the named tests with the existing Go JSON evidence
+format. The owner gate must pass one subtest named exactly for each required
+workload. Skipped or absent cases fail admission. Independent review checks
+that these assertions exercise the intended fixture, limits and outcomes.
+A V2 contract must pass the shared budget definition gate before its
+inventory can be projected. The coverage guide publishes request-level V2
+scope, reviewed conformance fixtures and transport-specific wire bindings.
+
+For successful native copies, distinguish observed read and written bytes,
+finalization, and independently verified destination content from receipt
+wire size. For search, attribute observed scan, match and traversal work to
+the admitted route and backend. Keep denied and failed samples distinct
+from successful transfers. A conformance fixture, a Go benchmark definition,
+a diagnostic observation and an independently qualified retained result
+establish different facts.
+
+Doccheck requires the owner binding, validates the derived Markdown block and
+preserves the exemption for exact completed rows already present in the
+pre-BL-323 backlog. The native workflow, conformance and wire tests prove
+execution and parity. Editorial review still checks open prose, charts and
+examples against these sources. The consumer must execute its appropriate
+gate before making a coverage claim or closing its own acceptance.
+
 ## BL-166 structured audit and correlation
 
 **Role and prerequisites.** BL-166 owns the transport-neutral audit lifecycle

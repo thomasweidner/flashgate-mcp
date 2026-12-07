@@ -8,6 +8,7 @@ import (
 	"math/bits"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/catalogbudget"
 )
@@ -79,53 +80,98 @@ func (id WireIdentity) BudgetCase() string {
 	return id.Route + "/" + id.Tool + "/" + id.Variant + "/" + id.Fixture
 }
 
+type wireBudgetKey struct{ path, name string }
+
 // CheckWireCoverage checks exact per-path fixture/budget parity. Groups let
 // cases share applicable paths without requiring a theoretical cross product.
 func CheckWireCoverage(ids []WireIdentity, budgets WireBudgets) error {
-	type key struct{ path, name string }
-	required := make(map[key]string)
+	required, unused, err := budgets.requiredBindings()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		key := wireBudgetKey{id.BudgetPath(), id.BudgetCase()}
+		contract, ok := required[key]
+		if !ok {
+			return fmt.Errorf("duplicate fixture or missing wire budget for %s/%s", key.path, key.name)
+		}
+		if id.Contract != contract {
+			return fmt.Errorf("registered variant contract does not match the wire budget for %s/%s", key.path, key.name)
+		}
+		delete(required, key)
+	}
+	if len(required) != 0 {
+		var missing []string
+		for key := range required {
+			missing = append(missing, key.path+"/"+key.name)
+		}
+		slices.Sort(missing)
+		return fmt.Errorf("missing fixture for %s", missing[0])
+	}
+	if unused {
+		return fmt.Errorf("unexpected or unused wire budget class, path or path group")
+	}
+	return nil
+}
+
+func (budgets WireBudgets) requiredBindings() (map[wireBudgetKey]string, bool, error) {
+	required := make(map[wireBudgetKey]string)
 	usedGroups, usedClasses := map[string]bool{}, map[string]bool{}
 	usedPaths := make(map[string]bool)
 	for _, name := range slices.Sorted(maps.Keys(budgets.Cases)) {
 		binding := budgets.Cases[name]
 		paths := budgets.Groups[binding.Group]
 		if _, ok := budgets.Classes[binding.Class]; !ok || len(paths) == 0 || name == "" {
-			return fmt.Errorf("missing wire budget or path group for %s", name)
+			return nil, false, fmt.Errorf("missing wire budget or path group for %s", name)
 		}
 		usedGroups[binding.Group], usedClasses[binding.Class] = true, true
 		for _, path := range paths {
-			k := key{path, name}
+			k := wireBudgetKey{path, name}
 			_, duplicate := required[k]
 			if _, ok := budgets.Paths[path]; !ok || duplicate {
-				return fmt.Errorf("unknown or duplicate wire path %s for %s", path, name)
+				return nil, false, fmt.Errorf("unknown or duplicate wire path %s for %s", path, name)
 			}
 			required[k] = binding.Contract
 			usedPaths[path] = true
 		}
 	}
-	for _, id := range ids {
-		k := key{id.BudgetPath(), id.BudgetCase()}
-		contract, ok := required[k]
-		if !ok {
-			return fmt.Errorf("duplicate fixture or missing wire budget for %s/%s", k.path, k.name)
-		}
-		if id.Contract != contract {
-			return fmt.Errorf("registered variant contract does not match the wire budget for %s/%s", k.path, k.name)
-		}
-		delete(required, k)
+	unused := len(usedGroups) != len(budgets.Groups) || len(usedClasses) != len(budgets.Classes) || len(usedPaths) != len(budgets.Paths)
+	return required, unused, nil
+}
+
+// DeclaredCases returns the exact budget identities that the wire fixture gate
+// verifies against execution. The budget declares no native backend or effect.
+func (budgets WireBudgets) DeclaredCases() ([]WireIdentity, error) {
+	required, unused, err := budgets.requiredBindings()
+	if err != nil {
+		return nil, err
 	}
-	if len(required) != 0 {
-		var missing []string
-		for k := range required {
-			missing = append(missing, k.path+"/"+k.name)
+	if unused || len(required) == 0 {
+		return nil, fmt.Errorf("empty or unused wire budget scope")
+	}
+	keys := slices.SortedFunc(maps.Keys(required), func(left, right wireBudgetKey) int {
+		if order := strings.Compare(left.path, right.path); order != 0 {
+			return order
 		}
-		slices.Sort(missing)
-		return fmt.Errorf("missing fixture for %s", missing[0])
+		return strings.Compare(left.name, right.name)
+	})
+	result := make([]WireIdentity, 0, len(keys))
+	for _, key := range keys {
+		path := strings.Split(key.path, "/")
+		parts := strings.Split(key.name, "/")
+		if len(path) != 4 || slices.Contains(path, "") || len(parts) < 4 || parts[len(parts)-1] == "" {
+			return nil, fmt.Errorf("invalid wire coverage identity %s/%s", key.path, key.name)
+		}
+		boundary := len(parts) - 3
+		id := WireIdentity{Source: WireSource(path[0]), Revision: path[1], Profile: path[2], Transport: path[3],
+			Route: strings.Join(parts[:boundary], "/"), Tool: parts[boundary], Variant: parts[boundary+1],
+			Fixture: parts[boundary+2], Contract: required[key]}
+		if id.Route == "" || (id.Source != WireProduction && id.Source != WireCandidate && id.Source != WireSynthetic) {
+			return nil, fmt.Errorf("invalid wire coverage route or source %s/%s", key.path, key.name)
+		}
+		result = append(result, id)
 	}
-	if len(usedGroups) != len(budgets.Groups) || len(usedClasses) != len(budgets.Classes) || len(usedPaths) != len(budgets.Paths) {
-		return fmt.Errorf("unexpected or unused wire budget class, path or path group")
-	}
-	return nil
+	return result, nil
 }
 
 // CheckWireBudget applies deterministic limits to the whole logical delivery.

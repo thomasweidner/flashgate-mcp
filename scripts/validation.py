@@ -935,6 +935,9 @@ def path_scope(name):
         return 'release-freeze'
     if name == 'CHANGELOG.md':
         return 'release-source'
+    if (re.fullmatch(r'cmd/doccheck/benchmark_(?:acceptance|history|inventory|proof)(?:_test)?\.go', name)
+            or re.fullmatch(r'internal/gotest/[^/]+\.go', name)):
+        return 'validation-infrastructure'
     if re.fullmatch(r'cmd/doccheck/[^/]+\.go', name):
         return 'development-tool'
     if re.fullmatch(r'cmd/releaseaudit/[^/]+\.go', name):

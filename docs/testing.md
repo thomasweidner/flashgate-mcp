@@ -855,31 +855,27 @@ The `2026-07-28` candidate has separate wire tests using the production server a
 
 ### Benchmarks
 
-The V2 STDIO reference suite qualifies ten defined startup and filesystem
-workflows, plus the separate first and subsequent starts and both effective
-catalog profiles. Fixture-based Go tests exercise actual wire frames and
-the independent V2 artifact validator. The gate rejects incomplete
-operation sequences, wrong payloads of the same length, mismatched
-operand identities, drift in either profile catalog and fabricated
-deterministic aggregates even when budget limits would pass.
+Use the [benchmark coverage inventory](../benchmarks/README.md#coverage-inventory)
+for the current V2 workflows, effective catalog profiles, conformance
+fixtures, wire budgets and Go benchmark definitions. The V2 validator rejects
+incomplete operation sequences, same-length substitutions, wrong operands,
+catalog drift and fabricated aggregates even when size limits pass.
 
 Use the [V2 artifact validation command](../benchmarks/README.md#reference-workflows)
 for a retained V2 result. Historical platform artifacts remain on the V1
 validator and retain only their historical qualification.
 
-The benchmark suite covers performance-sensitive operations including:
-
-- directory listing
-- file reading
-- file copying
-- tool-result wrapping and serialized payload forms
-- search
-
-Benchmark command:
+The native `copy_path` tests and deterministic wire cases exercise the product
+operation and its result. Native copy and search performance workflows belong
+to the backlog owners named in the coverage contract. For applicable changes,
+run the targeted native, wire, qualification and budget gates. The general Go
+benchmark command runs in-process workloads and produces diagnostic metrics.
 
 ```bash
 go test -bench=. ./...
 ```
+
+#### Historical platform artifact tests
 
 The deterministic benchmark tests also enforce the exact tool-profile and workflow measurement sets, the six payload/allocation budgets from `benchmarks/budgets.json`, initialized-notification framing, initialization-result validation, zero `scanned_bytes` for ordinary reads, partial Linux procfs metrics, host-path redaction, and clean versioned artifacts. Windows and Linux artifacts are each strictly decoded and independently reevaluated only after the canonical hard/soft workflow sets and all positive soft limits have been validated fail-closed. Their complete resource, sample, exit-status, stderr, general warning, unsupported-metric, provenance, and deterministic cross-platform parity is then compared. The validator rejects unknown or duplicate fields, missing required fields, wrong types, nulls, trailing values, stale or fabricated embedded budget results, incomplete/unknown/zero soft budgets, hard-budget manipulation of either or both artifacts, and schema-invariant violations. Runner result construction stores soft budget messages only in `budget_evaluation`; production-path tests cover dual-platform, Windows-only, Linux-only, and no-soft-warning results through the complete platform gate. General result `warnings` remain reserved for non-budget runtime warnings and fatal in clean versioned artifacts, while matching soft budget warnings remain review-only and recomputed hard failures remain fatal. Platform baseline generation is a separate two-phase operation after the implementation commit. The diagnostic wrappers recognize `-RecordBaseline` and `--record-baseline` only to reject them fail-closed before any Go invocation or write. All explicit and Linux-default output names are physically checked; protected-directory aliases and existing final symlink/reparse targets are rejected. The runner additionally binds the validated parent with `os.Root`, writes through one exclusively opened temporary-file handle, and publishes by handle-relative rename without following the final target. Tests cover protected parent aliases, noncanonical final links to both platform baselines, broken links, hard-link aliases, late target/output-parent/protected-directory exchanges, regular diagnostic output, and invariant baseline hashes.
 

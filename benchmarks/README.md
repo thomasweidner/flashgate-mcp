@@ -6,7 +6,9 @@ FlashGate provides one reproducible benchmark system with three layers. It exten
 
 1. In-process Go benchmarks measure direct `tools/call` handler work, result construction, JSON serialization, allocations, result bytes, response bytes, and `tools/list` wire output for `read` and `write`.
 2. `cmd/benchmark` starts the real previously built FlashGate binary and exchanges JSON-RPC over STDIO.
-3. Ten reference workflows use a deterministic temporary corpus and report calls, wire sizes, result sizes, duration, filesystem counters, entry counts, resources, and the optional byte-based token approximation.
+3. The V2 reference workloads use a deterministic temporary corpus and report
+   calls, wire sizes, result sizes, duration, filesystem counters, entry counts,
+   resources, and the optional byte-based token approximation.
 
 Use a server binary with capability profiles. The runner creates trusted
 TOML fixtures for `read` and `write` in the process temporary directory.
@@ -15,6 +17,207 @@ identities. Set the temporary directory to a trusted local
 path if its default does not pass the [configuration checks](../docs/configuration.md#source-and-trust).
 
 `cmd/benchmark` is a development tool. Release workflows continue to build and publish only `cmd/server`.
+
+## Coverage inventory
+
+Each V2 entry below binds executable requests to independent semantic fixtures
+and applicable budgets. `read_only` and `default` are the retained artifact
+labels for the `read` and `write` profiles. A defined V2 scenario qualifies an
+observation only after the actual run or artifact passes semantic validation.
+
+The V2 rows preserve each request's method, operand fixture, result, revision,
+profile, native operation variant and execution route, backend and transport.
+Each current V2 STDIO scenario sends `notifications/initialized` after request
+one. Result alternatives share their request position and retain their own
+fixture binding. The conformance catalog rows describe the reviewed operation
+and result fixtures for each view. The deterministic [wire gate](#deterministic-wire-efficiency)
+checks real framed outcomes and synthetic delivery cases against their exact
+route, variant, fixture, transport and budget bindings. The Go definitions cover handler, serialization,
+allocation, resource, audit, retention and other diagnostics. Retained V1
+artifacts describe the original platform runs under their own schema and budgets.
+
+`copy_path` has native product and wire evidence. A native copy performance
+workflow must independently observe actual source and destination bytes,
+finalization and exact destination content. The filesystem corpus and
+cross-root copy owners, BL-067 and BL-376, own applicable workloads. The search
+owners bind actual scan, traversal and match counters to the permitted backend
+and complete results. See the [canonical acceptance rows](../BACKLOG.md#canonical-task-catalog).
+
+Print the current block from the repository root and apply a reviewed update
+when a producer, fixture, budget or historical binding changes. The normal
+doccheck run compares the checked-in block with the active sources.
+
+```bash
+go run -mod=vendor ./cmd/doccheck -benchmark-inventory
+```
+
+<!-- benchmark-inventory:begin -->
+| V2 scenario | Request order and method | Revision / profile / route / backend / transport | Native operation and variant | Result and fixture |
+| --- | --- | --- | --- | --- |
+| `first_process_start` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `get_path_info_existing` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `get_path_info_existing` | 2. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `existing.txt` |
+| `get_path_info_missing` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `get_path_info_missing` | 2. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `missing`, `missing.txt` |
+| `initialize` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `initialize_tools_list` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `initialize_tools_list` | 2. `tools/list` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `tools/list` |
+| `list_directory_500_entries` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `list_directory_500_entries` | 2. `tools/call:list_directory` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.list`, `default` | `complete`, `large-dir` |
+| `list_directory_small` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `list_directory_small` | 2. `tools/call:list_directory` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.list`, `default` | `complete`, `small-dir` |
+| `multiple_file_reads` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `multiple_file_reads` | 2. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-00.txt` |
+| `multiple_file_reads` | 3. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-01.txt` |
+| `multiple_file_reads` | 4. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-02.txt` |
+| `multiple_file_reads` | 5. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-03.txt` |
+| `multiple_file_reads` | 6. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-04.txt` |
+| `multiple_file_reads` | 7. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-05.txt` |
+| `multiple_file_reads` | 8. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-06.txt` |
+| `multiple_file_reads` | 9. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-07.txt` |
+| `multiple_file_reads` | 10. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-08.txt` |
+| `multiple_file_reads` | 11. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `read-files/entry-09.txt` |
+| `multiple_path_checks` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `multiple_path_checks` | 2. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-00.txt` |
+| `multiple_path_checks` | 3. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-01.txt` |
+| `multiple_path_checks` | 4. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-02.txt` |
+| `multiple_path_checks` | 5. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-03.txt` |
+| `multiple_path_checks` | 6. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-04.txt` |
+| `multiple_path_checks` | 7. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-05.txt` |
+| `multiple_path_checks` | 8. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-06.txt` |
+| `multiple_path_checks` | 9. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-07.txt` |
+| `multiple_path_checks` | 10. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-08.txt` |
+| `multiple_path_checks` | 11. `tools/call:get_path_info` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.stat`, `default` | `existing`, `path-checks/entry-09.txt` |
+| `read_file_64kib` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `read_file_64kib` | 2. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `text-64kib.txt` |
+| `read_file_small` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `read_file_small` | 2. `tools/call:read_file` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | `filesystem.read`, `default` | `complete`, `small.txt` |
+| `subsequent_process_start` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `tools_list` | 1. `initialize` | `2025-11-25`, `default`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `tools_list` | 2. `tools/list` | `2025-11-25`, `default`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `tools/list` |
+| `tools_list` | 1. `initialize` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `initialize` |
+| `tools_list` | 2. `tools/list` | `2025-11-25`, `read_only`, `direct_stdio`, `current_process`, `stdio` | — | `success`, `tools/list` |
+
+| Reviewed conformance view | Tool | Operation / result variants and fixtures |
+| --- | --- | --- |
+| `2025-11-25/read` | `list_directory` | `filesystem.list/default · complete · reference` |
+| `2025-11-25/read` | `read_file` | `filesystem.read/default · complete · reference` |
+| `2025-11-25/read` | `get_path_info` | `filesystem.stat/default · existing · reference`, `filesystem.stat/default · missing · reference`, `filesystem.stat/default · missing · other-missing` |
+| `2025-11-25/read` | `list_roots` | `roots.list/default · complete · reference` |
+| `2025-11-25/read` | `get_root_info` | `roots.info/default · complete · reference` |
+| `2025-11-25/write` | `list_directory` | `filesystem.list/default · complete · reference` |
+| `2025-11-25/write` | `read_file` | `filesystem.read/default · complete · reference` |
+| `2025-11-25/write` | `get_path_info` | `filesystem.stat/default · existing · reference`, `filesystem.stat/default · missing · reference`, `filesystem.stat/default · missing · other-missing` |
+| `2025-11-25/write` | `write_file` | `filesystem.write/default · complete · reference`, `filesystem.write/overwrite · complete · overwrite` |
+| `2025-11-25/write` | `create_directory` | `filesystem.mkdir/default · complete · reference` |
+| `2025-11-25/write` | `delete_path` | `filesystem.delete/default · complete · reference`, `filesystem.delete/recursive · complete · recursive` |
+| `2025-11-25/write` | `copy_path` | `filesystem.copy/default · complete · reference`, `filesystem.copy/overwrite · complete · overwrite` |
+| `2025-11-25/write` | `move_path` | `filesystem.move/default · complete · reference`, `filesystem.move/overwrite · complete · overwrite` |
+| `2025-11-25/write` | `list_roots` | `roots.list/default · complete · reference` |
+| `2025-11-25/write` | `get_root_info` | `roots.info/default · complete · reference` |
+| `2026-07-28/read` | `list_directory` | `filesystem.list/default · complete · reference` |
+| `2026-07-28/read` | `read_file` | `filesystem.read/default · complete · reference` |
+| `2026-07-28/read` | `get_path_info` | `filesystem.stat/default · existing · reference`, `filesystem.stat/default · missing · reference`, `filesystem.stat/default · missing · other-missing` |
+| `2026-07-28/read` | `list_roots` | `roots.list/default · complete · reference` |
+| `2026-07-28/read` | `get_root_info` | `roots.info/default · complete · reference` |
+| `2026-07-28/write` | `list_directory` | `filesystem.list/default · complete · reference` |
+| `2026-07-28/write` | `read_file` | `filesystem.read/default · complete · reference` |
+| `2026-07-28/write` | `get_path_info` | `filesystem.stat/default · existing · reference`, `filesystem.stat/default · missing · reference`, `filesystem.stat/default · missing · other-missing` |
+| `2026-07-28/write` | `write_file` | `filesystem.write/default · complete · reference`, `filesystem.write/overwrite · complete · overwrite` |
+| `2026-07-28/write` | `create_directory` | `filesystem.mkdir/default · complete · reference` |
+| `2026-07-28/write` | `delete_path` | `filesystem.delete/default · complete · reference`, `filesystem.delete/recursive · complete · recursive` |
+| `2026-07-28/write` | `copy_path` | `filesystem.copy/default · complete · reference`, `filesystem.copy/overwrite · complete · overwrite` |
+| `2026-07-28/write` | `move_path` | `filesystem.move/default · complete · reference`, `filesystem.move/overwrite · complete · overwrite` |
+| `2026-07-28/write` | `list_roots` | `roots.list/default · complete · reference` |
+| `2026-07-28/write` | `get_root_info` | `roots.info/default · complete · reference` |
+
+The wire budgets define 102 cases across 6 execution paths.
+
+| Wire source / revision / profile / transport | Route | Tool | Result variant / fixture / budget class and contract |
+| --- | --- | --- | --- |
+| `candidate/2026-07-28/read/stdio-lf` | `jsonrpc` | — | `invalid-request · error`, `parse-error · error` |
+| `candidate/2026-07-28/read/stdio-lf` | `ping` | — | `unavailable-method · error` |
+| `candidate/2026-07-28/read/stdio-lf` | `resources/list` | — | `unavailable-method · error` |
+| `candidate/2026-07-28/read/stdio-lf` | `server/discover` | — | `entry · entry` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | — | `hidden-copy_path · error`, `hidden-create_directory · error`, `hidden-delete_path · error`, `hidden-move_path · error`, `hidden-write_file · error`, `internal-io · error`, `internal-serialization · error`, `invalid-outer-params · error`, `missing-tool-name · error`, `removed-exists_path · error`, `removed-list_files · error`, `removed-mkdir · error`, `removed-rename_path · error`, `removed-stat_path · error`, `unknown-tool · error` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | `get_path_info` | `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `existing · reference · metadata · metadata/inline/complete/262144/0`, `missing · other-missing · metadata · metadata/inline/complete/262144/0`, `missing · reference · metadata · metadata/inline/complete/262144/0` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | `get_root_info` | `complete · reference · root-discovery-info · structured/inline/complete/131072/0`, `error · denied · error · result/not_found`, `error · invalid_arguments · error · result/invalid_arguments` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | `list_directory` | `complete · 500-entries · collection-large · structured/inline/complete/16777216/0`, `complete · reference · collection-small · structured/inline/complete/16777216/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | `list_roots` | `complete · reference · root-discovery-page · structured/inline/complete/524288/0`, `error · denied · error · result/invalid_arguments` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/call` | `read_file` | `complete · 64kib · text-large · metadata+text/inline/complete/128/65536`, `complete · empty · empty · metadata+text/inline/complete/128/65536`, `complete · escaped · text-escaped · metadata+text/inline/complete/128/65536`, `complete · reference · text-small · metadata+text/inline/complete/128/65536`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · invalid_text_encoding · error · result/invalid_text_encoding`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/read/stdio-lf` | `tools/list` | — | `read · catalog-read`, `unsupported-revision · error` |
+| `candidate/2026-07-28/write/stdio-lf` | `jsonrpc` | — | `invalid-request · error`, `parse-error · error` |
+| `candidate/2026-07-28/write/stdio-lf` | `ping` | — | `unavailable-method · error` |
+| `candidate/2026-07-28/write/stdio-lf` | `resources/list` | — | `unavailable-method · error` |
+| `candidate/2026-07-28/write/stdio-lf` | `server/discover` | — | `entry · entry` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | — | `internal-io · error`, `internal-serialization · error`, `invalid-outer-params · error`, `missing-tool-name · error`, `removed-exists_path · error`, `removed-list_files · error`, `removed-mkdir · error`, `removed-rename_path · error`, `removed-stat_path · error`, `unknown-tool · error` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `copy_path` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `create_directory` | `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `delete_path` | `complete · recursive · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `get_path_info` | `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `existing · reference · metadata · metadata/inline/complete/262144/0`, `missing · other-missing · metadata · metadata/inline/complete/262144/0`, `missing · reference · metadata · metadata/inline/complete/262144/0` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `get_root_info` | `complete · reference · root-discovery-info · structured/inline/complete/131072/0`, `error · denied · error · result/not_found`, `error · invalid_arguments · error · result/invalid_arguments` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `list_directory` | `complete · 500-entries · collection-large · structured/inline/complete/16777216/0`, `complete · reference · collection-small · structured/inline/complete/16777216/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `list_roots` | `complete · reference · root-discovery-page · structured/inline/complete/524288/0`, `error · denied · error · result/invalid_arguments` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `move_path` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · not_found · error · result/not_found`, `error · unsupported_operation · error · result/unsupported_operation`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `read_file` | `complete · 64kib · text-large · metadata+text/inline/complete/128/65536`, `complete · empty · empty · metadata+text/inline/complete/128/65536`, `complete · escaped · text-escaped · metadata+text/inline/complete/128/65536`, `complete · reference · text-small · metadata+text/inline/complete/128/65536`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · invalid_text_encoding · error · result/invalid_text_encoding`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/call` | `write_file` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `candidate/2026-07-28/write/stdio-lf` | `tools/list` | — | `unsupported-revision · error`, `write · catalog-write` |
+| `production/2025-11-25/read/stdio-lf` | `initialize` | — | `entry · entry` |
+| `production/2025-11-25/read/stdio-lf` | `jsonrpc` | — | `invalid-request · error`, `parse-error · error` |
+| `production/2025-11-25/read/stdio-lf` | `ping` | — | `empty-result · empty` |
+| `production/2025-11-25/read/stdio-lf` | `resources/list` | — | `unavailable-method · error` |
+| `production/2025-11-25/read/stdio-lf` | `server/discover` | — | `unavailable-method · error` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | — | `hidden-copy_path · error`, `hidden-create_directory · error`, `hidden-delete_path · error`, `hidden-move_path · error`, `hidden-write_file · error`, `internal-io · error`, `internal-serialization · error`, `invalid-outer-params · error`, `missing-tool-name · error`, `removed-exists_path · error`, `removed-list_files · error`, `removed-mkdir · error`, `removed-rename_path · error`, `removed-stat_path · error`, `unknown-tool · error` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | `get_path_info` | `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `existing · reference · metadata · metadata/inline/complete/262144/0`, `missing · other-missing · metadata · metadata/inline/complete/262144/0`, `missing · reference · metadata · metadata/inline/complete/262144/0` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | `get_root_info` | `complete · reference · root-discovery-info · structured/inline/complete/131072/0`, `error · denied · error · result/not_found`, `error · invalid_arguments · error · result/invalid_arguments` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | `list_directory` | `complete · 500-entries · collection-large · structured/inline/complete/16777216/0`, `complete · reference · collection-small · structured/inline/complete/16777216/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | `list_roots` | `complete · reference · root-discovery-page · structured/inline/complete/524288/0`, `error · denied · error · result/invalid_arguments` |
+| `production/2025-11-25/read/stdio-lf` | `tools/call` | `read_file` | `complete · 64kib · text-large · metadata+text/inline/complete/128/65536`, `complete · empty · empty · metadata+text/inline/complete/128/65536`, `complete · escaped · text-escaped · metadata+text/inline/complete/128/65536`, `complete · reference · text-small · metadata+text/inline/complete/128/65536`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · invalid_text_encoding · error · result/invalid_text_encoding`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/read/stdio-lf` | `tools/list` | — | `read · catalog-read`, `unsupported-revision · error` |
+| `production/2025-11-25/write/stdio-lf` | `initialize` | — | `entry · entry` |
+| `production/2025-11-25/write/stdio-lf` | `jsonrpc` | — | `invalid-request · error`, `parse-error · error` |
+| `production/2025-11-25/write/stdio-lf` | `ping` | — | `empty-result · empty` |
+| `production/2025-11-25/write/stdio-lf` | `resources/list` | — | `unavailable-method · error` |
+| `production/2025-11-25/write/stdio-lf` | `server/discover` | — | `unavailable-method · error` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | — | `internal-io · error`, `internal-serialization · error`, `invalid-outer-params · error`, `missing-tool-name · error`, `removed-exists_path · error`, `removed-list_files · error`, `removed-mkdir · error`, `removed-rename_path · error`, `removed-stat_path · error`, `unknown-tool · error` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `copy_path` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `create_directory` | `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `delete_path` | `complete · recursive · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `get_path_info` | `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `existing · reference · metadata · metadata/inline/complete/262144/0`, `missing · other-missing · metadata · metadata/inline/complete/262144/0`, `missing · reference · metadata · metadata/inline/complete/262144/0` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `get_root_info` | `complete · reference · root-discovery-info · structured/inline/complete/131072/0`, `error · denied · error · result/not_found`, `error · invalid_arguments · error · result/invalid_arguments` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `list_directory` | `complete · 500-entries · collection-large · structured/inline/complete/16777216/0`, `complete · reference · collection-small · structured/inline/complete/16777216/0`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `list_roots` | `complete · reference · root-discovery-page · structured/inline/complete/524288/0`, `error · denied · error · result/invalid_arguments` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `move_path` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · not_found · error · result/not_found`, `error · unsupported_operation · error · result/unsupported_operation`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `read_file` | `complete · 64kib · text-large · metadata+text/inline/complete/128/65536`, `complete · empty · empty · metadata+text/inline/complete/128/65536`, `complete · escaped · text-escaped · metadata+text/inline/complete/128/65536`, `complete · reference · text-small · metadata+text/inline/complete/128/65536`, `error · access_denied · error · result/access_denied`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · invalid_text_encoding · error · result/invalid_text_encoding`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/call` | `write_file` | `complete · overwrite · metadata · metadata/inline/complete/262144/0`, `complete · reference · metadata · metadata/inline/complete/262144/0`, `error · access_denied · error · result/access_denied`, `error · already_exists · error · result/already_exists`, `error · denied · error · result/invalid_path`, `error · invalid_arguments · error · result/invalid_arguments`, `error · limit_exceeded · error · result/limit_exceeded`, `error · not_found · error · result/not_found`, `error · unsupported_path_type · error · result/unsupported_path_type` |
+| `production/2025-11-25/write/stdio-lf` | `tools/list` | — | `unsupported-revision · error`, `write · catalog-write` |
+| `synthetic/2026-07-28/fixture/synthetic-event` | `fixture/event` | — | `reference · synthetic` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/chunk` | — | `reference · synthetic` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/fallback` | — | `reference · synthetic` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/link` | — | `reference · empty` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/media` | — | `reference · synthetic` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/page` | — | `reference · synthetic` |
+| `synthetic/2026-07-28/fixture/synthetic-lf` | `fixture/resource-read` | — | `reference · synthetic` |
+
+| Go benchmark source | Benchmark definitions |
+| --- | --- |
+| [`cmd/doccheck/check_test.go`](../cmd/doccheck/check_test.go) | `BenchmarkUnclosedLinkDestinations` |
+| [`cmd/server/root_discovery_test.go`](../cmd/server/root_discovery_test.go) | `BenchmarkNamedRootDiscovery` |
+| [`cmd/server/tools_list_output_schema_test.go`](../cmd/server/tools_list_output_schema_test.go) | `BenchmarkToolsListWireSerialization` |
+| [`internal/audit/measure_test.go`](../internal/audit/measure_test.go) | `BenchmarkAuditFaults`, `BenchmarkAuditQueuePressure`, `BenchmarkAuditNativeAppend`, `BenchmarkAuditNativeRecovery`, `BenchmarkAuditNativeLockWait`, `BenchmarkAuditNativeRetention` |
+| [`internal/benchmark/audit_test.go`](../internal/benchmark/audit_test.go) | `BenchmarkAuditSTDIO` |
+| [`internal/benchmark/v2_artifact_test.go`](../internal/benchmark/v2_artifact_test.go) | `BenchmarkV2Qualification` |
+| [`internal/execution/retained_state_test.go`](../internal/execution/retained_state_test.go) | `BenchmarkRetainedState` |
+| [`internal/mcp/tools/tools_call_benchmark_test.go`](../internal/mcp/tools/tools_call_benchmark_test.go) | `BenchmarkCallToolResultSerialization`, `BenchmarkCallToolHandlerProcessing`, `BenchmarkCallToolHandlerProcessingParallel` |
+| [`internal/mcp/transport/framing_test.go`](../internal/mcp/transport/framing_test.go) | `BenchmarkFrameReader` |
+| [`internal/strictjson/strictjson_test.go`](../internal/strictjson/strictjson_test.go) | `BenchmarkStrictObject` |
+| [`internal/wiretrace/trace_test.go`](../internal/wiretrace/trace_test.go) | `BenchmarkMarshalResponse` |
+
+| Retained historical V1 artifact | Bound platform |
+| --- | --- |
+| [`benchmarks/baseline.linux-amd64.json`](baseline.linux-amd64.json) | `linux-amd64` |
+| [`benchmarks/baseline.windows-amd64.json`](baseline.windows-amd64.json) | `windows-amd64` |
+<!-- benchmark-inventory:end -->
 
 ## Commands
 
@@ -150,12 +353,10 @@ Workflow request byte counts include the initialization request and the 55-byte 
 
 ## Reference workflows
 
-New runs use the [V2 workflow catalog](v2/workflows.json). It covers
-initialize, initialize plus `tools/list`, existing and missing
-`get_path_info`, small and 64-KiB reads, small and 500-entry directory
-listings, ten independent path checks, and ten independent file reads.
-Every repetition starts a new read-only server process. The ten batch file
-fixtures have distinct content and the same 26-byte length.
+New runs use the [V2 workflow catalog](v2/workflows.json) shown by the
+[coverage inventory](#coverage-inventory). Every reference workflow repetition
+starts a new read-only server process. The batch file fixtures have distinct
+content and the same 26-byte length.
 
 The corpus is created below the operating-system temporary directory, is removed after the run, and is never serialized into results.
 
@@ -335,12 +536,13 @@ frame still charges JSON escaping, keys, syntax, JSON-RPC, revision values
 and transport framing. Approximate tokens are computed from each aggregate
 byte count independently.
 
-Reference fixture measurements in bytes, with approximate tokens in parentheses:
+The native wire test reports complete fixture frames in bytes. Parentheses show
+approximate tokens at four bytes per token, rounded up.
 
 | Executable policy | Entry response | Read-only catalog | Default catalog |
 |---|---:|---:|---:|
-| Production `2025-11-25` | 161 (41) | 2,426 (607) | 6,472 (1,618) |
-| Candidate `2026-07-28` | 256 (64) | 2,583 (646) | 6,629 (1,658) |
+| Production `2025-11-25` | 161 (41) | 6,338 (1,585) | 11,641 (2,911) |
+| Candidate `2026-07-28` | 256 (64) | 6,495 (1,624) | 11,798 (2,950) |
 
 ![Horizontal bars comparing the read-only and default catalog frame sizes under the production and candidate policies. Exact byte values are listed in the table above.](../assets/branding/catalog-frame-bytes.svg)
 
@@ -348,7 +550,7 @@ The chart uses the same byte scale for these catalog frames. The candidate
 revision is an internal fixture, and the measurements describe wire size.
 
 Each reference frame has 34 JSON-RPC envelope bytes and one LF byte.
-Revision-specific result values add 111 attributed bytes on the candidate
+Revision-specific result values add 91 attributed bytes on the candidate
 path and zero on the production path. Additional result syntax and revision
 fields are reflected in the total. Entry instructions are absent in both.
 The [effective composition contract](../docs/planning/efficiency.md#tool-catalog-and-initialization-budgets)
