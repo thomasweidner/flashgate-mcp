@@ -56,6 +56,10 @@ type v2Contract struct {
 }
 
 func loadV2Contract(dir string) (v2Contract, error) {
+	return bindV2Workflows(dir, referenceWorkflows())
+}
+
+func bindV2Workflows(dir string, workflows []workflowDefinition) (v2Contract, error) {
 	if dir == "" {
 		dir = filepath.Join("benchmarks", "v2")
 	}
@@ -115,7 +119,7 @@ func loadV2Contract(dir string) (v2Contract, error) {
 		return v2Contract{}, errors.New("unknown or mixed benchmark V2 definitions")
 	}
 	contract := v2Contract{
-		dir: dir, files: referenceFiles(corpus), workflows: referenceWorkflows(),
+		dir: dir, files: referenceFiles(corpus), workflows: workflows,
 		scenarios: make(map[scenarioKey]scenarioContract),
 		budget: budgetFile{SchemaVersion: BudgetSchemaV2, Soft: policy.Soft,
 			Hard: hardBudgets{
@@ -124,12 +128,16 @@ func loadV2Contract(dir string) (v2Contract, error) {
 			}},
 	}
 	add := func(name, profile string, steps []requestSpec) (scenarioContract, error) {
+		key := scenarioKey{name, profile}
+		if _, exists := contract.scenarios[key]; exists {
+			return scenarioContract{}, fmt.Errorf("duplicate V2 scenario %s/%s", name, profile)
+		}
 		bound, err := bindScenario(dir, profile, contract.files, steps)
 		if err != nil {
 			return scenarioContract{}, fmt.Errorf("bind scenario %s/%s: %w", name, profile, err)
 		}
 		entry := scenarioContract{steps: steps, bound: bound}
-		contract.scenarios[scenarioKey{name, profile}] = entry
+		contract.scenarios[key] = entry
 		return entry, nil
 	}
 	for _, name := range []string{"first_process_start", "subsequent_process_start"} {
@@ -173,7 +181,7 @@ func loadV2Contract(dir string) (v2Contract, error) {
 			MaxResultBytes: counts.ResultBytes, MaxReadBytes: counts.ReadBytes, MaxEntries: counts.Entries,
 		}
 	}
-	if err := validateExactBudgetKeys("V2 workflow timing", contract.workflowNames(), sortedBudgetKeys(policy.Soft.WorkflowP95NS)); err != nil {
+	if err := validateBudgetDefinitions(contract.budget, contract.workflowNames()); err != nil {
 		return v2Contract{}, err
 	}
 	contract.identity = digestBytes(identities.Bytes())

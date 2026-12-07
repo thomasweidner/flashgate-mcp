@@ -54,6 +54,17 @@ The automated rules cover:
   heading or explicit HTML-anchor destinations;
 - complete public-document coverage, stable backlog and sprint IDs, the six canonical semantic human-status values, exact Markdown status-cell rendering (bold for non-terminal values and plain for terminal values), and consistent sprint and release-unassigned references;
 - current versus planned product/protocol behavior and release boundaries;
+- benchmark inventory parity with the bound V2 scenarios, reviewed conformance
+  views, wire budget definitions, Go benchmark sources and verified historical
+  V1 baseline artifacts. The BL-323 owner rule requires a concrete workload,
+  evidence, budget, passing and failing cases and a gate, or a specific reason
+  for inapplicability. Applicable completed owners and implemented public
+  tools also need the [executable proof binding](planning/implementation-contract.md#bl-323-benchmark-coverage).
+  On each declared target, the checker uses Go's active test inventory and
+  execution events to require the specified owner workload cases to pass.
+  The [benchmark guide](../benchmarks/README.md#coverage-inventory)
+  explains how to print the derived block. Editorial review checks claims in
+  prose, diagrams and examples against the underlying evidence;
 - the root [public security policy](../SECURITY.md), its required sections,
   rendered navigation links, the absolute README link used in release archives,
   and explicit BL-173 obligations in the canonical consumer acceptance rows;

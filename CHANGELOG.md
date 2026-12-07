@@ -16,6 +16,10 @@ the intended release date. Publication evidence is separate.
 
 ### Changed
 
+- Bind the published benchmark inventory and backlog acceptance to executable
+  workflow, conformance and wire sources, with doccheck drift checks for
+  current coverage and separately validated historical evidence.
+
 - Qualify benchmark startup, catalogs and deterministic workflow results against independent fixtures before aggregating V2 measurements. Retain the historical V1 benchmark baselines and contracts.
 
 - Refresh public documentation with direct release downloads, built-in Windows and Linux verification and extraction, local STDIO client examples, and diagrams for current behavior and planned architecture.

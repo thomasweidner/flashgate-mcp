@@ -27,14 +27,16 @@ type finding struct {
 }
 
 type report struct {
-	SchemaVersion           int       `json:"schemaVersion"`
-	Status                  string    `json:"status"`
-	DocumentCount           int       `json:"documentCount"`
-	ThirdPartyDocumentCount int       `json:"thirdPartyDocumentCount"`
-	LocalLinkCount          int       `json:"localLinkCount"`
-	LanguageScan            string    `json:"languageScan"`
-	DocumentPaths           []string  `json:"documentPaths"`
-	Findings                []finding `json:"findings"`
+	BenchmarkOwnerProofs    []benchmarkOwnerAdmission `json:"benchmarkOwnerProofs,omitempty"`
+	SchemaVersion           int                       `json:"schemaVersion"`
+	Status                  string                    `json:"status"`
+	DocumentCount           int                       `json:"documentCount"`
+	ThirdPartyDocumentCount int                       `json:"thirdPartyDocumentCount"`
+	LocalLinkCount          int                       `json:"localLinkCount"`
+	LanguageScan            string                    `json:"languageScan"`
+	DocumentPaths           []string                  `json:"documentPaths"`
+	Findings                []finding                 `json:"findings"`
+	benchmarkInventory      string
 }
 
 var topicName = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.md$`)
@@ -201,6 +203,15 @@ func checkRepository(root string) (r report) {
 	}
 	if strings.Contains(backlog, "## Canonical task catalog") {
 		r.Findings = append(r.Findings, checkWorkflowAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
+		var benchmarkEvidence benchmarkAcceptanceEvidence
+		r.benchmarkInventory, benchmarkEvidence, err = benchmarkInventory(resolved, inventory)
+		benchmarkEvidence.admitted = &r.BenchmarkOwnerProofs
+		r.Findings = append(r.Findings, checkBenchmarkAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability], documents[adapterPlan], benchmarkEvidence)...)
+		if err != nil {
+			r.Findings = append(r.Findings, finding{Path: benchmarkGuide, Rule: "BENCHMARK_INVENTORY", Detail: err.Error()})
+		} else {
+			r.Findings = append(r.Findings, checkBenchmarkInventory(documents[benchmarkGuide], r.benchmarkInventory)...)
+		}
 	}
 	return r
 }

@@ -71,13 +71,26 @@ Count the full frame for both successful responses and errors, including the
 correlated ID, required revision data and the final LF. Where available,
 measure an admitted native effect separately from delivery of its receipt.
 
-The benchmark components introduced under BL-189 through BL-199 provide a three-layer measurement baseline. Current completion status is recorded in the backlog. Existing serialization fixtures remain authoritative and now also report complete JSON-RPC response bytes. Additional in-process benchmarks cover direct `tools/call` handling and schema-bearing `tools/list` responses for read-only and default profiles.
+The benchmark components introduced under BL-189 through BL-199 provide the
+historical V1 measurement baseline. The [coverage inventory](../../benchmarks/README.md#coverage-inventory)
+describes current V2 scenarios, in-process measurements, conformance fixtures
+and deterministic wire budgets. The current native run verifies complete work
+before it contributes measurements.
 
 A development-only runner starts the real built server over STDIO, validates initialization and optional calls, samples process resources while the server remains alive, closes stdin, and requires controlled exit. `first_process_start` means the first process after the local script build step; no operating-system cold-cache guarantee is claimed. The standard run uses one first start plus 30 subsequent starts, and quick mode uses 10 subsequent starts.
 
-Windows uses Win32 current/peak working set and user/kernel CPU time. Linux uses procfs `VmRSS`, `VmHWM`, and user/system CPU ticks. Other platforms explicitly report `not_supported` and omit numeric resource fields. Ten read-only reference workflows define request, response, result, filesystem-byte, entry, call, duration, and approximate-token measurements without adding counters to MCP tool results.
+Windows uses Win32 current/peak working set and user/kernel CPU time. Linux
+uses procfs `VmRSS`, `VmHWM`, and user/system CPU ticks. Other platforms
+explicitly report `not_supported` and omit numeric resource fields. The
+bound workflows account for requests, responses, results, filesystem bytes,
+entries, calls and duration without adding counters to MCP tool results.
 
-Machine-readable format `flashgate-benchmark/v1` excludes host paths and private environment data. Deterministic tool/schema counts, wire sizes, stable allocation records, workflow calls, and counters are hard local budgets. Startup, p50/p95, working set, and CPU are soft review budgets. Full CI execution and cross-run baseline comparison remain deferred to BL-249 and BL-250.
+Current results use `flashgate-benchmark/v2` and include independently checked
+semantic evidence. Retained `flashgate-benchmark/v1` artifacts use the original
+budgets and schema. Deterministic tool/schema counts, wire sizes, workflow calls
+and counters have hard budgets. Timing and resource metrics have review
+thresholds under the applicable contract. BL-249 owns CI execution and BL-250
+owns cross-run baseline comparison.
 
 The portable planning metric is `ceil(UTF-8 bytes / 4)`. Reference-tokenizer
 evaluations record the encoding and exact input bytes alongside that
