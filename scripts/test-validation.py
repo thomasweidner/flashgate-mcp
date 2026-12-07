@@ -1402,6 +1402,23 @@ class ValidationTests(unittest.TestCase):
             self.assertTrue(v.needs_native('CANDIDATE', release))
             self.assertTrue(v.needs_native('CANDIDATE', product))
 
+    def test_benchmark_proof_changes_require_the_validation_matrix(self):
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        for path in ('cmd/doccheck/benchmark_proof.go', 'cmd/doccheck/benchmark_proof_test.go',
+                     'internal/gotest/evidence.go'):
+            with self.subTest(path=path):
+                scope = v.path_scope(path)
+                self.assertEqual(scope, 'validation-infrastructure')
+                gates = {row['name'] for row in v.plan(
+                    'CANDIDATE', [path], self.work, self.work, tools,
+                    scopes={path: scope}, integration_bound=True)}
+                self.assertTrue({'runner-regressions', 'shell-fixtures', 'coverage', 'mcp',
+                                 'build', 'smoke'} <= gates)
+                if os.name == 'nt':
+                    self.assertTrue(v.needs_native('CANDIDATE', {path: scope}))
+                else:
+                    self.assertIn('race', gates)
+
     def test_indirect_document_and_tool_consumers_remain_required_at_integration(self):
         root = self.work / 'checkout'
         root.mkdir()
