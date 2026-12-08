@@ -108,6 +108,44 @@ apply. See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-y
    when required, merge, and issue disposition in the existing result.
 8. Explicitly disposition affected documentation, `CHANGELOG.md`/`VERSION`, tests/CI, candidate artifacts, release/distribution, migration, and security impact; use not-applicable only when the area is genuinely unaffected.
 
+## Registering new backlog items
+
+The authorized planning or development assignment owns the new entries until
+registration. In its existing task evidence, bind the repository, isolated
+worktree, development branch, starting commit, and the proposed rows. Use the
+complete, valid branch backlog to assign consecutive numbers above its current
+maximum. Keep the catalog, status cells, and highest assigned identifier
+declaration in their existing forms. Parallel branches may propose the same
+number. A discarded proposal consumes no number. Use the planning assignment's
+identity for workspaces, approvals, reports, and reviews until registration.
+
+Use the existing single-writer integration process for the target branch.
+Compare the fresh target base, the bound starting commit, and the proposal's
+complete change. Preserve registered owners and their identifiers. If target
+changes cause a collision or a gap, map the proposal's own new rows in order
+to consecutive numbers above the current target maximum. Apply the complete
+mapping in one pass so a replacement cannot become the input of another.
+
+Verify each affected reference against its intended owner. Include the
+highest identifier declaration, sprint and release placements and ranges,
+dependencies and successors, implementation and traceability records, links,
+anchors and filenames, and any affected code, tests, fixtures, scripts, or CI.
+An old token may now legitimately refer to a different registered owner.
+Resolve ambiguous references before integration. Review the actual delta for
+removal, renumbering, or substitution of a registered owner, and run doccheck
+and the applicable validation on the full integration candidate. Follow the
+existing head and base drift checks and renew affected review evidence when
+reviewed content or a relevant binding changes.
+
+After independently verifying the provider merge, confirm that the integrated
+change adds the exact reviewed row under the final identifier relative to the
+confirmed target base. Read that row back from the bound local `main` ref.
+Keep the final identifier, row binding, and target commit with the existing
+repository, PR, candidate, base, and merge evidence. An independent assignment
+for the new item can start after this readback and the maintainer's approval.
+Enable this process once the project rule and the corresponding assignment
+acceptance checks are both active.
+
 ## Design requirements
 
 - Prefer Go standard library and existing project abstractions.
@@ -216,8 +254,8 @@ Review and update all affected documents, including as applicable:
 Write all maintained documentation in English and follow
 [the documentation style](docs/documentation-style.md). Use stable, lower-case
 hyphenated topic names, with only the documented conventional-name exceptions.
-Assigned backlog and decision IDs remain stable; do not renumber them or create
-internal ID-migration reports in the public documentation tree.
+Registered backlog and decision IDs remain stable and cannot be reassigned or
+renumbered. Keep internal ID-migration reports outside the public documentation tree.
 
 Preserve externally useful compatibility instructions in
 [the migration guide](docs/migration.md). Keep personal work logs, review runs,
