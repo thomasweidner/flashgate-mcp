@@ -82,7 +82,7 @@ Describe dependencies as the technical conditions a consumer needs. Identify
 the existing control or interface a change must retrofit and the acceptance
 evidence it must produce.
 
-[`BACKLOG.md`](../BACKLOG.md) owns product task IDs, ownership, status,
+[`BACKLOG.md`](../BACKLOG.md) owns backlog IDs, ownership, status,
 milestones and task-specific acceptance. The [implementation contract](planning/implementation-contract.md)
 owns shared technical readiness and retrofit rules. [Architecture traceability](planning/architecture-traceability.md)
 binds requirements, prerequisites, reuse, retrofit and validation. A planning

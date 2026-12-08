@@ -32,6 +32,16 @@ logs, summaries, server binaries and smoke fixtures produced by the runner
 go there. Standalone smoke scripts still use their documented `build` path.
 Never use a live product data directory.
 
+Compare unexpected behavior with the applicable contract and record its impact
+and owner during the existing test and review work. Follow the
+[product defect workflow](../CONTRIBUTING.md#product-defects) for disposition.
+Keep each blocking finding within the accepted work until corrected and
+revalidated. Carry unresolved findings and confirmed issue references into
+the existing handoff and result. Expected denials and other negative cases
+that match their assertions are test passes. Local fixtures can verify
+decision rules and report structure. Describe provider readbacks and actual
+provider writes separately in the evidence.
+
 ```powershell
 ./scripts/test.ps1 -Mode FAST -WorkingPath $workRoot
 ./scripts/test.ps1 -Mode CANDIDATE -WorkingPath $workRoot -NativeConfig $nativeConfig

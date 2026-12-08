@@ -2,9 +2,9 @@
 
 ## Before contributing
 
-Read the current repository state, identify the owning product backlog item or
-maintenance assignment, and review the directly affected architecture,
-security, testing, and ADR material.
+Read the current repository state and identify the owning backlog item,
+accepted GitHub Issue, or maintenance assignment. Review the directly
+affected architecture, security, testing, and ADR material.
 Use the [repository agent guide](AGENTS.md) for project instructions that apply
 to assisted contributions.
 Keep the change focused and preserve completed backlog entries as history.
@@ -23,11 +23,11 @@ development environment.
 
 FlashGate is a native, local-first MCP server optimized for low latency, low token use, low RAM/CPU consumption, and strict server-side security. Contributions must preserve those objectives and must not silently introduce an interpreter, remote listener, broad shell, unbounded operation, or security bypass.
 
-`BACKLOG.md` is the authoritative implementation plan for product work. A new
+`BACKLOG.md` is the authoritative feature and development plan. A new
 product backlog item binds a concrete FlashGate requirement and verifiable
-acceptance. This includes functionality, architecture, defects, security,
-performance, resource use, compatibility and runtime behavior. The item's
-acceptance includes any required tests, CI, documentation and release changes.
+acceptance. This includes functionality, architecture, security, performance,
+resource use, compatibility and runtime behavior. The item's acceptance
+includes any required tests, CI, documentation and release changes.
 
 Maintain standalone documentation, CI/CD, build and release tooling, release
 strategy and publication, project governance, planning rules, and development
@@ -38,16 +38,74 @@ that work. Preserve the acceptance and history of existing backlog entries.
 [Release scope](docs/planning/release-scope.md) defines the Version 1.0
 requirements and what is deliberately deferred.
 
+## Product defects
+
+[GitHub Issues](https://github.com/thomasweidner/flashgate-mcp/issues) is the
+source for independent product defects, including regressions in completed
+functionality. Search open and closed issues before filing. Reuse the open
+issue or accepted work item that covers the same defect. Group related
+symptoms when the evidence supports a common cause.
+
+- If the earlier issue was fixed and there is no new evidence of recurrence,
+  reference the historical fix as appropriate.
+- If the evidence shows a recurrence after that fix and no matching open
+  issue exists, file a new issue and reference the historical issue and known
+  fix. Record the affected version or commit and how it relates to the fix.
+- If an issue was closed as a duplicate, check the linked primary issue's
+  coverage and state. If it was closed as not planned, preserve that
+  decision and consider materially new evidence separately.
+
+Report a material suspected defect with incomplete reproduction and state
+what remains unconfirmed. Reopening or updating a historical issue requires
+authorization for that action.
+
+Use the [bug report template](https://github.com/thomasweidner/flashgate-mcp/issues/new?template=bug-report.yml)
+and write in English. Use a precise title, describe the affected component,
+observed and expected behavior, reproduction, affected version or commit and
+platform or runtime. Include impact, severity, verifiable fix criteria,
+relevant public references and sanitized evidence. Mark unknown details
+explicitly. Apply `bug` and applicable existing labels. Describe severity
+in the issue even when its label is unavailable. Severity describes impact.
+Maintainers decide scheduling separately.
+
+Correct findings within accepted work and revalidate them with the current
+owner. Keep defects already covered by another active owner with that owner.
+Expected negative test results need no issue. Use the existing maintenance
+route for development infrastructure or governance findings and the
+[security policy](SECURITY.md#reporting-a-vulnerability) for suspected
+vulnerabilities. Keep private data, internal logs and unpublished security
+details out of the public issue tracker.
+
+Filing an issue records the defect. Maintainers separately accept the fix
+scope and its verification criteria before implementation. Bind each accepted
+bugfix by repository and issue number. One pull request may cover several
+related issues or accepted development items and bugfixes together. Verify the
+combined result and apply the existing integration requirements.
+
+For each fully resolved issue whose closure is authorized, include a separate
+`Fixes #N` entry in the description of the pull request targeting the default
+branch. Use ordinary issue references for partial fixes and leave deferred
+issues open. After merge, check the actual default branch and each affected
+issue's state against the fix evidence. Review and delivery acceptance still
+apply. See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
+
 ## Before changing code or contracts
 
-1. Identify the owning product backlog item and any assigned sprint, or the
-   applicable maintenance or release assignment.
+1. Identify the owning backlog item and any assigned sprint, the accepted
+   GitHub Issue and authorized fix scope, or the maintenance or release assignment.
 2. Read the relevant ADRs, architecture, security, tool conventions, and testing plan.
-3. Bind the task to [the implementation contract](docs/planning/implementation-contract.md) and its family, then inspect [architecture traceability](docs/planning/architecture-traceability.md). A new or materially changed technical BL updates both in the same planning change; resolve architecture role, prerequisites/reuse, retrofit targets, public delta, invariants, validation, and completion before implementation.
+3. Use the [implementation contract](docs/planning/implementation-contract.md)
+   and consult [architecture traceability](docs/planning/architecture-traceability.md)
+   for existing controls. Bind the applicable architecture, reuse, security,
+   validation, acceptance, and completion requirements. A new or materially
+   changed technical BL updates its family and traceability row together.
+   Record an issue-only fix's bindings in its existing assignment and evidence.
 4. For a new architecture or security decision, add or amend an ADR before implementation.
 5. Keep current implementation facts separate from target Version 1.0 behavior.
 6. Record sprint and optional release assignments through explicit backlog and documentation decisions. Prioritize by product value and technical prerequisites, independently of status. Preserve each owner's acceptance and activation gates.
 7. Before completing a backlog item, update its backlog status and either satisfy the complete acceptance scope or bind every intentionally deferred deliverable to one concrete existing successor BL and add that deliverable to the successor's own acceptance scope.
+   For an issue-only fix, verify the authorized acceptance, independent review
+   when required, merge, and issue disposition in the existing result.
 8. Explicitly disposition affected documentation, `CHANGELOG.md`/`VERSION`, tests/CI, candidate artifacts, release/distribution, migration, and security impact; use not-applicable only when the area is genuinely unaffected.
 
 ## Design requirements
