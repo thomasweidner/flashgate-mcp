@@ -7,7 +7,9 @@ produce bounded safe errors. A valid request still passes the independent
 authorization, native protection and result-release checks.
 
 Use the [public security policy](../SECURITY.md) for reporting, disclosure
-and security support. This model describes implemented security boundaries,
+and security support. Use its private reporting route for suspected
+vulnerabilities encountered while investigating a product defect. This model
+describes implemented security boundaries,
 accepted targets and residual risks.
 
 FlashGate MCP currently provides filesystem operations and authorized root

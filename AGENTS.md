@@ -7,8 +7,9 @@ portable contributor documentation.
 
 Before a material change, inspect the current repository state and read:
 
-1. `BACKLOG.md` for product ownership and status, or the maintainer's assignment
-   for standalone maintenance and release work;
+1. The accepted owner and its scope. Read `BACKLOG.md` for backlog work, the
+   bound GitHub Issue and fix authorization for an accepted defect, or the
+   maintainer's assignment for standalone maintenance and release work.
 2. `CONTRIBUTING.md` for contributor and validation requirements;
 3. `docs/architecture.md`, `docs/security.md`, and `docs/testing.md`;
 4. directly affected ADRs and technical documentation.
@@ -30,7 +31,15 @@ before retiring a document.
   release work in that product item's acceptance. Track standalone development
   infrastructure, documentation, release engineering and planning-rule work as
   maintainer assignments under the [contributor scope](CONTRIBUTING.md#scope).
+- Apply the [product defect workflow](CONTRIBUTING.md#product-defects) during
+  analysis, implementation, testing, review, handoff and completion. Correct
+  in-scope findings with the current owner. Route independent product defects
+  to GitHub Issues and suspected vulnerabilities through the
+  [security policy](SECURITY.md#reporting-a-vulnerability).
 - Keep changes inside one coherent, reviewable acceptance boundary.
+- Apply the [implementation contract](docs/planning/implementation-contract.md)
+  to accepted issue fixes. Bind acceptance and completion to the issue and
+  the authorized fix scope.
 - For every new or materially changed technical BL, apply [the implementation contract](docs/planning/implementation-contract.md) and update [architecture traceability](docs/planning/architecture-traceability.md) in the same planning change. Identify architecture role, prerequisites/reuse, existing retrofit targets, and acceptance before implementation; an architecture change names affected current controls.
 - Preserve completed backlog work as history; do not reopen it implicitly.
 - Before completing a backlog item, reconcile its `BACKLOG.md` status and explicitly disposition affected documentation, `CHANGELOG.md`/`VERSION`, tests/CI, candidate artifacts, release/distribution, migration, and security impact. Any intentionally deferred deliverable must be named in both the closing item and one concrete successor BL.

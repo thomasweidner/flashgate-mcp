@@ -151,29 +151,119 @@ try {
     [IO.File]::WriteAllLines($packageInventory, $sortedPackages, [Text.UTF8Encoding]::new($false))
 
     $coveragePackages = $sortedPackages -join ','
-    $testClock = [Diagnostics.Stopwatch]::StartNew()
-    $testOutput = @(
-        & go test `
-            -json `
-            -covermode=atomic `
-            "-coverpkg=$coveragePackages" `
-            "-coverprofile=$coverageProfile" `
-            ./... 2>&1
-    )
-    $testExitCode = $LASTEXITCODE
-    $testClock.Stop()
-    $testDurationSeconds = $testClock.Elapsed.TotalSeconds
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $testStartInfo = [Diagnostics.ProcessStartInfo]::new()
+    $testStartInfo.FileName = (Get-Command -Name go -CommandType Application -TotalCount 1).Path
+    $testStartInfo.WorkingDirectory = (Get-Location).ProviderPath
+    $testStartInfo.UseShellExecute = $false
+    $testStartInfo.CreateNoWindow = $true
+    $testStartInfo.RedirectStandardOutput = $true
+    $testStartInfo.RedirectStandardError = $true
+    $testStartInfo.StandardOutputEncoding = $utf8
+    $testStartInfo.StandardErrorEncoding = $utf8
+    foreach ($argument in @('test', '-json', '-covermode=atomic',
+            "-coverpkg=$coveragePackages", "-coverprofile=$coverageProfile", './...')) {
+        $testStartInfo.ArgumentList.Add($argument)
+    }
 
-    [IO.File]::WriteAllText(
-        $testLog,
-        (($testOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine) +
-            [Environment]::NewLine,
-        [Text.UTF8Encoding]::new($false)
-    )
+    $testTailLimit = 25
+    $testTail = [Collections.Generic.Queue[string]]::new($testTailLimit)
+    $testLogWriter = $null
+    $testProcess = $null
+    $stdoutReader = $null
+    $stderrReader = $null
+    $testStarted = $false
+    $testSucceeded = $false
+    try {
+        $testLogWriter = [IO.StreamWriter]::new($testLog, $false, $utf8)
+        $testLogWriter.AutoFlush = $true
+        $testProcess = [Diagnostics.Process]::new()
+        $testProcess.StartInfo = $testStartInfo
+        $testClock = [Diagnostics.Stopwatch]::StartNew()
+        $testStarted = $testProcess.Start()
+        if (-not $testStarted) {
+            throw 'Unable to start go test.'
+        }
 
-    if ($testExitCode -ne 0) {
-        $tail = Get-OutputTail -Output $testOutput
-        throw "go test failed with exit code $testExitCode.$([Environment]::NewLine)$tail"
+        $stdoutReader = $testProcess.StandardOutput
+        $stderrReader = $testProcess.StandardError
+        $readers = @($stdoutReader, $stderrReader)
+        $reads = [Threading.Tasks.Task[]]@($stdoutReader.ReadLineAsync(), $stderrReader.ReadLineAsync())
+        while ($null -ne $reads[0] -or $null -ne $reads[1]) {
+            # Check both streams after each wait, including when both reads are ready.
+            $activeReads = [Threading.Tasks.Task[]]@($reads.Where({ $null -ne $_ }))
+            [void][Threading.Tasks.Task]::WaitAny($activeReads, 100)
+            for ($index = 0; $index -lt $reads.Length; $index++) {
+                $read = $reads[$index]
+                if ($null -eq $read -or -not $read.IsCompleted) {
+                    continue
+                }
+                $line = $read.GetAwaiter().GetResult()
+                if ($null -eq $line) {
+                    $reads[$index] = $null
+                    continue
+                }
+                $testLogWriter.WriteLine($line)
+                if ($testTail.Count -eq $testTailLimit) {
+                    [void]$testTail.Dequeue()
+                }
+                $testTail.Enqueue($line)
+                $reads[$index] = $readers[$index].ReadLineAsync()
+            }
+        }
+        while (-not $testProcess.WaitForExit(100)) {
+            # Short waits leave PowerShell able to handle interruption.
+        }
+        $testExitCode = $testProcess.ExitCode
+        $testClock.Stop()
+        $testDurationSeconds = $testClock.Elapsed.TotalSeconds
+
+        if ($testTail.Count -eq 0) {
+            $testLogWriter.WriteLine()
+        }
+        if ($testExitCode -ne 0) {
+            $tail = Get-OutputTail -Output ($testTail.ToArray())
+            throw "go test failed with exit code $testExitCode.$([Environment]::NewLine)$tail"
+        }
+        $testSucceeded = $true
+    }
+    finally {
+        $cleanupError = $null
+        try {
+            if ($testStarted -and -not $testProcess.HasExited) {
+                try {
+                    $testProcess.Kill($true)
+                }
+                catch {
+                    if (-not $testProcess.HasExited) {
+                        throw
+                    }
+                }
+                if (-not $testProcess.WaitForExit(5000)) {
+                    throw 'go test did not exit after termination.'
+                }
+            }
+        }
+        catch {
+            $cleanupError = $_
+        }
+        foreach ($resource in @($stdoutReader, $stderrReader, $testProcess, $testLogWriter)) {
+            if ($null -eq $resource) {
+                continue
+            }
+            try {
+                $resource.Dispose()
+            }
+            catch {
+                if ($null -eq $cleanupError) {
+                    $cleanupError = $_
+                }
+            }
+        }
+        # A cleanup error must not replace an in-flight test or capture error.
+        if ($testSucceeded -and $null -ne $cleanupError) {
+            throw $cleanupError
+        }
     }
 
     $coverageOutput = @(

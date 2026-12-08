@@ -91,6 +91,20 @@ func TestBenchmarkAcceptanceExtensions(t *testing.T) {
 			t.Fatalf("unbound proof %q: %+v", proof, got)
 		}
 	}
+	failed := check(bind(completed, "filesystem.read:reference", "V2 bound/bounded "+file+"#TestBL067CoverageFails"), activated, proofs)
+	if len(failed) != 1 {
+		t.Fatalf("failing owner proof was admitted: %+v", failed)
+	}
+	detail := failed[0].Detail
+	for _, expected := range []string{"native owner test TestBL067CoverageFails failed", "failed workloads filesystem.read:reference",
+		"active_test.go:", "runtime check reported untrusted_config"} {
+		if !strings.Contains(detail, expected) {
+			t.Errorf("missing safely projected detail %q in %s", expected, detail)
+		}
+	}
+	if strings.Contains(detail, "private-fixture-canary") || strings.Contains(detail, "missing_config") || len(detail) > 320 {
+		t.Fatal("failing owner proof disclosed raw or oversized test output")
+	}
 	direct := strings.Replace(completed, "VALIDATION_CONSUMER", "DIRECT_CONSUMER", 1)
 	if got := check(bind(direct, "fixture:reference", "Wire "+wire.BudgetPath()+" "+wire.BudgetCase()+" "+file+"#TestBL067Coverage"), activated, proofs); len(got) != 1 {
 		t.Fatalf("wire-only claim admitted a direct performance consumer: %+v", got)
@@ -167,6 +181,14 @@ func TestBL067Coverage(t *testing.T) {
 }
 func TestBL067CoverageSkipped(t *testing.T) {
 	t.Run("filesystem.read:reference", func(t *testing.T) { t.Skip("fixture skipped") })
+}
+func TestBL067CoverageFails(t *testing.T) {
+	t.Run("fixture:reference", func(t *testing.T) {
+		t.Log("exit=3, report bytes=322, outcome={Code:missing_config}")
+	})
+	t.Run("filesystem.read:reference", func(t *testing.T) {
+		t.Fatal("exit=3, report bytes=322, outcome={Code:untrusted_config Config:untrusted_config Path:private-fixture-canary}")
+	})
 }
 func TestBL067CoverageNoFixture(t *testing.T) {}
 `,

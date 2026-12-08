@@ -36,7 +36,7 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '711dbaab761d77a60e4e9adbbbd211f5a36b40ff8f928441aaaaf2cb0fbc6cfc'
+CI_WORKFLOW_SHA256 = '8278185b188ca19b9a4aac6607ab988032f6c2923c9a271cebffc35590994d27'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint')
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')

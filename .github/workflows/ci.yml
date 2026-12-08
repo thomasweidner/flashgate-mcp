@@ -104,12 +104,29 @@ jobs:
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
 
-      - name: Validate PowerShell and Bash scripts on Windows
+      - name: Bind Windows configuration fixtures to the runner profile
         shell: pwsh
         run: |
-          .\scripts\Test-DocumentationConsistency.ps1
-          .\scripts\Test-ShellScripts.ps1
-          .\scripts\Test-ShellScripts.Tests.ps1 -WorkingPath $env:RUNNER_TEMP
+          $ErrorActionPreference = 'Stop'
+          $profileRoot = [Environment]::GetFolderPath('UserProfile')
+          if ([string]::IsNullOrWhiteSpace($profileRoot)) {
+            throw 'Windows runner profile is unavailable.'
+          }
+          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Validate documentation consistency
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/Test-DocumentationConsistency.ps1
+
+      - name: Validate PowerShell and Bash scripts on Windows
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/Test-ShellScripts.ps1
+
+      - name: Test Windows shell validation
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/Test-ShellScripts.Tests.ps1 -WorkingPath $env:RUNNER_TEMP
 
   test:
     name: Test (${{ matrix.platform }})
@@ -262,20 +279,24 @@ jobs:
             exit 1
           fi
 
+      - name: Bind Windows configuration fixtures to the runner profile
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profileRoot = [Environment]::GetFolderPath('UserProfile')
+          if ([string]::IsNullOrWhiteSpace($profileRoot)) {
+            throw 'Windows runner profile is unavailable.'
+          }
+          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+
       - name: Validate documentation inventory, names, language, and links
         run: go run ./cmd/doccheck
 
       - name: Vet
         run: go vet ./...
-
-      - name: Bind Windows configuration fixtures to the runner profile
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $profileRoot = [Environment]::GetFolderPath('UserProfile')
-          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $fixtureRoot -ErrorAction Stop | Out-Null
-          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
 
       - name: Check MCP conformance and snapshots
         shell: bash

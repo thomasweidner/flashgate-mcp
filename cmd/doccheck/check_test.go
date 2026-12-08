@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -397,8 +399,8 @@ func TestInventoryFailureIsNotEmptySuccess(t *testing.T) {
 
 func TestBoundedIO(t *testing.T) {
 	b := &limitBuffer{limit: 3}
-	if n, err := b.Write([]byte("1234")); n != 3 || err == nil || b.String() != "123" {
-		t.Fatalf("overflow was not bounded: %d %v %q", n, err, b.String())
+	if n, err := b.Write([]byte("1234")); n != 3 || !errors.Is(err, io.ErrShortBuffer) || string(b.Bytes()) != "123" {
+		t.Fatalf("overflow was not bounded: %d %v %q", n, err, b.Bytes())
 	}
 	root := t.TempDir()
 	file := filepath.Join(root, "large.md")
@@ -410,6 +412,88 @@ func TestBoundedIO(t *testing.T) {
 	}
 	if _, err := readDocument(filepath.Join(root, "absent")); err == nil {
 		t.Fatal("absent file accepted")
+	}
+}
+
+func TestLimitBufferAccumulatesWrites(t *testing.T) {
+	type write struct {
+		input string
+		n     int
+		want  string
+		err   error
+	}
+	for _, tc := range []struct {
+		name   string
+		writes []write
+	}{
+		{"exact_then_full", []write{
+			{"ab", 2, "ab", nil},
+			{"cd", 2, "abcd", nil},
+			{"ef", 2, "abcdef", nil},
+			{"g", 0, "abcdef", io.ErrShortBuffer},
+		}},
+		{"partial_after_prior_write", []write{
+			{"abcd", 4, "abcd", nil},
+			{"efg", 2, "abcdef", io.ErrShortBuffer},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &limitBuffer{limit: 6}
+			for _, step := range tc.writes {
+				n, err := b.Write([]byte(step.input))
+				if n != step.n || !errors.Is(err, step.err) || string(b.Bytes()) != step.want {
+					t.Fatalf("Write(%q) = %d, %v, retained %q; want %d, %v, retained %q",
+						step.input, n, err, b.Bytes(), step.n, step.err, step.want)
+				}
+			}
+		})
+	}
+}
+
+func TestLimitBufferCopyAndProcessOutput(t *testing.T) {
+	const childMode = "limit-buffer-stdout"
+	if args := os.Args; len(args) == 5 && args[2] == "--" && args[3] == childMode {
+		if _, err := io.WriteString(os.Stdout, args[4]); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 32
+	for _, tc := range []struct {
+		name string
+		size int
+		err  error
+	}{
+		{"below", limit - 1, nil},
+		{"exact", limit, nil},
+		{"over", 1024, io.ErrShortBuffer},
+	} {
+		payload := strings.Repeat("0123456789", (tc.size+9)/10)[:tc.size]
+		want := payload[:min(tc.size, limit)]
+		t.Run("copy/"+tc.name, func(t *testing.T) {
+			b := &limitBuffer{limit: limit}
+			// Hide the reader's WriteTo so io.Copy can try a destination ReadFrom.
+			n, err := io.Copy(b, struct{ io.Reader }{strings.NewReader(payload)})
+			if n != int64(len(want)) || string(b.Bytes()) != want || !errors.Is(err, tc.err) {
+				t.Fatalf("copied %d bytes, retained %d bytes, error %v; want %d bytes and %v",
+					n, len(b.Bytes()), err, len(want), tc.err)
+			}
+		})
+		t.Run("process/"+tc.name, func(t *testing.T) {
+			b := &limitBuffer{limit: limit}
+			cmd := exec.Command(executable, "-test.run=^TestLimitBufferCopyAndProcessOutput$", "--", childMode, payload)
+			cmd.Stdout = b
+			err := cmd.Run()
+			if string(b.Bytes()) != want || !errors.Is(err, tc.err) {
+				t.Fatalf("retained %d bytes, error %v; want %d bytes and %v",
+					len(b.Bytes()), err, len(want), tc.err)
+			}
+		})
 	}
 }
 

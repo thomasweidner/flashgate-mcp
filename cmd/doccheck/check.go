@@ -69,17 +69,22 @@ func newReport() report {
 
 // limitBuffer never retains output beyond the configured bound.
 type limitBuffer struct {
-	bytes.Buffer
-	limit int
+	// Keep ReadFrom out of the method set so io.Copy uses the bounded Write.
+	buffer bytes.Buffer
+	limit  int
 }
 
 func (b *limitBuffer) Write(p []byte) (int, error) {
-	remaining := b.limit - b.Len()
+	remaining := b.limit - b.buffer.Len()
 	if len(p) > remaining {
-		n, _ := b.Buffer.Write(p[:remaining])
+		n, _ := b.buffer.Write(p[:remaining])
 		return n, io.ErrShortBuffer
 	}
-	return b.Buffer.Write(p)
+	return b.buffer.Write(p)
+}
+
+func (b *limitBuffer) Bytes() []byte {
+	return b.buffer.Bytes()
 }
 
 func readDocument(file string) ([]byte, error) {
