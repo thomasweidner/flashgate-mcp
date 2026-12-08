@@ -207,6 +207,7 @@ func checkRepository(root string) (r report) {
 		r.benchmarkInventory, benchmarkEvidence, err = benchmarkInventory(resolved, inventory)
 		benchmarkEvidence.admitted = &r.BenchmarkOwnerProofs
 		r.Findings = append(r.Findings, checkBenchmarkAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability], documents[adapterPlan], benchmarkEvidence)...)
+		r.Findings = append(r.Findings, checkDiagnosticAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability], documents[adapterPlan], r.BenchmarkOwnerProofs)...)
 		if err != nil {
 			r.Findings = append(r.Findings, finding{Path: benchmarkGuide, Rule: "BENCHMARK_INVENTORY", Detail: err.Error()})
 		} else {

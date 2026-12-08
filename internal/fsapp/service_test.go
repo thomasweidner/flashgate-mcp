@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,6 +38,105 @@ func directFixture(t *testing.T, profileName string) (*roots.Registry, config.Ef
 		t.Fatal(err)
 	}
 	return registry, cfg.Profile(), dir
+}
+
+func TestDiagnosticFilesRejectsUnprovedCompletionAndCleanup(t *testing.T) {
+	for _, test := range []struct {
+		name, code, cleanup, poststate string
+		effect                         fs.IOEffect
+		finalized, verified, stopped   bool
+		calls                          []execution.OperationID
+	}{
+		{"partial", "operation_failed", "removed", "absent", fs.IOPartial, true, false, false,
+			[]execution.OperationID{writeFile, deletePath, pathInfo}},
+		{"unfinalized", "operation_failed", "removed", "absent", fs.IOUncertain, false, false, false,
+			[]execution.OperationID{writeFile, deletePath, pathInfo}},
+		{"unbound", "operation_failed", "unverified", "unknown", fs.IOUncertain, false, false, false,
+			[]execution.OperationID{writeFile}},
+		{"wrong_content", "verification_failed", "removed", "absent", fs.IOComplete, true, false, false,
+			[]execution.OperationID{writeFile, readFile, deletePath, pathInfo}},
+		{"cleanup_denied", "cleanup_failed", "unverified", "present", fs.IOComplete, true, true, true,
+			[]execution.OperationID{writeFile, readFile, deletePath, pathInfo}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, profile, dir := directFixture(t, "write")
+			const generation = "diagnostic-test-generation"
+			runtime, err := execution.NewRuntime(generation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, identity, err := execution.BindDirectSTDIO(runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy, err := execution.NewPolicyBinding(runtime, profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err = session.WithPolicy(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			operations, err := fs.BindOperations(profile.Catalog())
+			if err != nil {
+				t.Fatal(err)
+			}
+			routes, err := bindRoutes(registry, operations)
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := currentProcess{roots: registry, operations: operations, identity: identity, generation: generation}
+			var calls []execution.OperationID
+			var path string
+			backend := simulatedBackend(func(ctx context.Context, call execution.Invocation[command]) (execution.Completion[result], error) {
+				cmd, bound := call.Command(), call.Binding()
+				if !call.Diagnostic() || !local.matches(bound, cmd) {
+					return execution.Completion[result]{}, execution.ErrMismatch
+				}
+				calls = append(calls, cmd.name)
+				if cmd.name == writeFile {
+					path = cmd.path.path
+				}
+				if test.name == "unbound" && cmd.name == writeFile {
+					return execution.Completion[result]{}, fs.IOWriteFailed
+				}
+				if test.name == "cleanup_denied" && cmd.name == deletePath {
+					return execution.Complete(bound, result{}), os.ErrPermission
+				}
+				value, err := local.execute(ctx, cmd, func() error { return call.AdmitEffect(ctx) })
+				if err != nil {
+					return execution.Complete(bound, value), err
+				}
+				switch {
+				case test.name == "partial" && cmd.name == writeFile:
+					value.io.Effect, value.io.WrittenBytes, err = fs.IOPartial, new(uint64(3)), fs.IOWriteFailed
+				case test.name == "unfinalized" && cmd.name == writeFile:
+					value.io.Effect, value.io.DestinationClose, err = fs.IOUncertain, fs.IOIndeterminate, fs.IOFinalizeFailed
+				case test.name == "wrong_content" && cmd.name == readFile:
+					value.content[0] ^= 1
+				}
+				return execution.Complete(bound, value), err
+			})
+			dispatcher, err := execution.NewDispatcher(policy, execution.CurrentProcess, routes,
+				execution.Registration[command, result]{ID: execution.CurrentProcess, Identity: identity, Backend: backend,
+					Operations: routes.OperationKeys(), Counters: auditCounters, TrackCompletion: tracksIOCompletion})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := &Service{roots: registry, session: session, dispatcher: dispatcher}
+			observation, stop := service.CheckFiles(t.Context(), "work")
+			if observation.Passed() || observation.Code != test.code || observation.Effect != test.effect ||
+				observation.WriteFinalized != test.finalized || observation.Verified != test.verified ||
+				observation.Cleanup != test.cleanup || observation.Poststate != test.poststate || stop != test.stopped ||
+				!slices.Equal(calls, test.calls) || path == "" {
+				t.Fatalf("observation=%+v, stop=%t, native calls=%v", observation, stop, calls)
+			}
+			if _, err := os.Stat(filepath.Join(dir, path)); test.poststate == "present" && err != nil ||
+				test.poststate != "present" && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("actual fixture poststate: %v", err)
+			}
+		})
+	}
 }
 
 func TestDirectFilesystemEffectsAndDeniedSources(t *testing.T) {

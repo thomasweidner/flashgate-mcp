@@ -10,6 +10,13 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Added
+
+- Add `flashgate-mcp check` for local readiness and `check --active files`
+  for explicitly selected filesystem probes. Text and JSON report observed
+  write, verification, cleanup and poststate under the configured root
+  policies and native execution identity.
+
 ### Breaking Changes
 
 - Adopt consistent TOML names for root and profile references, capability lists, exclusions, link and file-type policies, process working-directory selection, and the logging target. MCP uses `max_bytes`, `is_dir`, `follow_symbolic_links`, and `allow_files_without_extension`. Follow the [manual cutover and rollback guide](docs/migration.md#public-identifier-cutover) when upgrading an existing installation or client.

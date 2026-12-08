@@ -46,6 +46,8 @@ type command struct {
 	content   []byte
 	overwrite bool
 	recursive bool
+	checkFile bool
+	owned     *fs.CheckFile
 }
 
 type result struct {
@@ -56,6 +58,7 @@ type result struct {
 	created   bool
 	readBytes *uint64
 	io        fs.IOCompletion
+	owned     *fs.CheckFile
 }
 
 func tracksIOCompletion(c command) bool { return c.name == copyPath || c.name == writeFile }

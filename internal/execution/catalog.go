@@ -147,7 +147,7 @@ func BindCatalogRoutes(routes map[CatalogRouteID]CatalogRoute) (*CatalogRoutes, 
 }
 
 func (r *CatalogRoutes) Context(request Request) (CatalogContext, error) {
-	if r == nil || !r.policy.accepts(request) || request.invocation != nil {
+	if r == nil || request.diagnostic || !r.policy.accepts(request) || request.invocation != nil {
 		return CatalogContext{}, ErrMismatch
 	}
 	return CatalogContext{request: request, composition: CatalogComposition{
@@ -251,6 +251,9 @@ func (d *Dispatcher[C, R]) CatalogContext(request Request) (CatalogContext, erro
 	}
 	return d.catalog.Context(request)
 }
+
+// Backend identifies the actual selected registration. It is not a grant.
+func (d *Dispatcher[C, R]) Backend() BackendID { return d.selected.ID }
 
 func (d *Dispatcher[C, R]) OperationKeys(name OperationID) []OperationKey {
 	var keys []OperationKey

@@ -150,6 +150,18 @@ func windowsLocalVolume(path string) bool {
 	}
 }
 
+func checkLocalStorage(paths []string) error {
+	for _, path := range paths {
+		if !windowsLocalVolume(path) {
+			return security.ErrProtectedPath
+		}
+		if err := checkLocalPath(path, func(string) bool { return true }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func windowsDriveKind(root string) uintptr {
 	if err := getDriveType.Find(); err != nil {
 		return 0

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -21,6 +23,9 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
+	"github.com/thomasweidner/flashgate-mcp/internal/roots"
+	"github.com/thomasweidner/flashgate-mcp/internal/runtimecheck"
+	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
 
 type syntheticBackend[C, R any] struct {
@@ -31,6 +36,127 @@ type syntheticBackend[C, R any] struct {
 func (b syntheticBackend[C, R]) Execute(_ context.Context, invocation execution.Invocation[C]) (execution.Completion[R], error) {
 	b.effects.Add(1)
 	return execution.Complete(invocation.Binding(), b.value), nil
+}
+
+func TestSharedCoreUsesAdapterComposition(t *testing.T) {
+	const feature runtimecheck.ComponentID = "fixture-component"
+	key := execution.OperationKey{Name: "fixture.verify", Variant: execution.DefaultVariant}
+	owner, err := execution.NewRuntime("shared-diagnostic-generation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var effects atomic.Int32
+	type ingress struct {
+		runtime   runtimecheck.Runtime
+		component runtimecheck.Component
+	}
+	bind := func(principal execution.PrincipalID, backend execution.BackendID, role config.Role, profile string) ingress {
+		t.Helper()
+		source := filepath.Join(t.TempDir(), "check.toml")
+		testconfig.Write(t, source, fmt.Appendf(nil, "[files]\ndefault_root_id = 'first'\nfirst.path = %q\n[profiles]\nbase_profile_id = %q\n", t.TempDir(), profile))
+		load := func() (config.Config, error) {
+			return config.Load(config.Source{Role: role, Path: source, LocalStorageOnly: true})
+		}
+		cfg, err := load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := execution.BindCatalogFixtureSession(owner, principal, execution.InheritedSTDIO, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, err := execution.NewPolicyBinding(owner, cfg.Profile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err = session.WithPolicy(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		operation, err := cfg.Profile().Catalog().NewOperation(capability.RiskMutation, capability.FilesWrite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := execution.Routes[execution.OperationKey]{
+			Declarations: []execution.Declaration{{Key: key, Operation: operation}},
+			Key:          func(key execution.OperationKey) execution.OperationKey { return key },
+			Resolve:      func(context.Context, execution.OperationKey) ([]execution.Resource, error) { return nil, nil },
+		}
+		dispatch, err := execution.NewDispatcher(policy, backend, routes, execution.Registration[execution.OperationKey, string]{
+			ID: backend, Identity: execution.Identity{Account: principal, Binding: "fixture-effective"},
+			Operations: []execution.OperationKey{key}, Backend: syntheticBackend[execution.OperationKey, string]{"verified", &effects},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := dispatch.BindDiagnostic(session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := session.DiagnosticRequest(512)
+		if err != nil || request.Caller().ID() != principal {
+			t.Fatalf("fixture caller has wrong identity: %v", err)
+		}
+		component := runtimecheck.Component{ID: feature, Binding: binding,
+			Observe: func(ctx context.Context) runtimecheck.Observation {
+				observed := runtimecheck.Observation{Support: "supported"}
+				if dispatch.CheckDiagnosticAdmission(ctx, request, key) == nil {
+					observed.Allowed++
+				} else {
+					observed.Denied++
+				}
+				return observed
+			},
+			Probe: func(ctx context.Context) runtimecheck.ProbeResult {
+				value, err := dispatch.Dispatch(ctx, request, key, nil)
+				if err != nil {
+					return runtimecheck.ProbeResult{Code: "denied"}
+				}
+				return runtimecheck.ProbeResult{Code: "ok", Checked: true, Detail: value}
+			},
+		}
+		return ingress{component: component, runtime: runtimecheck.Runtime{Role: role, Configuration: load,
+			RootError: func(err error) error { t.Fatalf("root binding failed: %v", err); return err },
+			Compose: func(_ *roots.Registry, _ config.Config, _ runtimecheck.ComponentID) (runtimecheck.Composition, func(), error) {
+				return runtimecheck.Composition{Binding: binding, Components: []runtimecheck.Component{component}}, nil, nil
+			}}}
+	}
+	reader := bind("fixture-reader", execution.ServiceAccount, config.SystemService, "read")
+	writer := bind("fixture-writer", execution.UserWorker, config.UserHost, "write")
+	for _, ctx := range []struct {
+		adapter                ingress
+		backend                execution.BackendID
+		allowed, denied        int
+		outcome, probe, result string
+	}{
+		{reader, execution.ServiceAccount, 0, 1, "denied", "not_checked", ""},
+		{writer, execution.UserWorker, 1, 0, "ok", "checked", "verified"},
+	} {
+		before := effects.Load()
+		passive := runtimecheck.Run(t.Context(), "", ctx.adapter.runtime)
+		finding := passive.Components[feature]
+		if passive.Code != "ok" || passive.Backend != ctx.backend || finding.Support != "supported" ||
+			finding.Allowed != ctx.allowed || finding.Denied != ctx.denied || finding.Probe != "not_checked" ||
+			finding.Detail != nil || effects.Load() != before {
+			t.Fatalf("unexpected passive component: %+v", passive)
+		}
+		active := runtimecheck.Run(t.Context(), feature, ctx.adapter.runtime)
+		finding = active.Components[feature]
+		detail, _ := finding.Detail.(string)
+		if active.Code != ctx.outcome || finding.Probe != ctx.probe || detail != ctx.result || effects.Load() != before+int32(ctx.allowed) {
+			t.Fatalf("unexpected active component: %+v", active)
+		}
+	}
+	readerRuntime := reader.runtime
+	foreign := writer.component
+	foreign.ID = "fixture-foreign"
+	readerRuntime.Compose = func(*roots.Registry, config.Config, runtimecheck.ComponentID) (runtimecheck.Composition, func(), error) {
+		return runtimecheck.Composition{Binding: reader.component.Binding, Components: []runtimecheck.Component{reader.component, foreign}}, nil, nil
+	}
+	if report := runtimecheck.Run(t.Context(), foreign.ID, readerRuntime); report.Code != "startup_failed" ||
+		len(report.Components) != 0 || effects.Load() != 1 {
+		t.Fatalf("a foreign ingress component crossed the caller binding: %+v", report)
+	}
 }
 
 type syntheticStatFilesystem struct{ fs.FileSystem }

@@ -43,7 +43,7 @@ func checkBenchmarkAcceptance(backlog, implementation, traceability, adapterPlan
 	}
 	foundations := 0
 	notes := make(map[string]string)
-	activated := benchmarkActivatedOwners(adapterPlan)
+	activated, _ := benchmarkActivations(adapterPlan)
 	for index, line := range policyLines(backlog) {
 		fields := strings.SplitN(line, "|", 5)
 		if !strings.HasPrefix(line, "|") || len(fields) != 5 {
@@ -127,14 +127,7 @@ func benchmarkConsumerProof(detail string) (benchmarkProof, bool) {
 		fields := strings.Fields(strings.TrimSuffix(value, "."))
 		switch expected[i] {
 		case "Workloads":
-			seen := map[string]bool{}
-			for _, name := range fields {
-				if !benchmarkWorkload.MatchString(name) || seen[name] {
-					return proof, false
-				}
-				seen[name] = true
-			}
-			if len(fields) == 0 {
+			if !validBenchmarkWorkloads(fields) {
 				return proof, false
 			}
 			proof.workloads = fields
@@ -162,27 +155,57 @@ func benchmarkConsumerProof(detail string) (benchmarkProof, bool) {
 	return proof, true
 }
 
+func validBenchmarkWorkloads(workloads []string) bool {
+	seen := make(map[string]bool, len(workloads))
+	for _, workload := range workloads {
+		if !benchmarkWorkload.MatchString(workload) || seen[workload] {
+			return false
+		}
+		seen[workload] = true
+	}
+	return len(workloads) > 0
+}
+
 // The adapter gate validates the public inventory's structure and owner IDs.
 // An implemented surface also needs benchmark proof before its owner closes.
-func benchmarkActivatedOwners(plan string) map[string]bool {
+func benchmarkActivations(plan string) (map[string]bool, map[string]map[string]bool) {
 	owners := make(map[string]bool)
+	routes := make(map[string]map[string]bool)
 	_, marked, ok := strings.Cut(plan, adapterInventoryStart)
 	if !ok {
-		return owners
+		return owners, routes
 	}
 	marked, _, _ = strings.Cut(marked, adapterInventoryEnd)
 	for _, line := range strings.Split(marked, "\n") {
 		fields := strings.Split(strings.TrimSpace(line), "|")
-		if len(fields) != 8 || !strings.HasSuffix(strings.TrimSpace(fields[4]), " / IMPLEMENTED") {
+		if len(fields) != 8 {
+			continue
+		}
+		state, transports, valid := adapterActivationState(fields[4])
+		if !valid {
 			continue
 		}
 		owner, activation, staged := strings.Cut(strings.TrimSpace(fields[3]), " / activation ")
 		if staged {
 			owner = activation
 		}
-		owners[owner] = true
+		if state == "IMPLEMENTED" {
+			owners[owner] = true
+		}
+		for _, transport := range transports {
+			if routes[transport.owner] == nil {
+				routes[transport.owner] = make(map[string]bool)
+			}
+			implemented := transport.state == "IMPLEMENTED"
+			for _, raw := range strings.Split(strings.TrimSpace(fields[2]), ", ") {
+				if name := publicToolName.FindStringSubmatch(raw); name != nil {
+					routes[transport.owner][transport.transport+"/"+name[1]] = implemented
+				}
+			}
+			owners[transport.owner] = owners[transport.owner] || implemented
+		}
 	}
-	return owners
+	return owners, routes
 }
 
 func (evidence benchmarkAcceptanceEvidence) prove(id, disposition string, proof benchmarkProof) error {

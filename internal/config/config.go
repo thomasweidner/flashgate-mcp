@@ -44,8 +44,9 @@ const (
 // Source identifies the single file that the trusted host will open.
 // An empty Path selects the operating-system default for Role.
 type Source struct {
-	Role Role
-	Path string
+	Role             Role
+	Path             string
+	LocalStorageOnly bool
 }
 
 // Config is the effective configuration. Its accessors return values, and
@@ -226,6 +227,11 @@ func load(source Source, locateDefault func(Role) (string, error)) (Config, erro
 		path, err = locateDefault(source.Role)
 		if err != nil {
 			return Config{}, NewError(CategoryUntrustedConfig, err)
+		}
+	}
+	if source.LocalStorageOnly {
+		if err := CheckLocalStorage(path); err != nil {
+			return Config{}, invalidSourcePath()
 		}
 	}
 	document, err := readTrustedConfig(path, source.Role)

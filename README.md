@@ -141,6 +141,13 @@ for the expected catalog, a file-read example and troubleshooting links.
 If you are upgrading an existing deployment, update the paired TOML and
 client field names using the [identifier migration guide](docs/migration.md#public-identifier-cutover).
 
+To inspect local readiness without starting the MCP server, run
+`flashgate-mcp check`. Add `--json` for structured output or
+`--config <absolute-path>` to select a trusted configuration. The separately
+requested `check --active files` exercise uses test objects in the selected
+configured roots. See [runtime diagnostics](docs/configuration.md#runtime-diagnostics)
+for root selection, execution rights and exit codes.
+
 ## Security by design
 
 - **Named roots.** Each operand names an authorized root and a relative path.

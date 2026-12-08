@@ -80,6 +80,56 @@ func fixtureRoutes(declaration Declaration, resources ...Resource) Routes[probe]
 	}
 }
 
+func TestLocalDiagnosticAdmissionBindsSelectedContext(t *testing.T) {
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	runtime, session, _ := sessionFixture(t, nil)
+	policy, rpc := fixturePolicy(t, session, profile)
+	local, err := rpc.session.DiagnosticRequest(512)
+	if err != nil || local.Protocol() != "" || local.Correlation() == rpc.Correlation() {
+		t.Fatalf("local request did not bind independently: %v", err)
+	}
+	peer, err := newSession(runtime, "separate-adapter", InheritedSTDIO, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, foreign := fixturePolicy(t, peer, profile)
+	crossPolicy, err := foreign.session.DiagnosticRequest(512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.ID("files.read"))
+	identity := Identity{Account: "effective", Binding: "native"}
+	backend := Registration[probe, string]{
+		ID: CurrentProcess, Identity: identity, Operations: []OperationKey{declaration.Key},
+		Backend: probeBackend(func(ctx context.Context, call Invocation[probe]) (Completion[string], error) {
+			binding := call.Binding()
+			if err := binding.Verify(ctx, ServiceAccount, identity, "trusted-generation"); !errors.Is(err, ErrMismatch) {
+				t.Fatal("different backend accepted local binding")
+			}
+			if !call.Diagnostic() {
+				t.Fatal("local invocation lost its diagnostic admission")
+			}
+			return Complete(binding, "fixture"), nil
+		}),
+	}
+	dispatcher, err := NewDispatcher(policy, CurrentProcess, fixtureRoutes(declaration), backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatcher.CatalogContext(local); !errors.Is(err, ErrMismatch) {
+		t.Fatal("local diagnostic was accepted as MCP catalog ingress", err)
+	}
+	if err := dispatcher.CheckDiagnosticAdmission(t.Context(), rpc, probe{}); !errors.Is(err, ErrMismatch) {
+		t.Fatal("wire request accepted as a local diagnostic", err)
+	}
+	if err := dispatcher.CheckDiagnosticAdmission(t.Context(), crossPolicy, probe{}); !errors.Is(err, ErrMismatch) {
+		t.Fatal("diagnostic crossed a caller policy binding", err)
+	}
+	if result, err := dispatcher.Dispatch(t.Context(), local, probe{}, nil); err != nil || result != "fixture" {
+		t.Fatalf("valid local dispatch: %q, %v", result, err)
+	}
+}
+
 func TestCancellationBetweenAuthorizationAndBackend(t *testing.T) {
 	profile := profileFixture(t, "base_profile_id='read'\n")
 	_, session, _ := sessionFixture(t, nil)

@@ -15,6 +15,13 @@ var errInvalidCLIArguments = errors.New("invalid CLI arguments")
 type serverRunner func(context.Context, string) error
 
 func runCLI(ctx context.Context, args []string, stdout io.Writer, runServer serverRunner) (int, error) {
+	return runCLIWithDiagnostics(ctx, args, stdout, io.Discard, runServer)
+}
+
+func runCLIWithDiagnostics(ctx context.Context, args []string, stdout, stderr io.Writer, runServer serverRunner) (int, error) {
+	if len(args) > 0 && args[0] == "check" {
+		return runCheckCLI(ctx, args[1:], stdout, stderr)
+	}
 	switch len(args) {
 	case 0:
 		return runServerCLI(ctx, "", runServer)
@@ -63,6 +70,7 @@ Usage:
   flashgate-mcp --version
   flashgate-mcp --version --verbose
   flashgate-mcp --help
+  flashgate-mcp check --help
 
 Configuration:
   The executing user's .flashgate/flashgate_config.toml is the default.

@@ -4,7 +4,7 @@ FlashGate provides one reproducible benchmark system with three layers. It exten
 
 ## Layers
 
-1. In-process Go benchmarks measure direct `tools/call` handler work, result construction, JSON serialization, allocations, result bytes, response bytes, and `tools/list` wire output for `read` and `write`.
+1. In-process Go benchmarks measure direct `tools/call` handler work, result construction, JSON serialization, allocations, result bytes, response bytes, and `tools/list` wire output for `read` and `write`. A separate CLI benchmark exercises the passive and active diagnostic workloads without qualifying MCP throughput.
 2. `cmd/benchmark` starts the real previously built FlashGate binary and exchanges JSON-RPC over STDIO.
 3. The V2 reference workloads use a deterministic temporary corpus and report
    calls, wire sizes, result sizes, duration, filesystem counters, entry counts,
@@ -202,6 +202,7 @@ The wire budgets define 102 cases across 6 execution paths.
 | Go benchmark source | Benchmark definitions |
 | --- | --- |
 | [`cmd/doccheck/check_test.go`](../cmd/doccheck/check_test.go) | `BenchmarkUnclosedLinkDestinations` |
+| [`cmd/server/check_cli_test.go`](../cmd/server/check_cli_test.go) | `BenchmarkBL380Runtime` |
 | [`cmd/server/root_discovery_test.go`](../cmd/server/root_discovery_test.go) | `BenchmarkNamedRootDiscovery` |
 | [`cmd/server/tools_list_output_schema_test.go`](../cmd/server/tools_list_output_schema_test.go) | `BenchmarkToolsListWireSerialization` |
 | [`internal/audit/measure_test.go`](../internal/audit/measure_test.go) | `BenchmarkAuditFaults`, `BenchmarkAuditQueuePressure`, `BenchmarkAuditNativeAppend`, `BenchmarkAuditNativeRecovery`, `BenchmarkAuditNativeLockWait`, `BenchmarkAuditNativeRetention` |

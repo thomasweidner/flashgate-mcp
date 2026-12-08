@@ -25,7 +25,8 @@ func (b currentProcess) Execute(ctx context.Context, invocation execution.Invoca
 		return execution.Completion[result]{}, err
 	}
 	c := invocation.Command()
-	if !b.matches(binding, c) || !b.roots.MatchesProfile(binding.Profile().Policy()) {
+	if c.checkFile && !invocation.Diagnostic() ||
+		!b.matches(binding, c) || !b.roots.MatchesProfile(binding.Profile().Policy()) {
 		return execution.Completion[result]{}, execution.ErrMismatch
 	}
 	value, err := b.execute(ctx, c, func() error {
@@ -79,18 +80,30 @@ func (b currentProcess) execute(ctx context.Context, c command, admit func() err
 	case listDirectory:
 		value.entries, err = b.roots.List(path)
 	case readFile:
-		value.content, value.readBytes, err = b.roots.ReadMeasured(path, c.maxBytes)
+		if c.checkFile {
+			value.content, value.readBytes, err = b.roots.ReadCheckFile(path, c.maxBytes, c.owned)
+		} else {
+			value.content, value.readBytes, err = b.roots.ReadMeasured(path, c.maxBytes)
+		}
 	case pathInfo:
 		value.info, err = b.roots.Stat(path)
 		if errors.Is(err, fs.ErrNotFound) {
 			value.missing, err = true, nil
 		}
 	case writeFile:
-		value.io, err = b.roots.WriteIO(ctx, path, c.content, c.overwrite)
+		if c.checkFile {
+			value.owned, value.io, err = b.roots.CreateCheckFile(ctx, path, c.content)
+		} else {
+			value.io, err = b.roots.WriteIO(ctx, path, c.content, c.overwrite)
+		}
 	case makeDirectory:
 		value.created, err = b.roots.Mkdir(path)
 	case deletePath:
-		err = b.roots.Delete(path, c.recursive)
+		if c.checkFile {
+			err = b.roots.RemoveCheckFile(path, c.owned)
+		} else {
+			err = b.roots.Delete(path, c.recursive)
+		}
 	case movePath:
 		err = b.roots.Move(path, target, c.overwrite)
 	case copyPath:

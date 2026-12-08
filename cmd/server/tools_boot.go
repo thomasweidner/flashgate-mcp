@@ -33,16 +33,25 @@ type startAudit struct {
 }
 
 func createRuntimeToolRegistry(registry *roots.Registry, cfg config.Config, logger *diagnostics.Logger) (*tools.Registry, startAudit, error) {
-	settings := cfg.Audit()
-	if settings.Enabled && settings.Binding != "" {
-		return createAuditedToolRegistry(registry, cfg, logger)
+	application, lifecycle, err := createRuntimeApplication(registry, cfg, logger, true)
+	if err != nil {
+		return nil, lifecycle, err
 	}
-	result, err := createToolRegistry(registry, cfg.Files().MaxFileSize(), cfg.Profile())
-	return result, startAudit{}, err
+	result, err := registryForApplication(application, cfg.Files().MaxFileSize())
+	if err != nil && lifecycle.stop != nil {
+		lifecycle.stop()
+		return nil, startAudit{}, err
+	}
+	return result, lifecycle, err
 }
 
-func createAuditedToolRegistry(registry *roots.Registry, cfg config.Config, logger *diagnostics.Logger) (*tools.Registry, startAudit, error) {
+func createRuntimeApplication(registry *roots.Registry, cfg config.Config, logger *diagnostics.Logger,
+	enableAudit bool) (*fsapp.Service, startAudit, error) {
 	settings := cfg.Audit()
+	if !enableAudit || !settings.Enabled || settings.Binding == "" {
+		application, err := fsapp.NewDirect(registry, cfg.Profile())
+		return application, startAudit{}, err
+	}
 	store, err := audit.NewFileStore(settings.Path, settings.Binding, settings.Store)
 	if err != nil {
 		return nil, startAudit{}, err
@@ -66,12 +75,7 @@ func createAuditedToolRegistry(registry *roots.Registry, cfg config.Config, logg
 		stop()
 		return nil, startAudit{}, err
 	}
-	tools, err := registryForApplication(application, cfg.Files().MaxFileSize())
-	if err != nil {
-		stop()
-		return nil, startAudit{}, err
-	}
-	return tools, startAudit{recorder.Start, stop}, nil
+	return application, startAudit{recorder.Start, stop}, nil
 }
 
 func registryForApplication(application *fsapp.Service, maxFileSize int64) (*tools.Registry, error) {

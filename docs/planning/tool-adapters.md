@@ -868,6 +868,16 @@ owner and identifies the separate owner of productive availability. A
 completed foundation can therefore retain a planned surface. The activation
 owner is responsible for changing the surface state after acceptance.
 
+A transport with independent activation appends `/ <transport> <owner> <state>`
+to the milestone and state cell of the existing tool row. The additional route
+retains the public name and qualifies its own owner and BL-323 proof. For
+diagnostic acceptance, prefix the backlog's `Diagnostic workloads:` list with
+`transport` and identify each exact route as `<transport>/<public_name>:<fixture>`.
+Each implemented transport route requires
+only its declared workloads. A planned route retains its identity for future
+proof and does not require execution evidence. Mark an additional transport
+implemented only after the underlying public tool is implemented.
+
 **Exposure and budget classes.** R is safe-read eligible, including in broader
 authorized catalogs. F is standard filesystem eligible. O requires an
 explicit opt-in composition. The capabilities below describe eligibility.
@@ -882,6 +892,8 @@ narrower gate. All planned platform availability remains subject to proof.
 | Family | Public names | Owner | Milestone / state | Eligible capability / class | Adapter acceptance |
 |---|---|---|---|---|---|
 | Named-root discovery | `list_roots`, `get_root_info` | BL-352 | 1.0 / IMPLEMENTED | Named-root read / R, F | [Acceptance](#bl-220-context-and-policy) |
+| Runtime diagnostics | `run_check` | BL-388 | Unassigned / PLANNED / streamable-http BL-391 PLANNED | Authorized passive diagnostics / R | [Acceptance](#bl-220-host-and-transport) |
+| Runtime diagnostics | `run_active_check` | BL-389 | Unassigned / PLANNED / streamable-http BL-391 PLANNED | Explicitly admitted probe / O | [Acceptance](#bl-220-host-and-transport) |
 | Root and command discovery | `list_commands`, `get_command_info` | BL-353 | 1.0 / PLANNED | Authorized typed-command discovery / O | [Acceptance](#bl-220-managed-execution) |
 | Path/filesystem | `get_path_info` | BL-002 | 1.0 / IMPLEMENTED | Filesystem read / R | — |
 | Path/filesystem | `copy_path`, `move_path`, `delete_path` | BL-002 | 1.0 / IMPLEMENTED | Filesystem write / F | — |
@@ -1237,7 +1249,7 @@ at execution when earlier validation cannot bind the object.
 
 Backlog applicability: BL-220.
 
-**Applicable owners** BL-221–BL-235, BL-237–BL-238, BL-240–BL-244, BL-341, BL-370
+**Applicable owners** BL-221–BL-235, BL-237–BL-238, BL-240–BL-244, BL-341, BL-370, BL-388–BL-389, BL-391
 
 Reuse the single native binary, transport-neutral core, process-root lifecycle
 and OS-derived caller identity for local managed transports. Apply the
@@ -1412,7 +1424,13 @@ contract.
 | BL-377 | Protocol validation, transport framing, exact revision and error writer | Native revision and wire fixtures and limits for each supported route, with no new transport, catalog entry or runtime dependency |
 | BL-378 and its [consumer groups](architecture-traceability.md#completed-foundation-consumer-acceptance) | Filesystem adapter, typed write/copy/readback and effect projection | Current source and destination authorization, independent byte and finalization observations, and consistent effect and release receipts in the owning backlog acceptance |
 | BL-379 | BL-236 observation through the existing system and process adapters, with BL-239 for delayed or retained data | Portable bounded samples, native process identity and PID-reuse protection, separate process and root rights where applicable, and redacted release after current authorization |
-| BL-380 | Local CLI and existing runtime/configuration inspection | Explicit read-only mode, native unsupported-backend and config negatives, redacted output, no MCP discovery or system activation |
+| BL-380 | Local CLI on the common runtime diagnostic core | Passive readiness, explicitly selected owned-file effects, native authorization and cleanup, bounded redacted result |
+| BL-388 | Planned MCP `run_check` | Qualify `run_check:authorized-readiness` through the admitted schema, redacted result, denial and no probe effects |
+| BL-389 | Planned MCP `run_active_check` | Qualify `run_active_check:explicit-probe` for the actual selected probe and its authorization, audit, cleanup and bounded delivery |
+| BL-390 | Planned managed-host IPC | Actual native peer and addressed host, independent no-fallback and cancellation tests |
+| BL-391 | Planned Streamable HTTP MCP | Qualify `streamable-http/run_check:authorized-readiness` and `streamable-http/run_active_check:explicit-probe` independently at the corresponding existing public tool row's transport activation. Bind the exact revision and authenticated session. |
+| BL-392 | Planned relative-path files checks | Existing and missing components under each root selection, confinement and only owned-object cleanup |
+| BL-393 | Planned self-repair | Exact approved target and preview, scoped operation and observable rollback or verified repair |
 | BL-381 | Protocol resource adapter and current filesystem application read | Separate live-file identity and policy from generated results. Require bounded authorized discovery if offered, current native authorization at retrieval, BL-219 cache invalidation and actual client compatibility |
 | BL-382, BL-373 | Context and policy, catalog, shared dispatch and supported administrative configuration | Preserve existing authorized behavior when the additional restriction is omitted. Use the same rights-reducing selection at discovery, dispatch, retained release and administrative policy application |
 | BL-383 | Offline release packaging and verification | No runtime adapter or public MCP tool. Verify identity and native package bytes before a separate publication decision |

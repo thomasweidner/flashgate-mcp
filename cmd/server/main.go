@@ -15,7 +15,7 @@ func main() {
 }
 
 func runMain(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, runServer serverRunner) int {
-	exitCode, err := runCLI(ctx, args, stdout, runServer)
+	exitCode, err := runCLIWithDiagnostics(ctx, args, stdout, stderr, runServer)
 	if err == nil {
 		return exitCode
 	}

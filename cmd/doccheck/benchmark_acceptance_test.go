@@ -110,9 +110,12 @@ func TestBL067RejectsClassicProofMutations(t *testing.T) {
 			break
 		}
 	}
-	if !strings.Contains(owner, " Workloads: filesystem.read:") || !strings.Contains(owner, "| Completed |") {
+	before, detail, found := strings.Cut(owner, " **BL-323 ")
+	detail, _, _ = strings.Cut(detail, " **")
+	if !found || !strings.Contains(detail, " Workloads: filesystem.read:") || !strings.Contains(owner, "| Completed |") {
 		t.Fatal("cannot bind the real BL-067 workload requirements")
 	}
+	owner = before + " **BL-323 " + strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(detail), "|"))
 	proofs := benchmarkProofFixture(t)
 	proofs.scenarios, err = benchmark.ReferenceInventory(filepath.Join(root, "benchmarks", "v2"))
 	if err != nil {
@@ -124,7 +127,7 @@ func TestBL067RejectsClassicProofMutations(t *testing.T) {
 		"V2 initialize/read_only proof/active_test.go#TestBL067Coverage",
 		"Go proof/disabled_test.go#BenchmarkBL067Off proof/disabled_test.go#TestBL067BudgetOff proof/disabled_test.go#TestBL067CoverageOff",
 	} {
-		row := strings.TrimSuffix(owner, " |") + " Proof: " + proof + ". |"
+		row := owner + " Proof: " + proof + ". |"
 		findings := checkBenchmarkAcceptance(foundation+row, "### BL-323 benchmark coverage\n",
 			"implementation-contract.md#bl-323-benchmark-coverage", "", proofs)
 		if len(findings) != 1 || !strings.Contains(findings[0].Detail, "Benchmark proof for BL-067:") {

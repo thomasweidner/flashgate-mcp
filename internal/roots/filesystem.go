@@ -64,6 +64,39 @@ func (r *Registry) WriteIO(ctx context.Context, path fs.Operand, content []byte,
 	return backend.WriteIO(ctx, path.Path, content, overwrite, path.AdmitEffect)
 }
 
+func (r *Registry) CheckCreateFile(path fs.Operand, size int64) error {
+	backend, err := r.backendFor(path.RootID, fs.WriteOperation)
+	if err != nil {
+		return err
+	}
+	return backend.CheckCreateFile(path.Path, size)
+}
+
+func (r *Registry) CreateCheckFile(ctx context.Context, path fs.Operand,
+	content []byte) (*fs.CheckFile, fs.IOCompletion, error) {
+	backend, err := r.backendFor(path.RootID, fs.WriteOperation)
+	if err != nil {
+		return nil, fs.IOCompletion{Effect: fs.IONoEffect, Cause: fs.IORejected}, err
+	}
+	return backend.CreateCheckFile(ctx, path.Path, content, path.AdmitEffect)
+}
+
+func (r *Registry) ReadCheckFile(path fs.Operand, maxBytes int64, owned *fs.CheckFile) ([]byte, *uint64, error) {
+	backend, err := r.backendFor(path.RootID, fs.ReadOperation)
+	if err != nil {
+		return nil, nil, err
+	}
+	return backend.ReadCheckFile(path.Path, maxBytes, owned, path.AdmitEffect)
+}
+
+func (r *Registry) RemoveCheckFile(path fs.Operand, owned *fs.CheckFile) error {
+	backend, err := r.backendFor(path.RootID, fs.WriteOperation)
+	if err != nil {
+		return err
+	}
+	return backend.RemoveCheckFile(path.Path, owned, path.AdmitEffect)
+}
+
 func (r *Registry) Mkdir(path fs.Operand) (bool, error) {
 	backend, err := r.backendFor(path.RootID, fs.WriteOperation)
 	if err != nil {
