@@ -1,8 +1,10 @@
 # Product planning
 
 These documents contain accepted product targets, not claims that all listed
-features are implemented. `BACKLOG.md` remains authoritative for product task
-ownership, status, and milestones. Keep product plans consistent with their
+features are implemented. `BACKLOG.md` remains authoritative for backlog
+ownership, status, and milestones. Accepted issue fixes follow the
+[implementation contract](implementation-contract.md) using their bound
+GitHub Issue and fix scope. Keep product plans consistent with their
 owning backlog rows and the accepted architecture decisions. Release procedures
 and tooling follow the [contributor scope](../../CONTRIBUTING.md#scope).
 

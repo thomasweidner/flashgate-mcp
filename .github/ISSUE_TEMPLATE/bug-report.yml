@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a FlashGate MCP product defect suitable for public discussion.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English and use a precise title. Search [open and closed issues](https://github.com/thomasweidner/flashgate-mcp/issues?q=is%3Aissue) before submitting.
+        For suspected vulnerabilities, follow the [security policy](https://github.com/thomasweidner/flashgate-mcp/blob/main/SECURITY.md#reporting-a-vulnerability).
+        Share only sanitized public evidence. Omit credentials, private paths, internal logs, and personal or customer data.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Affected area, observed behavior, and expected behavior
+      description: Name the tool or component and describe what happened and what should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction and environment
+      description: Provide known steps, affected version or commit, operating system, and runtime or mode. Mark unknown details and say when reproduction is incomplete.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact and severity
+      description: Explain who or what is affected and how severely. Write Unknown if you cannot yet assess severity.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Fix verification, evidence, and references
+      description: State how to verify the fix. Add relevant sanitized evidence and public issue, task, commit or pull request references if available.
+    validations:
+      required: true

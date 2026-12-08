@@ -1,6 +1,8 @@
 # FlashGate MCP Backlog
 
-This is the authoritative product planning and steering document for FlashGate MCP.
+This is the authoritative feature and development plan for FlashGate MCP.
+Independent product defects are tracked in [GitHub Issues](https://github.com/thomasweidner/flashgate-mcp/issues).
+See the [contributor guide](CONTRIBUTING.md#product-defects) for defect intake and fix acceptance.
 
 FlashGate MCP uses repository `thomasweidner/flashgate-mcp`, local directory `flashgate-mcp`, Go module `github.com/thomasweidner/flashgate-mcp`, binary `flashgate-mcp`, and MCP server implementation name (`serverInfo.name`) `flashgate`.
 
@@ -8,9 +10,10 @@ FlashGate MCP uses repository `thomasweidner/flashgate-mcp`, local directory `fl
 
 New product backlog items must describe a concrete requirement for FlashGate
 and its verifiable acceptance. Product requirements include functionality,
-architecture, defects, security, performance, resource use, compatibility and
-runtime behavior. The owning item includes any tests, CI, documentation and
-release work needed to prove that requirement.
+architecture, security, performance, resource use, compatibility and runtime
+behavior. The owning item includes any tests, CI, documentation and release
+work needed to prove that requirement, including corrections within its
+accepted scope. Existing entries retain their identities, acceptance and status.
 
 Maintainers track standalone documentation, CI/CD, build and release tooling,
 release strategy and publication, project governance, planning rules and

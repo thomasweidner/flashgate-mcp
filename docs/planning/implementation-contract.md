@@ -2,14 +2,17 @@
 
 ## Authority and use
 
-This stable contract applies to every technical FlashGate backlog item, including
-protocol, security, domain, runtime, release, validation, and future
-work. [BACKLOG.md](../../BACKLOG.md) owns the ID, status, sprint and optional release
-placement, and task-specific acceptance. [Architecture](../architecture.md),
+This contract applies to technical FlashGate backlog items and accepted
+GitHub Issue fixes, including protocol, security, domain, runtime, release,
+and validation work. [BACKLOG.md](../../BACKLOG.md) owns BL identity, status,
+sprint, optional release placement, and task-specific acceptance. An accepted
+issue binds its repository and number, the authorized fix scope, and the
+fix's acceptance. [Architecture](../architecture.md),
 [security](../security.md), the relevant [ADRs](../adr/README.md), and detailed
 plans own their respective designs. The [architecture traceability matrix](architecture-traceability.md)
-records prerequisites, retrofit targets and closure evidence. Every backlog
-row inherits this contract and its applicable technical family.
+records BL prerequisites, retrofit targets and closure evidence and guides
+issue fixes to the existing controls they affect. Every backlog row inherits
+this contract and its applicable technical family.
 
 ### BL-173 public security policy
 
@@ -33,8 +36,11 @@ negative tests bound to the exact candidate and release state.
 
 ### Technical readiness
 
-Before implementation, the owning backlog item must resolve and record, directly or by
-precise links to its family and traceability rows:
+Before implementation, the accepted owner records the applicable bindings
+below. A backlog item uses its family and traceability rows. An issue-only
+fix records them in its existing assignment and task evidence and links the
+relevant current controls. Read the issue and its acceptance evidence
+alongside the authorized fix scope.
 
 1. **Target architecture role:** MCP adapter, transport, application and
    authorization, domain, jobs and state, execution backend, platform or Native
@@ -59,11 +65,18 @@ precise links to its family and traceability rows:
    public tools, raw-shell or native passthrough, and duplicate dispatch paths.
 9. **Acceptance and validation:** focused positive/negative/boundary tests,
    current [testing requirements](../testing.md), and successor CI owners.
-10. **Completion state:** the old path to migrate or retire, and any residual
-    explicitly dual-bound in both the closing BL and one concrete successor BL.
+10. **Completion state:** the old path to migrate or retire and the disposition
+    of any remaining work. For a closing BL, bind an intentionally deferred
+    deliverable in that item and one concrete successor BL. For an issue fix,
+    record validation, required review, integration, and the provider state
+    in the existing result. A partial fix leaves the issue open and records
+    the remaining acceptance.
 
-A backlog item is not implementation-ready while its architecture role, hard prerequisites,
-reuse, retrofit obligations, or acceptance path are unresolved. The hard-prerequisite graph must be acyclic and have no planned predecessor scheduled after its consumer. A later consumer never becomes a prerequisite merely because it reuses this owner's output. A new or
+Resolve the architecture role, hard prerequisites, reuse, retrofit
+obligations, and acceptance path before implementation. The hard-prerequisite
+graph must be acyclic and have no planned predecessor scheduled after its
+consumer. A later consumer never becomes a prerequisite merely because it
+reuses this owner's output. A new or
 materially changed technical BL updates its family/task binding here and its
 row in [architecture traceability](architecture-traceability.md) in the same
 planning change. An architecture change identifies affected current controls,
@@ -73,8 +86,9 @@ controls, and `BL-308` remains the architecture and ADR owner.
 
 For each new or materially changed technical owner, use the completed
 foundation's actual behavior and tests to identify its applicable obligations.
-State each material obligation in the owner's canonical backlog row as an
-observable outcome for its own operation, operands, variant, ingress, native
+State each material obligation as an observable outcome in the canonical
+backlog row or in the accepted issue fix's existing scope and evidence.
+Cover the owner's operation, operands, variant, ingress, native
 effect or result path. Name the reused or retrofitted boundary and the
 evidence that must extend or pass before activation. Explain a plausible
 obligation's inapplicability at the relevant boundary. Shared family
@@ -82,6 +96,13 @@ descriptions and links support these task-specific outcomes. Keep a hard
 predecessor separate from reusable work, an existing retrofit target, a
 consumer acceptance obligation, an activation condition and a validation
 gate. Keep each completed owner closed.
+
+Apply the relevant [security requirements](../security.md) and
+[test and integration gates](../testing.md) to issue fixes through the affected
+entry points. The existing [contributor workflow](../../CONTRIBUTING.md#product-defects)
+governs issue references and authorized closure. An issue-only fix uses the
+bound GitHub Issue identity throughout. Sprint, BL status and BL traceability
+updates apply to any backlog items that are part of the accepted scope.
 
 Any owner that adds or materially changes a public tool, schema, effective
 profile or capability composition, protocol revision, entry instructions, or

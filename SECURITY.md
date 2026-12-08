@@ -22,14 +22,16 @@ channel independently of the product version.
 
 ## Reporting a Vulnerability
 
-Use GitHub Private Vulnerability Reporting to
+When the repository's private reporting form is available to you, use it to
 [report a vulnerability privately](https://github.com/thomasweidner/flashgate-mcp/security/advisories/new).
 The [public advisory list](https://github.com/thomasweidner/flashgate-mcp/security/advisories)
 contains published advisories. This policy explains when and how to report.
 
 If the private form is unavailable, open a public issue asking for a private
 contact. Keep all vulnerability details, affected components and evidence out
-of that issue. A CWE classification is optional.
+of that issue. Keep the report private until a protected channel is available.
+Use the [bug report process](CONTRIBUTING.md#product-defects) for ordinary
+product defects that can be discussed publicly.
 
 ## Scope
 
