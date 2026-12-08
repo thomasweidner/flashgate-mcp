@@ -444,6 +444,56 @@ uses a validated snapshot and reads the file again on restart. Startup
 performs no configuration writes. Failed startup leaves stdout empty and
 reports a safe category on stderr. See [startup troubleshooting](client-setup.md#startup-troubleshooting).
 
+## Runtime diagnostics
+
+Run `flashgate-mcp check` to validate the trusted configuration, native
+runtime and backend binding, roots and configured support. The report lists
+the production revision policy and the audit configuration. Configured audit
+does not establish that its store is healthy. Passive checks create no test
+objects, open no audit store and start no MCP transport.
+For files, `files` reports backend support and `files_admission` counts
+allowed, denied and unchecked roots under the current execution policy.
+`files_probe` records whether the active probe ran. Passive permission
+observations establish admission only for the diagnostic sequence and do
+not verify actual native writes, reads or cleanup.
+The diagnostic route requires storage that can be inspected locally. It
+reports unproved mounts, drive mappings and linked storage paths without
+following them.
+
+```text
+flashgate-mcp check --json
+flashgate-mcp check --config <absolute-path>
+flashgate-mcp check --active files
+flashgate-mcp check --active files --root work
+flashgate-mcp check --active files --all_roots --json
+flashgate-mcp check --help
+```
+
+`--config` uses the ordinary trusted absolute override in either mode.
+`--all_roots` selects each configured logical root once in canonical order
+and takes precedence over a syntactically valid `--root` in either argument
+order. Otherwise `--root` selects the exact ID. With neither option, the
+active check uses only `files.default_root_id`. Missing or unrecognized
+selections fail without fallback. Root detail is given by position. Large
+runs report counts with up to 32 detail rows. The cleanup-failure,
+remaining-object, unknown-poststate and uncertain-effect counts include
+all checked roots, including those omitted from the detail rows.
+
+An actively checked root needs read and write policies, a permitted test
+filename, enough bounded scratch and normal audit admission. The probe uses
+a distinct randomly named file with a text or extensionless name. It verifies
+actual content, byte counts and write close. Nonrecursive cleanup requires the
+identity obtained during exclusive creation. The report separates removal
+from the independently observed poststate. See [diagnostic effects](security.md#diagnostic-effects).
+
+Exit `0` means readiness was established or all selected active probes
+passed. Exit `1` means a runtime or active check failed or remained
+inconclusive. Exit `2` means malformed arguments and exit `3` means a
+configuration or root bootstrap error. Text and JSON expose the same result
+codes. Denial, unsupported or unchecked work, partial or uncertain effects
+and unverified cleanup do not establish active success. Relative-path
+selection and repair are planned separately.
+
 ## Configuration protection
 
 The operating system and its administrators control permissions and

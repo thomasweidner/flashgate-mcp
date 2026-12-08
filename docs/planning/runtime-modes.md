@@ -398,8 +398,9 @@ in each implemented host and backend. Provisioning and permissions belong to
 the OS and its administrators. The service opens its own role-selected file.
 The proxy cannot choose the service source, and no client, mode, worker or
 service identity may bypass the protected read, disclosure or mutation boundary.
-BL-223 owns the explicit `config init` workflow and any CLI validation,
-using the BL-233 template and shared schema and validator. BL-228 and
+BL-223 owns the explicit `config init` workflow and consumes the BL-233
+template and validator. The BL-380 `check` command uses the same validator
+for direct runtime diagnostics. BL-228 and
 BL-229 consume the typed endpoint settings, timeouts,
 compatibility policy, and managed-required or fallback-allowed behavior.
 Endpoint discovery does not search for configuration files. Configuration

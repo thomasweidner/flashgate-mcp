@@ -1,7 +1,9 @@
 package main
 
 import (
+	"maps"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -93,4 +95,171 @@ func checkWorkflowAcceptance(backlog, implementation, traceability string) []fin
 		add("BACKLOG.md", 0, "Expected exactly one BL-317 foundation row.")
 	}
 	return findings
+}
+
+const diagnosticOwnersPrefix = "**Diagnostic consumers** "
+const diagnosticProofBinding = "Go cmd/server/check_cli_test.go#BenchmarkBL380Runtime cmd/server/check_cli_test.go#TestBL380Budget cmd/server/check_cli_test.go#TestBL380Coverage"
+
+func checkDiagnosticAcceptance(backlog, implementation, traceability, adapterPlan string, proofs []benchmarkOwnerAdmission) []finding {
+	var findings []finding
+	add := func(path string, line int, detail string) {
+		findings = append(findings, finding{Path: path, Line: line, Rule: "DIAGNOSTIC_ACCEPTANCE", Detail: detail})
+	}
+	if strings.Count(implementation, "### BL-380 shared runtime diagnostics\n") != 1 {
+		add(workflowImplementation, 0, "Expected one BL-380 foundation contract.")
+	}
+	owners := make(map[string]bool)
+	ownerLists := 0
+	for _, line := range policyLines(traceability) {
+		list, found := strings.CutPrefix(line, diagnosticOwnersPrefix)
+		if !found {
+			continue
+		}
+		ownerLists++
+		for _, owner := range strings.Fields(list) {
+			if owners[owner] || !adapterOwnerID.MatchString(owner) {
+				add(workflowTraceability, 0, "Invalid or duplicate diagnostic consumer: "+owner)
+			}
+			owners[owner] = true
+		}
+	}
+	if ownerLists != 1 || len(owners) == 0 {
+		add(workflowTraceability, 0, "Expected one nonempty diagnostic consumer binding.")
+	}
+	activated, transportRoutes := benchmarkActivations(adapterPlan)
+	foundation, foundationProven := diagnosticProof(proofs, "BL-380")
+	foundationProven = foundationProven && foundation.Proof == diagnosticProofBinding &&
+		slices.Equal(foundation.Workloads, []string{"check:passive", "check:files"}) &&
+		len(foundation.Executions) == 2 &&
+		foundation.Executions[0].Test == "TestBL380Coverage" && foundation.Executions[1].Test == "TestBL380Budget"
+	if !foundationProven {
+		add("BACKLOG.md", 0, "The diagnostic foundation requires the qualified native BL-323 budget and coverage proof for both check workloads.")
+	}
+	foundationCount := 0
+	for index, line := range policyLines(backlog) {
+		fields := strings.SplitN(line, "|", 5)
+		if len(fields) != 5 || fields[0] != "" {
+			continue
+		}
+		id := strings.TrimSpace(fields[1])
+		if !adapterOwnerID.MatchString(id) || !strings.HasPrefix(id, "BL-") {
+			continue
+		}
+		body := fields[4]
+		status := strings.Trim(strings.TrimSpace(fields[2]), "*")
+		if id == "BL-380" {
+			foundationCount++
+			if strings.Count(body, "**BL-380 FOUNDATION.**") != 1 ||
+				strings.Count(body, "**BL-380 ") != 1 ||
+				!strings.Contains(body, "implementation-contract.md#bl-380-shared-runtime-diagnostics") {
+				add("BACKLOG.md", index+1, "Expected the canonical BL-380 foundation disposition.")
+			}
+			continue
+		}
+		required := owners[id]
+		delete(owners, id)
+		// Reuse the frozen completion boundary from BL-317 with the three owners
+		// completed afterward in the pre-BL-380 backlog blob bbf27970a0ffd89798d8f4b0dd9c2ead795be634.
+		_, historical := slices.BinarySearch(workflowHistoricalOwners, id)
+		if status == "Completed" && (historical || id == "BL-317" || id == "BL-323" || id == "BL-387") &&
+			!required && !strings.Contains(body, "**BL-380 ") {
+			continue
+		}
+		_, detail, found := strings.Cut(body, "**BL-380 ")
+		if !found || strings.Contains(detail, "**BL-380 ") {
+			add("BACKLOG.md", index+1, "Expected one BL-380 disposition for "+id+".")
+			continue
+		}
+		kind, detail, _ := strings.Cut(detail, ".** ")
+		detail, _, _ = strings.Cut(detail, " **")
+		detail = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(detail), "|"))
+		switch kind {
+		case "DIRECT_CONSUMER", "INDIRECT_CONSUMER", "VALIDATION_CONSUMER":
+			acceptance, workloads, bound := strings.Cut(detail, " Diagnostic workloads: ")
+			if !required || !validProtocolConsumer(acceptance) {
+				add("BACKLOG.md", index+1, "Bind "+id+" in traceability and name its reuse, positive case, negative case and executable gate.")
+			}
+			workloads, transportScoped := strings.CutPrefix(workloads, "transport ")
+			selected := strings.Split(strings.TrimSuffix(workloads, "."), ",")
+			if !bound || !strings.HasSuffix(workloads, ".") || !validBenchmarkWorkloads(selected) {
+				add("BACKLOG.md", index+1, "Name distinct diagnostic workloads using the BL-323 identity format for "+id+".")
+				continue
+			}
+			routes := transportRoutes[id]
+			active, valid := diagnosticActivationWorkloads(selected, routes, activated[id], status == "Completed")
+			if !valid || transportScoped != (len(routes) > 0) {
+				add("BACKLOG.md", index+1, "Bind each declared transport activation to its own diagnostic workload for "+id+".")
+				continue
+			}
+			if len(active) > 0 {
+				declared, declaredOK := diagnosticDeclaredProof(body)
+				qualified, qualifiedOK := diagnosticProof(proofs, id)
+				for _, workload := range active {
+					if !declaredOK || !slices.Contains(declared.workloads, workload) ||
+						(slices.Contains(declared.targets, runtime.GOOS) &&
+							(!qualifiedOK || qualified.Proof != declared.binding || !slices.Contains(qualified.Workloads, workload))) {
+						add("BACKLOG.md", index+1, "The qualified BL-323 owner proof for "+id+" must execute "+workload+".")
+					}
+				}
+			}
+		case "NOT_APPLICABLE":
+			reason, ok := strings.CutPrefix(detail, "Reason: ")
+			if required || !ok || len(strings.Fields(reason)) < 6 || strings.Contains(detail, " Diagnostic workloads:") ||
+				strings.Contains(detail, " Positive:") || strings.Contains(detail, " Negative:") || strings.Contains(detail, " Gate:") {
+				add("BACKLOG.md", index+1, "Expected a specific non-consumer reason for "+id+".")
+			}
+		default:
+			add("BACKLOG.md", index+1, "Unknown BL-380 disposition for "+id+".")
+		}
+	}
+	if foundationCount != 1 {
+		add("BACKLOG.md", 0, "Expected one BL-380 foundation row.")
+	}
+	for _, owner := range slices.Sorted(maps.Keys(owners)) {
+		add(workflowTraceability, 0, "Diagnostic consumer has no canonical owner row: "+owner)
+	}
+	return findings
+}
+
+func diagnosticActivationWorkloads(workloads []string, routes map[string]bool, activated, completed bool) ([]string, bool) {
+	if len(routes) == 0 {
+		if activated || completed {
+			return workloads, true
+		}
+		return nil, true
+	}
+	covered := make(map[string]bool, len(routes))
+	var selected []string
+	for _, workload := range workloads {
+		route, _, _ := strings.Cut(workload, ":")
+		implemented, found := routes[route]
+		if !found {
+			return nil, false
+		}
+		covered[route] = true
+		if implemented {
+			selected = append(selected, workload)
+		}
+	}
+	return selected, len(covered) == len(routes) && (!(completed || activated) || len(selected) > 0)
+}
+
+func diagnosticDeclaredProof(body string) (benchmarkProof, bool) {
+	match := benchmarkDisposition.FindString(body)
+	if match == "" {
+		return benchmarkProof{}, false
+	}
+	_, detail, _ := strings.Cut(body, match)
+	detail, _, _ = strings.Cut(detail, " **")
+	proof, valid := benchmarkConsumerProof(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(detail), "|")))
+	return proof, valid && proof.binding != ""
+}
+
+func diagnosticProof(proofs []benchmarkOwnerAdmission, owner string) (benchmarkOwnerAdmission, bool) {
+	for _, proof := range proofs {
+		if proof.Owner == owner && proof.Target == runtime.GOOS && len(proof.Executions) > 0 {
+			return proof, true
+		}
+	}
+	return benchmarkOwnerAdmission{}, false
 }

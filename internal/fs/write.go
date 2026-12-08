@@ -22,6 +22,12 @@ func (f *LocalFileSystem) WriteMeasured(path string, content []byte, overwrite b
 }
 
 func (f *LocalFileSystem) WriteIO(ctx context.Context, path string, content []byte, overwrite bool, admission ...func() error) (completion IOCompletion, failure error) {
+	return f.writeIO(ctx, path, content, overwrite, nil, admission)
+}
+
+func (f *LocalFileSystem) writeIO(ctx context.Context, path string, content []byte, overwrite bool,
+	created *CheckFile, admission []func() error) (completion IOCompletion, failure error) {
+	owner := f
 	f = f.withObservedIOFixture(ctx)
 	defer completion.finish(false, &failure)
 	f.effects.Lock()
@@ -66,9 +72,14 @@ func (f *LocalFileSystem) WriteIO(ctx context.Context, path string, content []by
 	}
 	defer f.finalizeIO(file, "destination", &completion.DestinationClose, &failure)
 
-	if _, err := f.checkDestination(file, target); err != nil {
+	info, err := f.checkDestination(file, target)
+	if err != nil {
 		completion.uncertain = true
 		return completion, err
+	}
+	if created != nil {
+		target.info = info
+		*created = CheckFile{backend: owner, relative: path, target: target}
 	}
 	if err := writeContentIO(ctx, f.transferWriter("write_transfer", file), content, &completion); err != nil {
 		return completion, err

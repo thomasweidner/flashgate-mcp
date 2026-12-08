@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -275,6 +276,68 @@ class ValidationTests(unittest.TestCase):
         (summary.parent / coverage['coverage_input']['path']).write_bytes(b'altered output!')
         with self.assertRaisesRegex(v.Hold, 'drifted'):
             v.admit_coverage(summary.parent, coverage, system)
+
+    def test_coverage_log_streams_and_preserves_failure_tail(self):
+        scripts = Path(__file__).resolve().parent
+        env = v.environment(self.work)
+        env.pop('GITHUB_STEP_SUMMARY', None)
+        env.pop('GOOS', None)
+        env.pop('GOARCH', None)
+        go = shutil.which('go', path=env['PATH'])
+        pwsh = shutil.which('pwsh', path=env['PATH'])
+        self.assertIsNotNone(go)
+        self.assertIsNotNone(pwsh)
+        fixture_bin = self.work / 'fixture-bin'
+        fixture_bin.mkdir()
+        fixture = fixture_bin / ('go.exe' if os.name == 'nt' else 'go')
+        build = subprocess.run([go, 'build', '-o', str(fixture), str(scripts / 'testdata/coverage-log-go.go')],
+                               cwd=scripts.parent, env=env, check=False, timeout=180, capture_output=True)
+        self.assertEqual(build.returncode, 0, build.stderr.decode(errors='replace'))
+        env['PATH'] = str(fixture_bin) + os.pathsep + env['PATH']
+
+        platform = v.platform.system().lower()
+        lines = [f'{{"Action":"output","Output":"Zeile {number:02d} café"}}' for number in range(1, 33)]
+        prefix = (os.linesep.join(lines[:2]) + os.linesep).encode('utf-8')
+        complete = (os.linesep.join(lines) + os.linesep).encode('utf-8')
+        for go_exit in (0, 7):
+            with self.subTest(go_exit=go_exit):
+                output = self.work / f'coverage-log-{go_exit}'
+                release = self.work / f'release-coverage-log-{go_exit}'
+                log = output / platform / 'test.log'
+                case_env = {**env, 'FLASHGATE_COVERAGE_FIXTURE_RELEASE': str(release),
+                            'FLASHGATE_COVERAGE_FIXTURE_EXIT': str(go_exit)}
+                command = [pwsh, '-NoProfile', '-NonInteractive', '-File', str(scripts / 'Test-GoCoverage.ps1'),
+                           '-PlatformName', platform, '-MinimumCoverage', '90', '-OutputRoot', str(output)]
+                with subprocess.Popen(command, cwd=self.work, env=case_env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT) as process:
+                    try:
+                        observed = None
+                        deadline = time.monotonic() + 15
+                        while process.poll() is None and time.monotonic() < deadline:
+                            if log.is_file():
+                                observed = log.read_bytes()
+                                if observed == prefix:
+                                    break
+                            time.sleep(0.02)
+                        self.assertIsNone(process.poll(), 'Coverage exited before the fixture was released')
+                        self.assertEqual(observed, prefix, 'The fixture output must appear before the child exits')
+                    finally:
+                        release.touch()
+                        try:
+                            transcript, _ = process.communicate(timeout=30)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.communicate(timeout=10)
+                            raise
+                self.assertEqual(process.returncode, int(go_exit != 0), transcript.decode(errors='replace'))
+                self.assertEqual(log.read_bytes(), complete)
+                summary = json.loads(log.with_name('summary.json').read_bytes())
+                self.assertEqual(summary['test_log'], str(log))
+                self.assertEqual(summary['test_log_format'], 'go-test-json')
+                self.assertEqual(summary['status'], 'FAIL' if go_exit else 'PASS')
+                error = (f'go test failed with exit code {go_exit}.' + os.linesep + os.linesep.join(lines[-25:])
+                         if go_exit else None)
+                self.assertEqual(summary['error'], error)
 
     def test_native_export_must_match_original_inventory(self):
         export = self.work / 'native-evidence'
@@ -1586,6 +1649,32 @@ func TestPublisherConsumer(t *testing.T) {
                      'go vet ./...', 'golangci-lint run', 'smoke-startup-negative.ps1', 'smoke-startup-negative.sh'):
             self.assertIn(gate, source)
         self.assertEqual(source.count('git cat-file -p HEAD'), 2)
+
+        _, _, jobs_source = source.partition('\njobs:\n')
+        project_quality, _, rest = jobs_source.partition('\n  test:\n')
+        platform, _, _ = rest.partition('\n  lint:\n')
+        fixture_name = '      - name: Bind Windows configuration fixtures to the runner profile\n'
+        docs_name = '      - name: Validate documentation consistency\n'
+        platform_docs = '      - name: Validate documentation inventory, names, language, and links\n'
+        project_setup = project_quality.split(fixture_name, 1)[1].split(docs_name, 1)[0]
+        platform_setup = platform.split(fixture_name, 1)[1].split(platform_docs, 1)[0]
+        self.assertIn("        if: matrix.os == 'windows-latest'\n", platform_setup)
+        self.assertEqual(platform_setup.split('\n', 1)[1], project_setup)
+        for name in ('TMP', 'TEMP', 'GOTMPDIR'):
+            self.assertIn(f'"{name}=$fixtureRoot"', project_setup)
+        self.assertIn("GetFolderPath('UserProfile')", project_setup)
+        self.assertLess(platform.index(fixture_name), platform.index('run: go run ./cmd/doccheck'))
+        self.assertLess(project_quality.index(fixture_name), project_quality.index(docs_name))
+
+        quality_checks = (
+            ('Validate documentation consistency', 'Test-DocumentationConsistency.ps1', ''),
+            ('Validate PowerShell and Bash scripts on Windows', 'Test-ShellScripts.ps1', ''),
+            ('Test Windows shell validation', 'Test-ShellScripts.Tests.ps1', ' -WorkingPath $env:RUNNER_TEMP'),
+        )
+        for name, script, arguments in quality_checks:
+            step = project_quality.split(f'      - name: {name}\n', 1)[1].split('      - name: ', 1)[0]
+            self.assertEqual(step.strip(), 'shell: pwsh\n'
+                             f'        run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/{script}{arguments}')
 
         head, base, tree = 'a' * 40, 'b' * 40, 'e' * 40
         readback = self.hosted_fixture(head, base, tree)

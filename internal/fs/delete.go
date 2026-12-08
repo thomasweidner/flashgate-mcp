@@ -13,6 +13,10 @@ import (
 
 // Delete deletes a file or directory.
 func (f *LocalFileSystem) Delete(path string, recursive bool, admission ...func() error) error {
+	return f.delete(path, recursive, nil, admission)
+}
+
+func (f *LocalFileSystem) delete(path string, recursive bool, owned *CheckFile, admission []func() error) error {
 	f.effects.Lock()
 	defer f.effects.Unlock()
 	if err := f.validateFileOperandSpelling(path); err != nil {
@@ -38,6 +42,11 @@ func (f *LocalFileSystem) Delete(path string, recursive bool, admission ...func(
 	}
 	if info == nil {
 		return ErrNotFound
+	}
+	if owned != nil {
+		if err := f.checkOwnedFile(path, operand, owned, true); err != nil {
+			return err
+		}
 	}
 
 	if info.IsDir() && !operand.leafLink {

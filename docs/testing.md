@@ -863,6 +863,21 @@ and the blocks declared for their variant. Expected failures have
 
 The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
 
+### Runtime diagnostics
+
+Run `TestCheckCLI`, `TestBL380Coverage` and `TestBL380Budget` in
+`cmd/server` on native Windows and Linux with a task-owned fixture root.
+The BL-323 Go proof binds `BenchmarkBL380Runtime` and the named
+`check:passive` and `check:files` subtests to independently expected
+revision, backend, effective admission, bytes, finalization and poststate.
+The active coverage workload tests the recorded audit denial and the
+aggregate safety findings beyond the detail limit. The one-root fixture
+budget is ten seconds and 4096 bytes of output. Never exercise active
+diagnostics against user data to qualify a build. Doccheck enforces the
+diagnostic owner bindings and consumes the native BL-323 budget and coverage
+proof for both baseline workloads. Activated consumers also qualify their
+named diagnostic workload in their own proof through that same gate.
+
 ### Benchmarks
 
 Use the [benchmark coverage inventory](../benchmarks/README.md#coverage-inventory)

@@ -222,6 +222,7 @@ type Invocation[C any] struct {
 
 func (i Invocation[C]) Binding() *Binding { return i.binding }
 func (i Invocation[C]) Command() C        { return i.command }
+func (i Invocation[C]) Diagnostic() bool  { return i.binding != nil && i.binding.request.diagnostic }
 
 // AdmitEffect is the in-process result-budget guard at the native mutation
 // boundary. Future delegated mutation requires its own enforced handshake.
@@ -290,6 +291,60 @@ func (d *Dispatcher[C, R]) Dispatch(ctx context.Context, request Request, comman
 		return zero, err
 	}
 	return d.execute(ctx, request, command, admission, declaration, resources, span, nil, nil, nil)
+}
+
+// CheckDiagnosticAdmission uses the same policy and operand checks as dispatch.
+// Actual diagnostic operations still require dispatch and native effect admission.
+func (d *Dispatcher[C, R]) CheckDiagnosticAdmission(ctx context.Context, request Request, command C) error {
+	return d.diagnosticAdmission(ctx, request, command, false)
+}
+
+// AdmitDiagnostic checks a requested diagnostic's prerequisite operation. A
+// negative decision is final for this probe and uses the ordinary audit route.
+// Successful prerequisites remain observations until dispatched.
+func (d *Dispatcher[C, R]) AdmitDiagnostic(ctx context.Context, request Request, command C) error {
+	return d.diagnosticAdmission(ctx, request, command, true)
+}
+
+func (d *Dispatcher[C, R]) diagnosticAdmission(ctx context.Context, request Request, command C, recordDenial bool) error {
+	if d == nil || d.binding == nil || !request.diagnostic || !d.acceptsInvocation(ctx, request) || !d.authorizer.accepts(request) {
+		return ErrMismatch
+	}
+	declaration, resources, err := d.authorizer.authorize(ctx, request, command, d.binding)
+	if err == nil && declaration.Creates != nil {
+		err = ErrDenied
+	}
+	if err != nil && recordDenial {
+		d.auditing.decision(d.binding, request, declaration, resources, err, nil)
+	}
+	return err
+}
+
+// DiagnosticBinding identifies the trusted caller, policy and effective backend
+// independently of the domain command type. It confers no operation permission.
+type DiagnosticBinding struct {
+	session  Session
+	backend  BackendID
+	identity Identity
+}
+
+func (d *Dispatcher[C, R]) BindDiagnostic(session Session) (DiagnosticBinding, error) {
+	request, err := session.DiagnosticRequest(1)
+	if err != nil || d == nil || d.binding == nil || !d.authorizer.accepts(request) ||
+		session.connection == nil || session.connection.closed.Load() || session.runtime.lease.closed.Load() {
+		return DiagnosticBinding{}, ErrMismatch
+	}
+	return DiagnosticBinding{session: session, backend: d.selected.ID, identity: d.selected.Identity}, nil
+}
+
+func (b DiagnosticBinding) Backend() BackendID { return b.backend }
+
+func (b DiagnosticBinding) Matches(other DiagnosticBinding) bool {
+	s, peer := b.session, other.session
+	return b.backend != "" && b.backend == other.backend && b.identity == other.identity &&
+		s.runtime == peer.runtime && s.policy == peer.policy && s.connection == peer.connection &&
+		s.revision == peer.revision && s.caller.samePrincipal(peer.caller) && s.caller.origin == peer.caller.origin &&
+		slices.Equal(s.caller.groups, peer.caller.groups) && !s.connection.closed.Load() && !s.runtime.lease.closed.Load()
 }
 
 func (d *Dispatcher[C, R]) begin(ctx context.Context, request Request) bool {

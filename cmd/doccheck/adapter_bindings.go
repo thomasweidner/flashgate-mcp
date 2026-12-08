@@ -25,6 +25,33 @@ const (
 var adapterOwnerID = regexp.MustCompile(`^BL-[0-9]{3}$`)
 var adapterAnchor = regexp.MustCompile(`^<a id="([a-z0-9-]+)"></a>$`)
 var publicToolName = regexp.MustCompile("^`([a-z][a-z0-9_]*)`$")
+var adapterTransport = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+type transportActivation struct {
+	transport, owner, state string
+}
+
+// Transport activation stays on the existing public name's inventory row.
+// The ordinary tool entry and an additional transport each have their own state.
+func adapterActivationState(value string) (string, []transportActivation, bool) {
+	parts := strings.Split(strings.TrimSpace(value), " / ")
+	validState := func(s string) bool { return s == "IMPLEMENTED" || s == "PLANNED" || s == "CANDIDATE" }
+	if len(parts) < 2 || parts[0] == "" || !validState(parts[1]) {
+		return "", nil, false
+	}
+	var routes []transportActivation
+	seen := map[string]bool{}
+	for _, value := range parts[2:] {
+		fields := strings.Fields(value)
+		if len(fields) != 3 || !adapterTransport.MatchString(fields[0]) || !adapterOwnerID.MatchString(fields[1]) ||
+			!validState(fields[2]) || seen[fields[0]] || (fields[2] == "IMPLEMENTED" && parts[1] != "IMPLEMENTED") {
+			return "", nil, false
+		}
+		seen[fields[0]] = true
+		routes = append(routes, transportActivation{fields[0], fields[1], fields[2]})
+	}
+	return parts[1], routes, true
+}
 
 var adapterFamilyKeys = []string{
 	"filesystem", "search", "operations", "context-and-policy", "managed-execution",
@@ -269,10 +296,18 @@ func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner,
 			add(i+1, "Public tool family needs exactly one canonical backlog owner: "+id)
 			continue
 		}
-		_, state, _ := strings.Cut(strings.TrimSpace(fields[4]), " / ")
-		if state != "IMPLEMENTED" && state != "PLANNED" && state != "CANDIDATE" {
+		state, routes, valid := adapterActivationState(fields[4])
+		if !valid {
 			add(i+1, "Invalid public tool inventory state.")
 			continue
+		}
+		for _, route := range routes {
+			receiver, exists := owners[route.owner]
+			if route.owner == id || !exists || duplicate[route.owner] || expected[route.owner] == "" ||
+				(!receiver.active() && receiver.status != "Completed") ||
+				(route.state == "IMPLEMENTED" && receiver.status != "In Progress" && receiver.status != "Completed") {
+				add(i+1, "Invalid transport activation owner or state for public tool row: "+route.owner)
+			}
 		}
 		if owner.launchTransfer() != staged || (staged && activationID != launchReceiver) {
 			add(i+1, "Public tool row must match its BL-151 launch transfer: "+id)

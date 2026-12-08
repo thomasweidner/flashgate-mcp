@@ -17,3 +17,5 @@ func readTrustedConfig(string, Role) (trustedDocument, error) {
 func withTrustedConfig(string, func(*os.File) error) error { return invalidSourcePath() }
 
 func checkRootAliases(string, *security.PathGuard) error { return security.ErrProtectedPath }
+
+func checkLocalStorage([]string) error { return security.ErrProtectedPath }

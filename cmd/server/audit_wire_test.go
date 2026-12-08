@@ -135,7 +135,7 @@ func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMeta
 				t.Fatal(err)
 			}
 			var stderr bytes.Buffer
-			registry, lifecycle, err := createAuditedToolRegistry(roots, cfg, serverOptionsFromConfig(cfg, &stderr).Diagnostics)
+			registry, lifecycle, err := createRuntimeToolRegistry(roots, cfg, serverOptionsFromConfig(cfg, &stderr).Diagnostics)
 			if err != nil {
 				t.Fatal(err)
 			}

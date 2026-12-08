@@ -235,14 +235,7 @@ defines each owner's measurable acceptance and release placement.
   current rights at collection and release. Extend BL-171 with native
   observation, protected output and audit checks under varying metadata.
   Validate privacy, units and limits on Windows and Linux before exposure.
-- **BL-380.** Extend the host CLI and validated bootstrap projections for
-  one explicitly requested read-only diagnostic operation. Reuse BL-007,
-  BL-021, BL-233, BL-236 and the revision policy. BL-223/243/341 retain
-  lifecycle/configuration-use and operator documentation. Retrofit the CLI
-  composition and tests without creating an MCP management API, probing the
-  network or changing runtime state. Verify safe, bounded output under failed
-  preconditions and native platform differences. The local CLI is outside
-  BL-171's MCP metadata and route scope.
+- **BL-380.** See [shared runtime diagnostics](#bl-380-shared-runtime-diagnostics).
 - **BL-381.** Extend the MCP resource boundary over the shared filesystem
   application and native root checks. BL-101/102 bind named-root identity,
   BL-159/236 bind current read authority, and BL-239 applies to retained
@@ -297,6 +290,51 @@ defines each owner's measurable acceptance and release placement.
   Vendor code and new runtime dependencies are outside this migration.
 
 ## Foundation and consumer order
+
+### BL-380 shared runtime diagnostics
+
+BL-380 owns the transport-independent diagnosis and the local CLI adapter.
+The passive route reuses the trusted pre-start configuration and runtime
+bindings without activating MCP, an audit store, or a host. The separately
+requested files probe uses typed local admission through the existing
+execution policy, filesystem service, audited effect boundary, and native
+backend. Keep technical support, authorization and observed effects distinct.
+Bind initial creation, verification, nonrecursive cleanup and observed
+poststate to the selected root and the run's own test object.
+Compose each diagnostic through the trusted session, policy and native backend
+binding. Domain components supply effect-free observations and explicitly
+selected probes. The common runner retains the component-independent
+preflight and dispatch contract. Passive admission is observed through the
+shared authorizer. A rejected active request records its actual decision in
+the configured audit context.
+
+Retrofit CLI dispatch and bootstrap, BL-236 execution context, BL-159
+authorization, BL-166 audit admission, BL-374 root protection and BL-378
+completion accounting. Reuse the production revision policy strictly as an
+observation. Verify independently expected route, disposition, bytes,
+finalization and cleanup with the BL-317 and BL-323 gates on native Windows and
+Linux. BL-223/243/341 retain configuration use, operator delivery and host
+lifecycle. BL-361 retains audit administration.
+
+BL-388 owns passive MCP, BL-389 active MCP, BL-390 managed-host IPC and BL-391
+Streamable HTTP through the corresponding BL-370/MCP routes. BL-392 owns
+targeted relative-path probes and BL-393 explicitly authorized repair. Each
+consumer binds its individual authorization, effects, disclosure and
+acceptance. Reuse alone adds no scheduling prerequisite.
+Record the owner and route's diagnostic workload in BL-323 `operation:fixture`
+format or record a specific non-consumer reason. The qualified BL-323 proof
+binds the declared workloads to the executing owner and target. BL-380's
+foundation retains `check:passive` and `check:files`. Other owners declare the
+fixture for their actual boundary. For example, managed launch uses the
+`start_process` route for its admitted child fixture and self-repair uses its
+approved repair and independently verified poststate.
+
+For independently activated transports, bind each `<transport>/<public_name>`
+workload to the transport state on that existing public tool inventory row.
+For BL-391, passive-only Streamable HTTP activation qualifies the `run_check`
+workload. The `run_active_check` workload becomes required when its own
+Streamable HTTP route activates. Each route retains its own managed-host,
+caller, protocol and applicable probe gates.
 
 ### BL-317 workflow semantics
 
@@ -2008,8 +2046,9 @@ new configuration contract. Apply the same source trust, immutable effective
 state, rejection, redaction, and no-startup-write rules for every role.
 BL-233 owns a complete, valid, documented TOML configuration template for
 its supported settings. BL-223 owns explicit CLI creation through
-`config init`, consumes that template, and uses the same schema and validator
-for creation and any CLI validation. BL-373 owns later MCP management. This
+`config init` and consumes the template, schema and validator for creation.
+BL-380 uses the same validator for the local `check` command, including an
+explicit trusted configuration override. BL-373 owns later MCP management. This
 binding defines no new MCP schema or tool and assigns no product version or
 release.
 

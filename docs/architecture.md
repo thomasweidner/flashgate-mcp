@@ -109,6 +109,17 @@ The protocol adapter owns request shape, revision and handshake. Execution
 receives typed operations and trusted policy context. See the
 [current protocol boundaries](protocol.md#strict-messages-and-frame-limits).
 
+### Shared runtime diagnostics
+
+The explicit local CLI adapter uses a typed diagnostic core below the host.
+Passive readiness reuses trusted configuration and root binding before
+transport or audit-store activation. Active files checks carry a typed local
+request through the existing execution authorizer, audit intent boundary and
+native filesystem service. The diagnosis reports technical support, admission
+and observed effects independently. The MCP request, revision and catalog
+paths remain separate. Future MCP, local IPC and Streamable HTTP adapters
+reuse the diagnostic core under their own trusted caller and delivery contracts.
+
 ## Accepted Version 1.0 target architecture
 
 The target adds local proxy and service roles, more domain operations, and

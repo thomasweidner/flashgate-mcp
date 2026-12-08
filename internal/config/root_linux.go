@@ -65,19 +65,9 @@ func linuxMountPath(path string) (string, error) {
 }
 
 func checkLinuxMounts(table io.Reader, source, root string) error {
-	const maxTableBytes = 4 * 1024 * 1024
-	input := &io.LimitedReader{R: table, N: maxTableBytes + 1}
-	scanner := bufio.NewScanner(input)
-	var mounts []linuxMount
-	for scanner.Scan() {
-		mount, ok := parseLinuxMount(scanner.Text())
-		if !ok {
-			return security.ErrProtectedPath
-		}
-		mounts = append(mounts, mount)
-	}
-	if scanner.Err() != nil || input.N == 0 {
-		return security.ErrProtectedPath
+	mounts, err := readLinuxMounts(table)
+	if err != nil {
+		return err
 	}
 	sourceMount, ok := coveringMount(mounts, source)
 	if !ok {
@@ -105,6 +95,49 @@ func checkLinuxMounts(table io.Reader, source, root string) error {
 					return security.ErrProtectedPath
 				}
 			}
+		}
+	}
+	return nil
+}
+
+func readLinuxMounts(table io.Reader) ([]linuxMount, error) {
+	const maxTableBytes = 4 * 1024 * 1024
+	input := &io.LimitedReader{R: table, N: maxTableBytes + 1}
+	scanner := bufio.NewScanner(input)
+	var mounts []linuxMount
+	for scanner.Scan() {
+		mount, ok := parseLinuxMount(scanner.Text())
+		if !ok {
+			return nil, security.ErrProtectedPath
+		}
+		mounts = append(mounts, mount)
+	}
+	if scanner.Err() != nil || input.N == 0 {
+		return nil, security.ErrProtectedPath
+	}
+	return mounts, nil
+}
+
+func checkLocalStorage(paths []string) error {
+	table, err := os.Open("/proc/self/mountinfo")
+	if err != nil {
+		return err
+	}
+	defer table.Close()
+	var filesystem syscall.Statfs_t
+	if syscall.Fstatfs(int(table.Fd()), &filesystem) != nil || filesystem.Type != 0x9fa0 {
+		return security.ErrProtectedPath
+	}
+	mounts, err := readLinuxMounts(table)
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := checkLocalPath(path, func(component string) bool {
+			mount, found := coveringMount(mounts, component)
+			return found && localLinuxFilesystem(mount.filesystem)
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -152,10 +185,17 @@ func mountRelative(parent, name string) (string, bool) {
 }
 
 func comparableLinuxMount(source, data linuxMount) bool {
-	switch data.filesystem {
+	if !localLinuxFilesystem(data.filesystem) {
+		return false
+	}
+	// A distinct overlay can present another filesystem's backing files.
+	return source.device == data.device || source.filesystem != "overlay" && data.filesystem != "overlay"
+}
+
+func localLinuxFilesystem(filesystem string) bool {
+	switch filesystem {
 	case "ext2", "ext3", "ext4", "xfs", "btrfs", "tmpfs", "zfs", "f2fs", "overlay":
-		// A distinct overlay can present another filesystem's backing files.
-		return source.device == data.device || source.filesystem != "overlay" && data.filesystem != "overlay"
+		return true
 	default:
 		return false
 	}

@@ -95,7 +95,10 @@ startup to fail closed without trying another source. Validate the full
 configuration before initializing affected runtime functions and pass an
 immutable effective configuration to them. Normal MCP startup performs no
 configuration writes. BL-223 owns explicit CLI creation via `config init`
-and any CLI validation command, using the same model and validation.
+and lifecycle selection. BL-380 owns local `check`, which uses the same
+configuration model and validation before the host starts. An explicitly
+selected active files check uses typed local admission through the common
+authorizer and backend without claiming a negotiated protocol revision.
 
 ### Configuration trust and protection amendment
 

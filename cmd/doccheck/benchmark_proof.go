@@ -27,6 +27,11 @@ import (
 
 var errBenchmarkWorkload = errors.New("proof does not cover the required workload, fixture and budget identities")
 
+const ownerProofOutputLimit = 16 * 1024 * 1024
+
+var ownerFixtureFailure = regexp.MustCompile(`^Windows configuration fixture failed \((open_token|token_user|user_sid|descriptor_input|descriptor_api|descriptor_create|fixture_name|fixture_create|fixture_write|fixture_close)(, win32=[0-9]{1,10})?\)$`)
+var ownerCheckFailure = regexp.MustCompile(`\b(?:Code|Config):(missing_config|invalid_config|untrusted_config|unsupported_runtime|root_not_found|root_not_directory|root_not_allowed|audit_unavailable|files_check_failed)\b`)
+
 type ownerTest struct {
 	file, symbol string
 }
@@ -106,10 +111,14 @@ func (evidence benchmarkAcceptanceEvidence) runOwnerProof(owner string, workload
 		pattern := "^" + regexp.QuoteMeta(test.symbol) + "$"
 		command := exec.CommandContext(ctx, "go", "test", "-mod=vendor", "-count=1", "-json", "-run", pattern, "./"+dir)
 		command.Dir = evidence.root
-		raw, err := command.Output()
-		if err != nil {
-			return nil, fmt.Errorf("native owner test %s failed: %w", test.symbol, err)
+		captured := limitBuffer{limit: ownerProofOutputLimit}
+		command.Stdout = &captured
+		command.WaitDelay = time.Second
+		if err := command.Run(); err != nil {
+			detail := ownerTestFailure(captured.Bytes(), packages[dir].ImportPath, test, workloads)
+			return nil, fmt.Errorf("native owner test %s failed: %w (%s)", test.symbol, err, detail)
 		}
+		raw := captured.Bytes()
 		if err := ownerTestResults(raw, packages[dir].ImportPath, test.symbol, workloads); err != nil {
 			return nil, err
 		}
@@ -119,6 +128,79 @@ func (evidence benchmarkAcceptanceEvidence) runOwnerProof(owner string, workload
 		})
 	}
 	return executions, nil
+}
+
+// Owner tests can print arbitrary paths, fixture contents and credentials.
+// Retain the declared workload and fixed diagnostic categories only.
+func ownerTestFailure(raw []byte, pkg string, test ownerTest, workloads []string) string {
+	var failed []string
+	detail := ""
+	pending := make(map[string]string)
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	for scanner.Scan() {
+		event, err := gotest.Decode(scanner.Bytes())
+		if err != nil || event.Package != pkg || len(event.Test) > 256 {
+			continue
+		}
+		switch event.Action {
+		case "fail":
+			if workload, ok := strings.CutPrefix(event.Test, test.symbol+"/"); ok &&
+				len(failed) < 2 && len(workload) <= 64 && slices.Contains(workloads, workload) && !slices.Contains(failed, workload) {
+				failed = append(failed, workload)
+			}
+			if detail == "" {
+				detail = pending[event.Test]
+				if event.FailedBuild != "" {
+					detail = "Go test build failed"
+				}
+			}
+			delete(pending, event.Test)
+		case "pass", "skip":
+			delete(pending, event.Test)
+		case "output":
+			if detail != "" || len(pending) >= 16 || pending[event.Test] != "" ||
+				(event.Test != test.symbol && !strings.HasPrefix(event.Test, test.symbol+"/")) {
+				continue
+			}
+			if message := safeOwnerTestMessage(event.Output, filepath.Base(test.file)); message != "" {
+				pending[event.Test] = message
+			}
+		}
+	}
+	if detail == "" {
+		detail = "test output redacted"
+	}
+	if len(failed) > 0 {
+		detail = "failed workloads " + strings.Join(failed, ", ") + "; " + detail
+	}
+	return detail
+}
+
+func safeOwnerTestMessage(output, file string) string {
+	line, found := strings.CutPrefix(strings.TrimSpace(output), file+":")
+	number, message, separated := strings.Cut(line, ": ")
+	if !found || !separated || len(number) == 0 || len(number) > 6 ||
+		strings.Trim(number, "0123456789") != "" {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(message, "TempDir:"):
+		message = "test temporary directory setup failed"
+	case strings.HasPrefix(message, "TempDir RemoveAll cleanup:"):
+		message = "test temporary directory cleanup failed"
+	case ownerFixtureFailure.MatchString(message):
+		// The entire message is a known fixture phase and optional Win32 number.
+	case strings.HasPrefix(message, "exit=") && strings.Contains(message, ", outcome="):
+		category := ownerCheckFailure.FindStringSubmatch(message)
+		if category == nil {
+			return ""
+		}
+		message = "runtime check reported " + category[1]
+	default:
+		return ""
+	}
+	return file + ":" + number + " " + message
 }
 
 // Use the selected source to bind a locator to its declaration. The Go test

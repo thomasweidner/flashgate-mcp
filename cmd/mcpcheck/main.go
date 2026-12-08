@@ -192,7 +192,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "6d77195c20587b483a2c1984d7181a400ddfd35685afbed403049537295a46a0"
+const nativeSubtestSourceSHA256 = "c68fe0a666bc1e9e519e89452681b25ce23233c69ff1b2958ffe04a778c25690"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

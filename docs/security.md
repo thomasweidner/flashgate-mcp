@@ -428,6 +428,37 @@ Accepted future security work includes the Variant B user-worker implementation,
 
 Except where the current-state sections above state otherwise, the controls below are planned and are not implemented yet.
 
+### Diagnostic effects
+
+Passive readiness does not execute filesystem tools, open the audit store,
+contact a transport or repair configuration. It projects bounded status
+without raw authority, credentials, configured paths or protected root IDs.
+Its read-only admission queries use the same authorizer and effective
+operand scope as the actual probe. Trusted composition binds each diagnostic
+component to the current session, policy and effective backend.
+Before opening configured paths, diagnostics reject UNC and mapped network
+roots, unsupported Linux mount types and linked path components whose backing
+storage is unproved. This restriction applies to diagnostics.
+
+Active files checks use the profile and root rights of the actual execution
+context. Each native effect is authorized by the shared execution dispatcher.
+Where configured, durable Required Audit intent precedes each affected
+operation. The first rejected authorization prerequisite for a requested
+active probe is recorded through the existing audit decision route. Passive
+admission queries produce no audit event. The probe exclusively creates a conspicuously named file, retains
+its native identity and reuses the existing link, exclusion, file-type, root
+and path checks for verification and nonrecursive removal. If the identity
+changes or cannot be established, the probe does not remove that entry.
+Cancellation still permits a short authorized cleanup attempt for a verified
+owned object. The result reports the separately observed poststate.
+Safety-critical effect and cleanup counts cover every checked root and stay
+visible when the detail list reaches its limit.
+
+Ordinary operation assumes other processes do not deliberately manipulate a
+probe object during the run. The existing final namespace race applies. The
+check does not claim atomic identity-conditional removal. A prior run's
+objects and unrelated files are outside the cleanup scope.
+
 ### Configuration trust and protection
 
 ![The selected configuration stays protected by path and object identity, across roots and aliases. Unaffected metadata and sibling access still follow their own policy.](../assets/diagrams/protected-config.svg)

@@ -297,6 +297,7 @@ type Request struct {
 	session     Session
 	correlation uint64
 	protocol    Protocol
+	diagnostic  bool
 	resultBytes int64
 	invocation  *catalogInvocationBinding
 }
@@ -306,6 +307,15 @@ func (s Session) Request(protocol Protocol, resultBytes int64) (Request, error) 
 		return Request{}, ErrMismatch
 	}
 	return Request{session: s, correlation: s.runtime.next.Add(1), protocol: protocol, resultBytes: resultBytes}, nil
+}
+
+// DiagnosticRequest binds a local call to the existing session without
+// claiming a wire revision. Only a trusted, policy-bound adapter can use it.
+func (s Session) DiagnosticRequest(resultBytes int64) (Request, error) {
+	if s.runtime == nil || s.policy == nil || resultBytes <= 0 {
+		return Request{}, ErrMismatch
+	}
+	return Request{session: s, correlation: s.runtime.next.Add(1), diagnostic: true, resultBytes: resultBytes}, nil
 }
 
 func (r Request) Caller() Caller      { return r.session.caller }
