@@ -12,6 +12,10 @@ the intended release date. Publication evidence is separate.
 
 ### Added
 
+- Add optional profile exclusions for whole tools and special operations
+  such as overwrite and recursive deletion. Discovery and execution use
+  the same restrictions.
+
 - Add `flashgate-mcp check` for local readiness and `check --active files`
   for explicitly selected filesystem probes. Text and JSON report observed
   write, verification, cleanup and poststate under the configured root

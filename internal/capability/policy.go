@@ -1,6 +1,10 @@
 package capability
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
+)
 
 // Risk is the minimum risk classification for a definition or operation.
 type Risk uint8
@@ -69,8 +73,9 @@ func (c Catalog) CombineOperation(operation Operation, operands ...Requirement) 
 // Passing it establishes those inputs only. Resource and execution policies
 // are applied separately by the relevant domain and host.
 type Policy struct {
-	grants  Set
-	ceiling Risk
+	grants    Set
+	ceiling   Risk
+	selection operation.Selection
 }
 
 func NewPolicy(grants Set, ceiling Risk) (Policy, error) {
@@ -83,8 +88,14 @@ func NewPolicy(grants Set, ceiling Risk) (Policy, error) {
 	return Policy{grants: grants, ceiling: ceiling}, nil
 }
 
-func (p Policy) Grants() Set   { return p.grants }
-func (p Policy) Ceiling() Risk { return p.ceiling }
+func (p Policy) Grants() Set                    { return p.grants }
+func (p Policy) Ceiling() Risk                  { return p.ceiling }
+func (p Policy) Selection() operation.Selection { return p.selection }
+
+func (p Policy) WithSelection(selection operation.Selection) Policy {
+	p.selection = selection
+	return p
+}
 
 func (p Policy) Allows(operation Operation) bool {
 	return operation.risk.valid() && operation.risk <= p.ceiling && operation.requirement.SatisfiedBy(p.grants)

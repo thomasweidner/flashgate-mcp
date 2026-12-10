@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 )
 
 type policyDenial struct {
@@ -15,14 +16,12 @@ type policyDenial struct {
 func (policyDenial) Error() string { return ErrDenied.Error() }
 func (policyDenial) Unwrap() error { return ErrDenied }
 
-type VariantID string
+type OperationID = operation.ID
+type VariantID = operation.VariantID
 
-const DefaultVariant VariantID = "default"
+const DefaultVariant = operation.DefaultVariant
 
-type OperationKey struct {
-	Name    OperationID
-	Variant VariantID
-}
+type OperationKey = operation.Key
 
 type OperandRequirement struct {
 	Kind        ResourceKind
@@ -198,10 +197,13 @@ func (a authorizer[C]) authorizeAction(ctx context.Context, request Request, com
 	if !known {
 		return Declaration{}, ErrDenied
 	}
+	if err := binding.operationAdmission(declaration); err != nil {
+		return declaration, err
+	}
 	if request.invocation != nil && !(CatalogInvocation{request}).Allows(declaration.Key) {
 		return Declaration{}, ErrDenied
 	}
-	return declaration, binding.operationAdmission(declaration)
+	return declaration, nil
 }
 
 func operandAllowed(requirement OperandRequirement, resource Resource) bool {

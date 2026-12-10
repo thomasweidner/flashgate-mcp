@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const movePathToolName = "move_path"
+const movePathToolName = operation.MovePathTool
 
 // MovePathTool exposes filesystem move operations as an MCP tool.
 type MovePathTool struct {

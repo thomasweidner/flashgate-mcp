@@ -19,6 +19,11 @@ The default `read` profile exposes `list_directory`, `read_file`,
 `get_path_info`, `list_roots`, and `get_root_info` in order. Calls to
 unavailable or unknown tools return generic JSON-RPC Invalid params.
 
+Use [profile exclusions](configuration.md#restrict-tools-and-operations) to
+remove a tool or deny a special operation it declares. A tool with an
+eligible ordinary variant remains discoverable when a special operation is
+disabled. The dispatcher denies that variant before resolving its operands.
+
 The default `read` profile requires an existing absolute data directory
 under a root ID such as `work`.
 See [client setup](client-setup.md).

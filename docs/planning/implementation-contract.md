@@ -257,6 +257,10 @@ defines each owner's measurable acceptance and release placement.
   the selection surface and verify BL-171 metadata independence at actual
   discovery, dispatch, effects, audit and release. Tool names, aliasing and
   fallback cannot grant authority.
+  Bind the public selector table to the trusted tool and variant declarations.
+  Compile exclusions once per policy snapshot; the compiled operation keys
+  and their effective-set identity serve dispatch, catalog projection,
+  authentication, retained admission and diagnostic checks.
 - **BL-383.** Prepare release-side official Registry metadata and native
   package verification under the [release scope](release-scope.md).
   Evaluate native archives and MCPB without repacking or replacing BL-364

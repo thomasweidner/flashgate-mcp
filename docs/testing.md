@@ -863,6 +863,27 @@ The `2026-07-28` candidate has separate wire tests using the production server a
 
 ### Runtime diagnostics
 
+The BL-382 native coverage and budget tests compare global and tool-specific
+exclusions with independently specified ordered catalogs. They exercise a
+valid denied call before discovery, a separately hidden tool, an allowed
+mutation and native post-state. The diagnostic negative verifies denial
+without a file effect. The retained-state test changes only the selection
+and checks that an old request and a newly excluded retained origin are both
+denied before lookup.
+
+The focused selection acceptance tests exercise the ordinary and special
+forms of write, copy, move and delete, including global and tool-specific
+exclusions. They verify the empty catalog, protected root metadata,
+strict request handling and correlated audit decisions and effects when
+clients supply hints. Retained-state cases verify denied actions and origins,
+compatible reuse after an unrelated exclusion and release of the object lease.
+
+`BenchmarkBL382Selection` reports full STDIO scenario cost, allocations and
+actual catalog frame bytes for the measured restrictive profiles.
+`BenchmarkBL382CompileSelection` separately measures selector compilation.
+`BenchmarkBL382Dispatch` compares the same admitted native lookup with a
+baseline and a restricted policy after startup.
+
 Run `TestCheckCLI`, `TestBL380Coverage` and `TestBL380Budget` in
 `cmd/server` on native Windows and Linux with a task-owned fixture root.
 The BL-323 Go proof binds `BenchmarkBL380Runtime` and the named

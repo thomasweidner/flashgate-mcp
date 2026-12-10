@@ -25,6 +25,23 @@
       "builtinGrants": {
         "read": ["files.read"],
         "write": ["files.read", "files.write"]
+      },
+      "selection": {
+        "excludedToolsTomlKey": "profiles.excluded_tools",
+        "excludedOperationsTomlKey": "profiles.excluded_operations",
+        "globalOperationKinds": ["overwrite", "recursive"],
+        "tools": [
+          {"name": "copy_path", "specialKinds": ["overwrite"]},
+          {"name": "create_directory", "specialKinds": []},
+          {"name": "delete_path", "specialKinds": ["recursive"]},
+          {"name": "get_path_info", "specialKinds": []},
+          {"name": "get_root_info", "specialKinds": []},
+          {"name": "list_directory", "specialKinds": []},
+          {"name": "list_roots", "specialKinds": []},
+          {"name": "move_path", "specialKinds": ["overwrite"]},
+          {"name": "read_file", "specialKinds": []},
+          {"name": "write_file", "specialKinds": ["overwrite"]}
+        ]
       }
     }
   },

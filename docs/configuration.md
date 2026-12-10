@@ -383,7 +383,8 @@ allowed_capabilities = ["files.write"]
 ```
 
 Profile IDs match `^[a-z][a-z0-9_]{0,63}$`. The built-ins `read` and `write`,
-the options `base_profile_id`, `additional_profile_ids` and `max_risk`,
+the options `base_profile_id`, `additional_profile_ids`, `max_risk`,
+`excluded_tools` and `excluded_operations`,
 and the former keys `active`, `include` and `definitions` are reserved.
 Each definition requires an explicit array of exact, unique [capability IDs](adr/capability-profiles.md#functional-capability-contract).
 An empty array contributes zero rights. Every definition is validated,
@@ -406,6 +407,51 @@ profiles and explicit compositions. Selecting an unmeasured combination
 fails startup with `invalid_profile`. Known capabilities for future tools may
 appear in valid inactive definitions. The host supports one or more named
 roots under either measured catalog.
+
+### Restrict tools and operations
+
+Use the optional lists in `[profiles]` to narrow the effective profile:
+
+```toml
+[profiles]
+base_profile_id = "write"
+excluded_tools = ["delete_path"]
+excluded_operations = ["overwrite"]
+```
+
+`excluded_tools` removes the named tool and all its operation variants.
+`excluded_operations` accepts a special kind such as `overwrite` for all
+tools that declare it, or a specific selector such as `move_path:overwrite`.
+The specific example still allows an otherwise authorized move to a new
+destination. `recursive` currently selects only recursive deletion.
+
+The lists combine as a union and preserve existing behavior when omitted or
+empty. An overlapping global and specific selector is valid. Unknown names,
+duplicates within a list and unsupported tool/kind pairs fail configuration
+validation. Names match exactly. The lists accept neither wildcards nor
+regular expressions, and there is no selector for the ordinary variant.
+Root, capability, risk and resource checks still apply to every eligible operation.
+
+The table is derived from the declarations used by the policy and dispatch.
+The [machine-readable tool catalog](mcp-tool-catalog.json) publishes the same
+selector inventory under `server.profileConfiguration.selection`.
+Every tool below can appear in `excluded_tools`. For entries with a special
+kind, use that kind alone or join the tool and kind with a colon.
+
+<!-- operation-inventory:begin -->
+| Tool | Special operation kinds |
+| --- | --- |
+| `copy_path` | `overwrite` |
+| `create_directory` | None |
+| `delete_path` | `recursive` |
+| `get_path_info` | None |
+| `get_root_info` | None |
+| `list_directory` | None |
+| `list_roots` | None |
+| `move_path` | `overwrite` |
+| `read_file` | None |
+| `write_file` | `overwrite` |
+<!-- operation-inventory:end -->
 
 ## Source and trust
 
@@ -527,6 +573,8 @@ remain milliseconds.
 | `profiles.base_profile_id` | String, `"read"` | Select a built-in or validated custom base profile. |
 | `profiles.additional_profile_ids` | Array of strings, empty | Explicit composition with additional distinct grant sets. Requires explicit `base_profile_id`. |
 | `profiles.max_risk` | String, `"mutation"` | Operation risk ceiling. Accepts `"read"`, `"mutation"`, or explicit `"high"`. |
+| `profiles.excluded_tools` | Array of exact tool names, empty | Remove all variants of each named tool. |
+| `profiles.excluded_operations` | Array of exact operation selectors, empty | Remove a declared special kind globally or for one tool. |
 | `profiles.<id>.allowed_capabilities` | Required array of capability IDs per definition | Declare the custom profile's exact grants. |
 | `files.max_file_size` | Size, 10485760 | Maximum file content for read, write and copy. |
 | `files.max_write_size` | Size, 10485760 | Maximum complete write or copied content. |

@@ -17,6 +17,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/security"
 )
@@ -36,7 +37,182 @@ func (f stateBackend) Execute(ctx context.Context, call Invocation[stateCommand]
 }
 
 func stateKey(name string) OperationKey {
-	return OperationKey{OperationID("fixture." + name), DefaultVariant}
+	return OperationKey{Name: OperationID("fixture." + name), Variant: DefaultVariant}
+}
+
+func TestBL382RetainedOriginRestrictionRevokesPublishedAuthority(t *testing.T) {
+	fixture := newStateFixture(t, "job", PrincipalOwned)
+	profile := fixture.profile(t, "operator", capability.RiskRead, capability.FilesRead, capability.SystemRead)
+	var effects atomic.Int64
+	initial, session := fixture.compose(t, stateSession(t, fixture.runtime, "alice"), profile,
+		simulatedStateIdentity, ServiceAccount, nil, &effects)
+	state, _ := createState(t, initial, session, nil)
+	ref := fixture.contract.NewReference()
+	obj := &stateObject{state: state, active: true, subject: "fixture-subject", native: "object-start"}
+	deliver := stateCommand{key: stateKey("deliver")}
+	oldRequest := stateRequest(t, initial, session, deliver.key)
+
+	selection, err := operation.Compile([]operation.Tool{{
+		Name: "fixture_create", Operation: fixture.contract.origin.Name,
+		Variants: []operation.Variant{{ID: DefaultVariant}},
+	}}, []string{"fixture_create"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted, authenticated := fixture.compose(t, stateSession(t, fixture.runtime, "alice"), profile.WithSelection(selection),
+		simulatedStateIdentity, ServiceAccount, nil, &effects)
+	narrowed, err := session.RefreshConnection(authenticated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := narrowed.Request(MCP20251125, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := effects.Load()
+	for _, row := range []struct {
+		dispatch *Dispatcher[stateCommand, string]
+		request  Request
+	}{{initial, oldRequest}, {restricted, request}} {
+		if err := row.dispatch.DispatchRetained(t.Context(), row.request, deliver, ref, obj.lookup(ref, deliver), rejectRelease(t)); err != ErrStateAccessDenied {
+			t.Fatalf("excluded origin admitted retained release: %v", err)
+		}
+	}
+	if effects.Load() != before || obj.lookups.Load() != 0 {
+		t.Fatal("revoked action reached lookup or a native effect")
+	}
+}
+
+func TestBL382RetainedSelectionAuditAndCompatibleReuse(t *testing.T) {
+	for _, row := range []struct {
+		name, exclusion string
+		removeGrant     bool
+		allow           bool
+	}{
+		{"unrelated selection", "fixture_inspect", false, true},
+		{"action alias", "fixture_deliver_alias", false, false},
+		{"origin selection", "fixture_create", false, false},
+		{"unrelated selection with missing grant", "fixture_inspect", true, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newStateFixture(t, "job", PrincipalOwned)
+			full := f.profile(t, "operator", capability.RiskRead, capability.FilesRead, capability.SystemRead)
+			sink := new(auditProbeSink)
+			recorder, err := audit.NewRecorder(audit.Limits{
+				EventBytes: 4096, QueueEvents: 64, QueueBytes: 64 << 10, BatchEvents: 8, BatchBytes: 32 << 10,
+				FlushInterval: time.Millisecond, Shutdown: time.Second, IntentTimeout: time.Second,
+			}, "retained-selection", [32]byte{38}, sink, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder.Start()
+			t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+			var effects atomic.Int64
+			initial, session := f.compose(t, stateSession(t, f.runtime, "alice"), full,
+				simulatedStateIdentity, ServiceAccount, recorder, &effects)
+			state, origin := createState(t, initial, session, nil)
+			ref := f.contract.NewReference()
+			object := &stateObject{state: state, active: true, subject: "fixture-subject", native: "object-start"}
+			command := stateCommand{key: stateKey("deliver")}
+			old, staleView := stateRequestView(t, initial, session, command.key)
+			if !staleView.Eligible(command.key) {
+				t.Fatal("original catalog did not admit its retained action")
+			}
+			declarations := []operation.Tool{
+				{Name: "fixture_inspect", Operation: stateKey("inspect").Name, Variants: []operation.Variant{{ID: DefaultVariant}}},
+				{Name: "fixture_create", Operation: f.contract.origin.Name, Variants: []operation.Variant{{ID: DefaultVariant}}},
+				{Name: "fixture_deliver", Operation: command.key.Name, Variants: []operation.Variant{{ID: DefaultVariant}}},
+				{Name: "fixture_deliver_alias", Operation: command.key.Name, Variants: []operation.Variant{{ID: DefaultVariant}}},
+			}
+			selection, err := operation.Compile(declarations, []string{row.exclusion}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			profile := full
+			if row.removeGrant {
+				profile = f.profile(t, "operator", capability.RiskRead, capability.SystemRead)
+			}
+			current, authenticated := f.compose(t, stateSession(t, f.runtime, "alice"), profile.WithSelection(selection),
+				simulatedStateIdentity, ServiceAccount, recorder, &effects)
+			updated, err := session.RefreshConnection(authenticated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := effects.Load()
+			if err := initial.DispatchRetained(t.Context(), old, command, ref, object.lookup(ref, command), rejectRelease(t)); err != ErrStateAccessDenied || object.lookups.Load() != 0 || effects.Load() != before {
+				t.Fatalf("stale selection view reached the retained object: %v", err)
+			}
+			request, view := stateRequestView(t, current, updated, command.key)
+			if view.Eligible(command.key) != row.allow {
+				t.Fatal("current catalog disagrees with retained admission")
+			}
+			var released string
+			err = current.DispatchRetained(t.Context(), request, command, ref, object.lookup(ref, command), func(value string) error {
+				if released != "" {
+					t.Fatal("repeated retained release")
+				}
+				released = value
+				return nil
+			})
+			if row.allow {
+				if err != nil || released != "protected fixture result" || object.lookups.Load() != 1 || effects.Load() != before+1 {
+					t.Fatalf("compatible retained effect and result were not released exactly once: %v", err)
+				}
+			} else if err != ErrStateAccessDenied || released != "" || object.lookups.Load() != 0 || effects.Load() != before {
+				t.Fatalf("denied retained action reached lookup, effect or release: %v", err)
+			}
+			if !object.mu.TryLock() {
+				t.Fatal("retained policy left the object lease locked against owner cleanup")
+			}
+			if object.state != state || !object.active {
+				object.mu.Unlock()
+				t.Fatal("selection changed the owner's retained object")
+			}
+			object.mu.Unlock()
+			if err := recorder.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var phases []audit.Phase
+			for _, data := range sink.records {
+				for _, private := range []string{ref, "protected fixture result", "fixture-subject", "object-start"} {
+					if strings.Contains(string(data), private) {
+						t.Fatal("retained audit leaked a protected fixture value")
+					}
+				}
+				var event struct {
+					Current   audit.Reference  `json:"correlation"`
+					Original  *audit.Reference `json:"original"`
+					Phase     audit.Phase      `json:"phase"`
+					Reason    audit.Reason     `json:"reason"`
+					Operation string           `json:"operation"`
+				}
+				if err := json.Unmarshal(data, &event); err != nil {
+					t.Fatal(err)
+				}
+				if event.Current.Request != request.Correlation() {
+					continue
+				}
+				phases = append(phases, event.Phase)
+				if event.Operation != string(command.key.Name) || event.Current.Runtime != f.runtime.generation {
+					t.Fatalf("incorrect actual action audit binding: %s", data)
+				}
+				if row.allow {
+					if event.Original == nil || event.Original.Request != origin.Correlation() || event.Original.Runtime != f.runtime.generation {
+						t.Fatalf("retained release lost original audit correlation: %s", data)
+					}
+				} else if event.Original != nil || event.Reason != audit.GrantDenied {
+					t.Fatalf("selection or grant denial exposed state or the wrong decision: %s", data)
+				}
+			}
+			want := []audit.Phase{audit.Decision}
+			if row.allow {
+				want = append(want, audit.Intent, audit.Release, audit.Outcome)
+			}
+			if !slices.Equal(phases, want) {
+				t.Fatalf("audit phases %v, want %v", phases, want)
+			}
+		})
+	}
 }
 
 var simulatedStateIdentity = Identity{Account: "fixture-account", Binding: "simulated-worker-instance"}

@@ -203,6 +203,7 @@ The wire budgets define 102 cases across 6 execution paths.
 | --- | --- |
 | [`cmd/doccheck/check_test.go`](../cmd/doccheck/check_test.go) | `BenchmarkUnclosedLinkDestinations` |
 | [`cmd/server/check_cli_test.go`](../cmd/server/check_cli_test.go) | `BenchmarkBL380Runtime` |
+| [`cmd/server/profile_selection_test.go`](../cmd/server/profile_selection_test.go) | `BenchmarkBL382Selection`, `BenchmarkBL382CompileSelection`, `BenchmarkBL382Dispatch` |
 | [`cmd/server/root_discovery_test.go`](../cmd/server/root_discovery_test.go) | `BenchmarkNamedRootDiscovery` |
 | [`cmd/server/tools_list_output_schema_test.go`](../cmd/server/tools_list_output_schema_test.go) | `BenchmarkToolsListWireSerialization` |
 | [`internal/audit/measure_test.go`](../internal/audit/measure_test.go) | `BenchmarkAuditFaults`, `BenchmarkAuditQueuePressure`, `BenchmarkAuditNativeAppend`, `BenchmarkAuditNativeRecovery`, `BenchmarkAuditNativeLockWait`, `BenchmarkAuditNativeRetention` |

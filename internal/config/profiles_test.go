@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 )
 
 func TestResolveProfiles(t *testing.T) {
@@ -101,5 +102,67 @@ func assertProfileError(t *testing.T, document string, want ErrorCategory) {
 	cfg, err := Decode([]byte(document), Direct)
 	if category, ok := CategoryOf(err); !ok || category != want || cfg.Profile().ID() != "" {
 		t.Fatalf("got %v, want %v", err, want)
+	}
+}
+
+func TestProfilesRestrictiveSelection(t *testing.T) {
+	root := documentWithRoot(t, t.TempDir()) + "[profiles]\n"
+	for _, opts := range []string{"", "excluded_tools = []\nexcluded_operations = []\n"} {
+		cfg, err := Decode([]byte(root+opts), Direct)
+		if err != nil || !cfg.Profile().Policy().Selection().Empty() {
+			t.Fatalf("empty selection changed policy: %v", err)
+		}
+	}
+	cfg, err := Decode([]byte(root+"excluded_tools = ['delete_path','list_directory']\n"+
+		"excluded_operations = ['move_path:overwrite', 'overwrite']\n"), Direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := cfg.Profile().Policy()
+	if !slices.Equal(policy.Grants().IDs(), []capability.ID{capability.FilesRead}) ||
+		policy.Ceiling() != capability.RiskMutation {
+		t.Fatal("restrictions changed capability or risk inputs")
+	}
+	selection := policy.Selection()
+	for _, key := range []operation.Key{
+		{Name: operation.ListDirectory, Variant: operation.DefaultVariant},
+		{Name: operation.DeletePath, Variant: operation.RecursiveVariant},
+		{Name: operation.WriteFile, Variant: operation.OverwriteVariant},
+		{Name: operation.CopyPath, Variant: operation.OverwriteVariant},
+		{Name: operation.MovePath, Variant: operation.OverwriteVariant},
+	} {
+		if !selection.Excludes(key) {
+			t.Errorf("missing restriction for %v", key)
+		}
+	}
+	if selection.Excludes(operation.Key{Name: operation.MovePath, Variant: operation.DefaultVariant}) {
+		t.Fatal("special selector also excluded the ordinary operation")
+	}
+}
+
+func TestRejectInvalidProfileSelectors(t *testing.T) {
+	root := documentWithRoot(t, t.TempDir()) + "[profiles]\n"
+	for _, row := range []struct {
+		option string
+		want   ErrorCategory
+	}{
+		{"excluded_tools = 'read_file'", CategoryInvalidConfig},
+		{"excluded_operations = [1]", CategoryInvalidConfig},
+		{"excluded_operations = [", CategoryInvalidConfig},
+		{"excluded_operations = []\nexcluded_operations = []", CategoryInvalidConfig},
+		{"excluded_tools = ['read_file','read_file']", CategoryInvalidProfile},
+		{"excluded_tools = ['read-file']", CategoryInvalidProfile},
+		{"excluded_operations = ['overwrite','overwrite']", CategoryInvalidProfile},
+		{"excluded_operations = ['Overwrite']", CategoryInvalidProfile},
+		{"excluded_operations = ['default']", CategoryInvalidProfile},
+		{"excluded_operations = ['move_path:default']", CategoryInvalidProfile},
+		{"excluded_operations = ['filesystem.move:overwrite']", CategoryInvalidProfile},
+		{"excluded_operations = ['write_file:recursive']", CategoryInvalidProfile},
+		{"excluded_operations = ['*:recursive']", CategoryInvalidProfile},
+		{"excluded_operations = ['.*']", CategoryInvalidProfile},
+	} {
+		t.Run(row.option, func(t *testing.T) {
+			assertProfileError(t, root+row.option+"\n", row.want)
+		})
 	}
 }

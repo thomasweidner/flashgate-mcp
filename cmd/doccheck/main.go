@@ -11,7 +11,12 @@ import (
 func main() {
 	root := flag.String("root", ".", "repository root")
 	inventory := flag.Bool("benchmark-inventory", false, "print the derived benchmark inventory without editing documentation")
+	operations := flag.Bool("operation-inventory", false, "print the derived operation selector inventory without editing documentation")
 	flag.Parse()
+	if *operations && flag.NArg() == 0 {
+		fmt.Print(renderOperationInventory())
+		return
+	}
 	result := checkRepository(*root)
 	if *inventory && flag.NArg() == 0 {
 		if result.benchmarkInventory != "" {

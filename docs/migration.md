@@ -283,10 +283,12 @@ backed-up TOML. The prior strict loader rejects the new policy keys.
 ## Capability profile cutover
 
 Remove `files.read_only` before starting a build with capability profiles.
-Omit `profiles.active` for default read access. Set `active = "write"` in
+Omit `profiles.base_profile_id` for default read access. Set `base_profile_id = "write"` in
 `[profiles]` to restore access to the writable catalog. Configure [root access](#root-access)
 as well to permit mutations. Use the current
 [configuration reference](configuration.md#profiles) for custom grants.
+Existing profiles work without changes to enable
+[optional tool and operation restrictions](configuration.md#restrict-tools-and-operations).
 
 | Retired ID | Current ID |
 |---|---|

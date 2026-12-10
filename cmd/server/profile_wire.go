@@ -16,6 +16,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
@@ -45,6 +46,47 @@ type wireOperationCase struct {
 	Fixture   string          `json:"fixture"`
 	Variant   string          `json:"resultVariant"`
 	Response  json.RawMessage `json:"response,omitempty"`
+}
+
+type wireCatalogFixture struct {
+	Tools []protocol.Tool `json:"tools"`
+}
+
+// Project the independently measured native STDIO fixture, retaining its
+// order, definitions and exact operation fixtures. The live catalog is checked
+// against this result, including variants that share one tool definition.
+func projectWireCatalog(base wireCatalogFixture, cases map[string][]wireOperationCase, selection operation.Selection) (wireCatalogFixture, map[string][]wireOperationCase, error) {
+	active := make(map[string][]wireOperationCase, len(cases))
+	discovery := make(map[string]bool)
+	rooted := false
+	for _, tool := range base.Tools {
+		rows, exists := cases[tool.Name]
+		if !exists || len(rows) == 0 {
+			return wireCatalogFixture{}, nil, errors.New("missing base operation fixtures")
+		}
+		for _, row := range rows {
+			name, variant, valid := strings.Cut(row.Operation, "/")
+			if !valid || name == "" || variant == "" || strings.Contains(variant, "/") {
+				return wireCatalogFixture{}, nil, errors.New("invalid base operation identity")
+			}
+			key := operation.Key{Name: operation.ID(name), Variant: operation.VariantID(variant)}
+			isDiscovery := key.Name == operation.ListRoots || key.Name == operation.GetRootInfo
+			discovery[tool.Name] = isDiscovery
+			if !selection.Excludes(key) {
+				active[tool.Name] = append(active[tool.Name], row)
+				// Every other tool of this measured direct composition is a
+				// same-root filesystem operation and qualifies for discovery.
+				rooted = rooted || !isDiscovery
+			}
+		}
+	}
+	result := wireCatalogFixture{Tools: make([]protocol.Tool, 0, len(base.Tools))}
+	for _, tool := range base.Tools {
+		if len(active[tool.Name]) != 0 && (rooted || !discovery[tool.Name]) {
+			result.Tools = append(result.Tools, tool)
+		}
+	}
+	return result, active, nil
 }
 
 func checkOperationCases(required []tools.CatalogOutcome, cases []wireOperationCase, check func(wireOperationCase) error) error {
@@ -223,13 +265,33 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 	if _, err := catalogbudget.Check(compactList.Bytes(), *catalog.Catalog); err != nil {
 		return err
 	}
-	var expected struct{ Tools []protocol.Tool }
-	registered := registry.List()
-	if json.Unmarshal(snapshot.ToolsList, &expected) != nil || len(expected.Tools) != len(registered) || len(snapshot.Calls) != len(registered) {
-		return errors.New("profile catalog or fixture inventory differs from registered tools")
+	var expected wireCatalogFixture
+	if json.Unmarshal(snapshot.ToolsList, &expected) != nil || len(snapshot.Calls) != len(expected.Tools) {
+		return errors.New("profile catalog or fixture inventory differs from measured tools")
 	}
-	if len(snapshot.OperationCases) != len(registered) {
-		return errors.New("profile operation fixture inventory differs from effective tools")
+	if len(snapshot.OperationCases) != len(expected.Tools) {
+		return errors.New("profile operation fixture inventory differs from measured tools")
+	}
+	expectedCases := snapshot.OperationCases
+	if selection := composition.Policy().Selection(); !selection.Empty() {
+		expected, expectedCases, err = projectWireCatalog(expected, snapshot.OperationCases, selection)
+		if err != nil {
+			return err
+		}
+		projected, err := json.Marshal(expected)
+		if err != nil {
+			return err
+		}
+		if err := check(catalogCase, "", projected); err != nil {
+			return err
+		}
+		if _, err := catalogbudget.Check(projected, *catalog.Catalog); err != nil {
+			return err
+		}
+	}
+	registered := registry.List()
+	if len(expected.Tools) != len(registered) {
+		return errors.New("profile catalog inventory differs from effective tools")
 	}
 	for i, tool := range registered {
 		name := tool.Name()
@@ -240,16 +302,19 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 		}
 		outcomes := snapshot.Calls[name]
 		variants := registry.ResultContract(name)
-		operationCases := snapshot.OperationCases[name]
 		references := 0
-		err = checkOperationCases(registry.Outcomes(name), operationCases, func(operation wireOperationCase) error {
+		for _, row := range snapshot.OperationCases[name] {
+			if row.Fixture == "reference" {
+				references++
+			}
+		}
+		err = checkOperationCases(registry.Outcomes(name), expectedCases[name], func(operation wireOperationCase) error {
 			index := slices.IndexFunc(variants, func(variant tools.ResultVariant) bool { return variant.Name == operation.Variant })
 			response := operation.Response
 			if operation.Fixture == "reference" {
 				if len(operation.Response) != 0 {
 					return fmt.Errorf("duplicate reference response for %s", operation.Operation)
 				}
-				references++
 				response = outcomes[wireResultOutcome(index, operation.Variant)]
 			}
 			variant := variants[index]

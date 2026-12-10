@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/wiretrace"
 )
 
-const readFileToolName = "read_file"
+const readFileToolName = operation.ReadFileTool
 
 // ReadFileTool exposes file reading as an MCP tool.
 type ReadFileTool struct {

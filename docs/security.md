@@ -371,6 +371,11 @@ See the [resource contract](planning/implementation-contract.md#bl-105-resource-
 
 ## Security Testing
 
+An optional profile exclusion narrows the effective operation policy before
+operand resolution. The catalog and the dispatcher share that check.
+Published requests are bound to the exact exclusion set, and retained access
+also checks the originating operation under the current restriction.
+
 Security tests currently cover:
 
 - empty root rejection

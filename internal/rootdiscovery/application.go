@@ -11,13 +11,14 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
 const (
-	ListOperation execution.OperationID    = "roots.list"
-	InfoOperation execution.OperationID    = "roots.info"
+	ListOperation                          = operation.ListRoots
+	InfoOperation                          = operation.GetRootInfo
 	Route         execution.CatalogRouteID = "roots"
 	DefaultLimit                           = 32
 	MaxListBytes                           = 512 * 1024
@@ -90,10 +91,14 @@ type Application struct {
 }
 
 func Declarations() []execution.Declaration {
-	return []execution.Declaration{
-		{Key: execution.OperationKey{Name: ListOperation, Variant: execution.DefaultVariant}, RootDiscovery: true},
-		{Key: execution.OperationKey{Name: InfoOperation, Variant: execution.DefaultVariant}, RootDiscovery: true},
+	var declarations []execution.Declaration
+	for _, tool := range operation.RootDiscoveryTools() {
+		for _, variant := range tool.Variants {
+			key := execution.OperationKey{Name: tool.Operation, Variant: variant.ID}
+			declarations = append(declarations, execution.Declaration{Key: key, RootDiscovery: true})
+		}
 	}
+	return declarations
 }
 
 func BindCurrentProcess(registry *roots.Registry, policy *execution.PolicyBinding, source execution.CatalogRoute,

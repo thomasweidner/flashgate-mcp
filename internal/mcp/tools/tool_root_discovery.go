@@ -9,6 +9,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
@@ -30,9 +31,9 @@ func NewGetRootInfoTool(a *rootdiscovery.Application, request execution.Request)
 
 func (t rootDiscoveryTool) Name() string {
 	if t.detail {
-		return "get_root_info"
+		return operation.GetRootInfoTool
 	}
-	return "list_roots"
+	return operation.ListRootsTool
 }
 
 func (t rootDiscoveryTool) Description() string {

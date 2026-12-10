@@ -7,6 +7,7 @@ host operations. Today it provides secure, root-confined filesystem access.
 Connect a local MCP client to list directories, read text and inspect metadata
 in folders you choose. FlashGate starts with a read-only profile. Writes
 require a writable profile and permission on the configured roots.
+Profiles can [exclude specific tools or operations](docs/configuration.md#restrict-tools-and-operations).
 
 ## Engineering & Quality Goals
 
