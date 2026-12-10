@@ -2,7 +2,7 @@
 
 ## Purpose
 
-FlashGate MCP uses production-server Go statement coverage as a regression gate for both supported development and validation platforms. Coverage is a quality signal, not a substitute for security review, behavioral tests, race detection, linting, or native operating-system validation.
+FlashGate MCP uses production-server Go statement coverage as a regression gate for both supported development and validation platforms. Security review, behavioral tests, race detection, linting, and native operating-system validation remain part of the validation contract.
 
 Windows remains the leading development platform. Linux coverage is measured in the controlled native Linux validation environment.
 
@@ -10,19 +10,21 @@ Windows remains the leading development platform. Linux coverage is measured in 
 
 The following repository files are authoritative:
 
-- `.github/workflows/ci.yml` defines the active platform matrix and minimum coverage values.
-- `scripts/Test-GoCoverage.ps1` runs tests, creates reports, evaluates the minimum, and writes a machine-readable summary.
-- This document explains operation and maintenance but does not override the workflow values.
-
+- `.github/workflows/ci.yml` defines the active platform matrix and publishes its native reports.
+- `scripts/Test-GoCoverage.ps1` runs tests, verifies the expected native profile, compares exact statement counts and writes the machine-readable summary.
+- `scripts/check-coverage-baseline.py` enforces the native and package floors and compares each result with the accepted native baseline in `scripts/coverage-baseline.json`.
 
 ## Current Gates
 
-| Platform | Minimum statement coverage | Validation context |
-|---|---:|---|
-| Windows | 90.0% | Windows CI job and local PowerShell 7.6.x validation |
-| Linux | 90.0% | Native Ubuntu GitHub Actions job |
+| Platform | Absolute minimum statement coverage | Instrumentable package minimum | Validation context |
+|---|---:|---:|---|
+| Windows AMD64 | 95% | 90% | Windows CI job and local PowerShell 7.6.x validation |
+| Linux AMD64 | 95% | 90% | Native Ubuntu CI job and local validation |
 
-The values are intentionally separate. Operating-system-specific source files and build behavior can produce different totals. The two percentages must not be averaged or replaced by one cross-platform value.
+The comparator checks the exact counts from each successful native run and
+requires every instrumentable package admitted by the accepted baseline.
+Operating-system-specific source files and build behavior can produce different
+totals. Each measured platform must satisfy its own baseline.
 
 ## Measurement Model
 
@@ -43,33 +45,51 @@ helpers do not enter the product percentage. `product-packages.txt` records the
 exact platform package closure. Windows and Linux may differ because of build
 tags; each platform is measured and gated independently.
 
-The total is read from:
+Go produces the per-function report and a rounded cross-check for the total:
 
 ```text
 go tool cover -func=<coverage-profile>
 ```
 
-The CI gate compares the unrounded ratio of covered to total unique product
-statements against the platform-specific minimum. Repeated coverage blocks
-from different test packages are combined before counting. The per-function
-text report retains Go's one-decimal display.
+The CI gate compares the covered and total statement counts for unique
+product blocks against the platform-specific minimum. Repeated coverage blocks
+from different test packages are combined before counting. For example, 2,374
+covered statements out of 2,500 equal 94.96%. That result falls below a 95%
+minimum even when a display rounds it to 95.0%.
+
+The summary lists each product package with its statement counts. A positive
+`-MinimumPackageCoverage` also checks the test profile against the native
+layout produced by an instrumented `./cmd/server --version` run. The same
+product package selection and Go coverage mode apply to both. The layout check
+compares block locations and statement counts. The gate uses the test
+counters for the coverage result. A package receives `not-applicable` only
+when the expected native layout has no instrumentable statements for it.
+Missing expected coverage blocks fail the gate.
+
+For startup and STDIO diagnosis, build the server with the same product
+package selection and coverage mode. Give each invocation its own
+`GOCOVERDIR`. Verify the expected exit and functional outcome before converting
+the process counters with `go tool covdata textfmt`. Bind the counters to the
+executable, process ID, source tree, native platform and Go toolchain. Compare
+the resulting block locations and statement counts with the native test
+profile. Report any additional statements separately from the CI gate.
 
 ## Local Execution
 
 ### Windows
 
-Run from the repository root with PowerShell 7.6.x (Major 7, Minor 6):
+Run from the repository root with Python and PowerShell 7.6.x.
 
 ```powershell
-.\scripts\Test-GoCoverage.ps1 -PlatformName windows -MinimumCoverage 90.0
+python -B scripts/check-coverage-baseline.py --pwsh pwsh --platform windows --summary build/coverage/windows/summary.json
 ```
 
 ### Linux
 
-Run from the native Linux checkout with PowerShell 7.6.x:
+Run from the native Linux checkout with Python and PowerShell 7.6.x.
 
 ```bash
-pwsh -NoLogo -NoProfile -File ./scripts/Test-GoCoverage.ps1 -PlatformName linux -MinimumCoverage 90.0
+python -B scripts/check-coverage-baseline.py --pwsh pwsh --platform linux --summary build/coverage/linux/summary.json
 ```
 
 Linux validation uses a native Linux filesystem as described in [testing](../testing.md#native-linux-validation). Do not treat a Windows-mounted checkout as native validation or synchronize an active validation tree bidirectionally.
@@ -91,7 +111,8 @@ Generated files:
 | `coverage.html` | Human-readable HTML report |
 | `test.log` | Complete `go test` output |
 | `product-packages.txt` | Sorted product package inventory for the active platform |
-| `summary.json` | Machine-readable status, scope, root, package count and inventory path, exact coverage and statement counts, minimum, report paths, and error |
+| `inventory-*/expected.out` | Statement inventory derived from the native server build |
+| `summary.json` | Machine-readable status, scope, root, per-package and overall statement counts, minimums, profile hashes, report paths, and error |
 
 `summary.json` reports `PASS` only after the minimum has been satisfied. Failures, including a coverage shortfall or report-generation error, are represented as `FAIL`.
 
@@ -109,25 +130,52 @@ go-coverage-<platform>-<run-id>-<attempt>
 ```
 
 Artifacts are retained for 14 days. Windows and Linux artifacts remain independent so platform regressions are visible and auditable.
+Each job summary identifies the evaluated Git commit, the workflow event, the
+native producer status, and the exact covered and total statement counts. The
+coverage regression gate reports its own outcome after checking the original
+profiles, layout, package counts, and accepted baseline. A producer can pass
+its absolute thresholds while the regression gate rejects a lower result.
+For coverage on
+`main`, open the Windows and Linux jobs of the successful `push` run for the
+commit in question. Record the run ID and attempt along with the commit, native
+platform, coverage scope, statement counts, and test outcome. A pull-request
+result identifies the evaluated merge commit shown in that job.
 
 ## Changing a Minimum
 
-A minimum may be changed only through a focused pull request. The change must include:
+A focused pull request that changes the coverage baseline must satisfy these requirements.
 
-1. a reproducible product-scope measurement from the current implementation on both platforms;
-2. an explanation for raising or lowering the value;
-3. successful Windows and Linux CI jobs;
-4. confirmation that `summary.json` reports the correct status in both positive and negative gate tests;
-5. an update to this document and the README when the documented values change.
+1. Reproduce the current product-scope measurement on both native platforms.
+2. Record the accepted source manifest, the original profile checksums, the exact statement counts, and the instrumentable packages.
+3. Check both native ratios and package inventories against the baseline from the tested base revision.
+4. Verify successful Windows and Linux jobs and the positive and negative gate tests.
+5. Update this document and the README when the documented contract changes.
 
-A temporary reduction must not be used to hide a regression. A real regression requires either additional tests, a justified scope change, or a separately approved measurement-model change.
+A lower baseline requires a separately approved change to the measurement
+contract.
 
 ## Interpreting Coverage
 
 Coverage indicates which statements were executed; it does not prove correctness. Review should prioritize meaningful tests in security- and filesystem-sensitive packages rather than trivial execution paths added only to increase the percentage.
 
-The project target is at least 95.0%. Pursue 100% for bounded core logic where
-meaningful tests can cover it without artificial assertions.
+The coverage improvement targets are 95% or higher on each native platform and
+90% or higher in each instrumentable product package. Continue improving toward
+98–100% where additional cases verify meaningful behavior. Evaluate gates from
+exact counts and keep Windows and Linux measurements separate. Review each
+functional contract against explicit assertions for its outcomes, limits and
+effects.
+
+Add positive and negative cases for each new active tool, result variant, or
+security boundary. Exercise native controls on their applicable platforms.
+Aim for at least 95% statement coverage on new or materially changed
+product functions and use the per-function report during review. CI evaluates
+the native total and package counts. Retain the original logs and source
+bindings when reusing test evidence.
+
+When diagnosing a platform difference, compare blocks for each shared source
+file only after verifying identical source bytes, block locations and statement
+counts. Count each verified shared block once and keep platform-specific blocks
+in the diagnostic inventory. Use each native run to evaluate its platform gate.
 
 The following checks remain separate and mandatory where applicable:
 

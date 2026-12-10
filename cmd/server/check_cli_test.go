@@ -49,6 +49,27 @@ func checkEmpty(t testing.TB, root string) {
 	}
 }
 
+func TestCheckCLIPropagatesOutputFailureWithoutFilesystemEffects(t *testing.T) {
+	source, first, second := checkFixture(t, true, "[audit]\nenabled = false\n")
+	for _, test := range []struct {
+		name string
+		args []string
+	}{
+		{"help", []string{"--help"}},
+		{"plain report", []string{"--config", source}},
+		{"JSON report", []string{"--config", source, "--json"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			code, err := runCheckCLI(t.Context(), test.args, &checkOutputFailure{remaining: 0}, io.Discard)
+			if code != 1 || !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("failed check output was reported as code %d, error %v", code, err)
+			}
+			checkEmpty(t, first)
+			checkEmpty(t, second)
+		})
+	}
+}
+
 func TestCheckCLISelectionAndRedaction(t *testing.T) {
 	source, first, second := checkFixture(t, true, "[audit]\nenabled = false\n")
 	for _, tt := range []struct {
@@ -295,6 +316,26 @@ func TestCheckTextAndJSONPreserveOmittedSafetyFindings(t *testing.T) {
 				t.Fatalf("unsafe output projection: %s\n%s", raw, &text)
 			}
 		})
+	}
+}
+
+func TestActiveCheckTextReportsLateOutputFailures(t *testing.T) {
+	t.Parallel()
+	report := checkReport{
+		ActiveFiles: &fsapp.FilesReport{
+			Selected: 1, Checked: 1, ResidualObjects: 1,
+			Results: []fsapp.FileRootResult{{Position: 1}},
+		},
+	}
+	var control bytes.Buffer
+	if err := writeCheckText(&control, report); err != nil ||
+		!strings.Contains(control.String(), "residual objects=1") || !strings.Contains(control.String(), "Root 1:") {
+		t.Fatalf("complete report omitted its safety or root details: %v", err)
+	}
+	for _, boundary := range []int{2, 3} {
+		if err := writeCheckText(&checkOutputFailure{remaining: boundary}, report); !errors.Is(err, io.ErrClosedPipe) {
+			t.Errorf("failed safety or root output write %d returned %v", boundary, err)
+		}
 	}
 }
 

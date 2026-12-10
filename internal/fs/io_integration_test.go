@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
@@ -45,6 +46,13 @@ type ioCase struct {
 	read, written           *uint64
 	create, truncate, close string
 	release                 audit.Reason
+	decisionWriteFailure    bool
+}
+
+func cancelReleaseCase(name string) ioCase {
+	return ioCase{name: name, category: "result_unavailable", effect: "COMPLETE",
+		wantData: dataCanary, written: new(uint64(len(dataCanary))), create: "applied", close: "applied",
+		release: audit.Cancelled}
 }
 
 func TestNativeIOFaultReceipts(t *testing.T) {
@@ -65,16 +73,50 @@ func TestNativeIOFaultReceipts(t *testing.T) {
 			wantData: targetBefore, close: "applied"},
 		{name: "cancel during write", category: "cancelled", effect: "PARTIAL",
 			wantData: strings.Repeat("x", oneBlock), written: new(uint64(oneBlock)), create: "applied", close: "applied"},
-		{name: "cancel release", category: "result_unavailable", effect: "COMPLETE",
-			wantData: dataCanary, written: new(uint64(len(dataCanary))), create: "applied", close: "applied", release: audit.Cancelled},
+		cancelReleaseCase("cancel release"),
 		{name: "read grant denied", category: "access_denied", copy: true, absent: true},
 		{name: "receipt budget", category: "limit_exceeded", absent: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			// Confirm the full durable release chain before starting the other
+			// cases that create and flush independent native stores.
+			if tt.release == "" {
+				t.Parallel()
+			}
 			runNativeFault(t, tt)
 		})
 	}
+}
+
+func TestNativeIOCancelReleaseAfterDecisionWriteFailure(t *testing.T) {
+	test := cancelReleaseCase("cancel release after decision write failure")
+	test.decisionWriteFailure = true
+	runNativeFault(t, test)
+}
+
+// decisionFailureSink keeps the native store for intent and outcome writes.
+// The recorder's single-event batches let the fixture fail just the decision.
+type decisionFailureSink struct {
+	*audit.FileStore
+	decision faultAuditEvent
+	writeErr error
+}
+
+func (s *decisionFailureSink) Append(ctx context.Context, records [][]byte, durable bool) error {
+	if len(records) == 1 && !durable && s.decision.ID == "" {
+		var event faultAuditEvent
+		if err := json.Unmarshal(records[0], &event); err != nil {
+			return err
+		}
+		if event.Phase == audit.Decision {
+			s.decision = event
+			expired, cancel := context.WithDeadline(ctx, time.Time{})
+			defer cancel()
+			s.writeErr = s.FileStore.Append(expired, records, false)
+			return s.writeErr
+		}
+	}
+	return s.FileStore.Append(ctx, records, durable)
 }
 
 func runNativeFault(t *testing.T, tt ioCase) {
@@ -103,9 +145,16 @@ func runNativeFault(t *testing.T, tt ioCase) {
 		t.Fatal(err)
 	}
 	a := cfg.Audit()
-	sink, err := audit.NewFileStore(a.Path, a.Binding, a.Store)
+	store, err := audit.NewFileStore(a.Path, a.Binding, a.Store)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var sink audit.Sink = store
+	var injected *decisionFailureSink
+	if tt.decisionWriteFailure {
+		injected = &decisionFailureSink{FileStore: store}
+		sink = injected
+		a.Recorder.BatchEvents = 1
 	}
 	recorder, err := audit.NewRecorder(a.Recorder, "native-io-fault", a.PrincipalKey, sink, nil)
 	if err != nil {
@@ -172,12 +221,26 @@ func runNativeFault(t *testing.T, tt ioCase) {
 	if err := recorder.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	checkFaultAudit(t, tt, a.Path, root, string(operation), len(payload))
+	t.Cleanup(func() {
+		if t.Failed() {
+			health := recorder.Health()
+			t.Logf("audit recorder after close: available=%t lost=%v", health.Available, health.Lost)
+		}
+	})
+	var decision *faultAuditEvent
+	if injected != nil {
+		if injected.decision.ID == "" || !errors.Is(injected.writeErr, context.DeadlineExceeded) ||
+			recorder.Health().Lost == (audit.LossCounts{}) {
+			t.Fatalf("fixture did not observe the expired native decision write: %v", injected.writeErr)
+		}
+		decision = &injected.decision
+	}
+	checkFaultAudit(t, tt, a.Path, root, string(operation), len(payload), decision)
 }
 
 func bindNativeFault(t *testing.T, tt ioCase, ctx context.Context, cancel context.CancelFunc, source string) context.Context {
 	t.Helper()
-	if tt.name == "cancel release" {
+	if tt.release == audit.Cancelled {
 		ctx = execution.ObserveOperations(ctx, func(execution.OperationKey) { cancel() })
 	}
 	nativeFault := errors.New(faultCanary)
@@ -270,7 +333,7 @@ type faultAuditEvent struct {
 	Counters                                          audit.Counters
 }
 
-func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expected int) {
+func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expected int, droppedDecision *faultAuditEvent) {
 	t.Helper()
 	var events []faultAuditEvent
 	err := filepath.WalkDir(path, func(path string, entry fs.DirEntry, err error) error {
@@ -305,26 +368,35 @@ func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expe
 	if len(events) == 0 {
 		t.Fatal("native invocation has no audit decision")
 	}
-	first := events[0]
-	if first.Phase != audit.Decision || first.Reason != audit.Allowed || first.Caller == "" || first.Request.Request == 0 {
-		t.Fatal("missing bound authorization decision")
+	decision := events[0]
+	effects := events[1:]
+	if droppedDecision != nil {
+		if events[0].Phase != audit.Intent {
+			t.Fatalf("first retained phase after decision-write failure = %q, want %q", events[0].Phase, audit.Intent)
+		}
+		decision = *droppedDecision
+		effects = events
 	}
-	end := events[len(events)-1]
+	checkBoundFaultDecision(t, decision)
 	if tt.name == "receipt budget" {
-		if len(events) != 2 || end.Phase != audit.Outcome || end.Parent != first.ID ||
+		if len(effects) != 1 {
+			t.Fatalf("receipt denial has %d effect records, want 1", len(effects))
+		}
+		end := effects[0]
+		if end.Phase != audit.Outcome || end.Parent != decision.ID ||
 			end.Counters.IO == nil || end.Counters.IO.Effect != "NO_EFFECT" ||
 			end.Counters.IO.Created != "" || end.Counters.WrittenBytes != nil {
 			t.Fatal("receipt denial reached effect intent or recorded a mutation")
 		}
 		return
 	}
-	if len(events) != 3 {
-		t.Fatalf("expected decision, intent and outcome, got %d events", len(events))
+	if len(effects) != 2 {
+		t.Fatalf("expected intent and outcome, got %d effect records", len(effects))
 	}
-	intent := events[1]
-	if intent.Phase != audit.Intent || intent.Parent != first.ID || intent.Request != first.Request ||
-		end.Phase != audit.Outcome || end.Parent != intent.ID || end.Request != first.Request ||
-		end.Backend != string(execution.CurrentProcess) || end.Caller != first.Caller || end.Effective == "" {
+	intent, end := effects[0], effects[1]
+	if intent.Phase != audit.Intent || intent.Parent != decision.ID || intent.Request != decision.Request ||
+		end.Phase != audit.Outcome || end.Parent != intent.ID || end.Request != decision.Request ||
+		end.Backend != string(execution.CurrentProcess) || end.Caller != decision.Caller || end.Effective == "" {
 		t.Fatal("native result lost request, authorization or backend correlation")
 	}
 	observation := end.Counters.IO
@@ -341,6 +413,20 @@ func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expe
 	}
 	if tt.copy && observation.SourceClose != "applied" {
 		t.Fatal("copy lost the source close result")
+	}
+}
+
+func checkBoundFaultDecision(t *testing.T, decision faultAuditEvent) {
+	t.Helper()
+	switch {
+	case decision.Phase != audit.Decision:
+		t.Fatalf("first operation audit event has phase %q, want %q", decision.Phase, audit.Decision)
+	case decision.Reason != audit.Allowed:
+		t.Fatalf("audit decision has reason %q, want %q", decision.Reason, audit.Allowed)
+	case decision.Caller == "":
+		t.Fatal("allowed audit decision has no caller binding")
+	case decision.Request.Request == 0:
+		t.Fatal("allowed audit decision has no request sequence")
 	}
 }
 

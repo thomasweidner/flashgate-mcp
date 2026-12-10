@@ -19,6 +19,78 @@ type auditProbeSink struct {
 	durable int
 }
 
+func TestRetainedAuditPreservesTheOutcomeOfAnAdmittedUnconfirmedEffect(t *testing.T) {
+	t.Parallel()
+	f := newStateFixture(t, "job", PrincipalOwned)
+	profile := f.profile(t, "reader", capability.RiskRead, capability.FilesRead)
+	sink := new(auditProbeSink)
+	recorder, err := audit.NewRecorder(audit.Limits{
+		EventBytes: 4096, QueueEvents: 64, QueueBytes: 64 << 10, BatchEvents: 8, BatchBytes: 32 << 10,
+		FlushInterval: time.Millisecond, Shutdown: time.Second, IntentTimeout: time.Second,
+	}, "unconfirmed-fixture", [32]byte{24}, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Start()
+	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	if bound, err := BindAuditing(recorder, []string{"fixture.absent"}, []Declaration{declaration}); bound != nil ||
+		!errors.Is(err, ErrMismatch) {
+		t.Fatalf("audit selected an undeclared operation: %v", err)
+	}
+	d, session := f.compose(t, stateSession(t, f.runtime, "test-account"), profile, simulatedStateIdentity, UserWorker, recorder, nil)
+	state, origin := createState(t, d, session, nil)
+	reference := f.contract.NewReference()
+	stored := &stateObject{state: state, active: true, subject: "fixture-subject", native: "object-start"}
+	effects := 0
+	command := stateCommand{key: stateKey("read"), run: func(context.Context) error {
+		effects++
+		return errors.New("private fixture provider detail")
+	}}
+	withoutRelease := stateRequest(t, d, session, command.key)
+	err = d.DispatchRetained(t.Context(), withoutRelease, command, reference, stored.lookup(reference, command), nil)
+	if !errors.Is(err, ErrStateAccessDenied) || effects != 0 {
+		t.Fatalf("missing release agreement reached the retained effect: %v", err)
+	}
+	request := stateRequest(t, d, session, command.key)
+	err = d.DispatchRetained(t.Context(), request, command, reference, stored.lookup(reference, command), rejectRelease(t))
+	assertRetainedOutcome(t, err, RetainedEffectUncertain, nil)
+	if effects != 1 {
+		t.Fatalf("expected one admitted but unconfirmed effect, got %d", effects)
+	}
+	if err := recorder.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, line := range sink.records {
+		var event struct {
+			Current  audit.Reference  `json:"correlation"`
+			Original *audit.Reference `json:"original"`
+			Phase    audit.Phase      `json:"phase"`
+			Reason   audit.Reason     `json:"reason"`
+		}
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Current.Request != request.Correlation() {
+			continue
+		}
+		if event.Original == nil || event.Original.Request != origin.Correlation() ||
+			strings.Contains(string(line), "private fixture provider detail") || event.Phase == audit.Release {
+			t.Fatalf("unconfirmed effect released data or lost its origin: %s", line)
+		}
+		if event.Phase == audit.Outcome {
+			if event.Reason != audit.Uncertain {
+				t.Fatalf("unconfirmed effect audit outcome = %q", event.Reason)
+			}
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one uncertain retained outcome, got %d", count)
+	}
+}
+
 func TestAuditUsesNormalizedDecisionAndOutcomeReasons(t *testing.T) {
 	for _, tc := range []struct {
 		err      error
@@ -299,6 +371,84 @@ func TestAuditKeepsObservedBytesWhenCompletionIsRejected(t *testing.T) {
 	if err := json.Unmarshal(sink.records[1], &outcome); err != nil || outcome.Reason != "cancelled" ||
 		outcome.Counters.ReadBytes == nil || *outcome.Counters.ReadBytes != 4 || outcome.Counters.WrittenBytes != nil {
 		t.Fatalf("wrong rejected outcome: %s (%v)", sink.records[1], err)
+	}
+}
+
+func TestAuditWithholdsObservationsFromAnUnboundTrackedCompletion(t *testing.T) {
+	_, session, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	routes := fixtureRoutes(declaration)
+	sink := &auditProbeSink{}
+	recorder, err := audit.NewRecorder(audit.Limits{
+		EventBytes: 4096, QueueEvents: 16, QueueBytes: 64 << 10, BatchEvents: 8, BatchBytes: 32 << 10,
+		FlushInterval: time.Millisecond, Shutdown: time.Second, IntentTimeout: time.Second,
+	}, "unbound-result", [32]byte{17}, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Start()
+	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+	routes.Audit, err = BindAuditing(recorder, nil, routes.Declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, request := fixturePolicy(t, session, profile)
+	const private = "unbound-private-data"
+	dispatcher, err := NewDispatcher(policy, CurrentProcess, routes, Registration[probe, string]{
+		ID: CurrentProcess, Identity: Identity{Account: "fixture", Binding: "tracked-completion"},
+		Backend: probeBackend(func(ctx context.Context, call Invocation[probe]) (Completion[string], error) {
+			if err := call.AdmitEffect(ctx); err != nil {
+				return Completion[string]{}, err
+			}
+			return Complete(nil, private), nil
+		}),
+		Operations: routes.OperationKeys(), TrackCompletion: func(probe) bool { return true },
+		Counters: func(_ probe, observed string) audit.Counters {
+			if observed != "" {
+				return audit.Counters{ReadBytes: new(uint64(len(observed)))}
+			}
+			return audit.Counters{}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := dispatcher.Dispatch(t.Context(), request, probe{}, nil)
+	var failure *CompletionFailure[string]
+	if got != "" || !errors.Is(err, ErrMismatch) || !errors.As(err, &failure) || failure.Error() != ErrMismatch.Error() {
+		t.Fatalf("unbound completion released data or an unexpected error: %v", err)
+	}
+	if observed, bound := failure.Observation(); observed != "" || bound {
+		t.Fatal("an unbound result acquired effect observations")
+	}
+	if err := recorder.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	type event struct {
+		ID, Parent  audit.EventID
+		Phase       audit.Phase
+		Reason      audit.Reason
+		Correlation audit.Reference
+		Counters    audit.Counters
+	}
+	if len(sink.records) != 3 {
+		t.Fatalf("unexpected decision, intent and outcome record count: %d", len(sink.records))
+	}
+	events := make(map[audit.Phase]event, 3)
+	wantRequest := audit.Reference{Runtime: dispatcher.binding.policy.runtime.generation, Request: request.Correlation()}
+	for _, record := range sink.records {
+		var observed event
+		if err := json.Unmarshal(record, &observed); err != nil || observed.ID == "" || observed.Correlation != wantRequest ||
+			strings.Contains(string(record), private) {
+			t.Fatalf("an event lost its correlation or leaked a private observation: %v", err)
+		}
+		events[observed.Phase] = observed
+	}
+	decision, intent, outcome := events[audit.Decision], events[audit.Intent], events[audit.Outcome]
+	if decision.ID == "" || intent.ID == "" || outcome.ID == "" || intent.Parent != decision.ID || outcome.Parent != intent.ID ||
+		outcome.Reason != audit.Uncertain || outcome.Counters.ReadBytes != nil {
+		t.Fatalf("unbound completion had an unsafe audit outcome: %q, %q, %q", decision.Phase, intent.Phase, outcome.Reason)
 	}
 }
 

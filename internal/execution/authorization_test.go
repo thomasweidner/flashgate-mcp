@@ -3,11 +3,38 @@ package execution
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 )
+
+func TestOperationKeysPreserveDeclarationOrderAndSnapshot(t *testing.T) {
+	t.Parallel()
+	profile := profileFixture(t, "")
+	read := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	stat := read
+	stat.Key.Name = "fixture.stat"
+	declarations, err := BindDeclarations(profile.Catalog(), stat, read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OperationKey{stat.Key, read.Key}
+	for _, routes := range []Routes[probe]{
+		{Declarations: []Declaration{stat, read}},
+		{Shared: declarations},
+	} {
+		keys := routes.OperationKeys()
+		if !slices.Equal(keys, want) {
+			t.Fatalf("operation keys = %v, want %v", keys, want)
+		}
+		keys[0] = OperationKey{}
+		if got := routes.OperationKeys(); !slices.Equal(got, want) {
+			t.Fatalf("editing the returned keys changed the declared operations: %v", got)
+		}
+	}
+}
 
 func TestResourceFreeAuthorization(t *testing.T) {
 	_, session, _ := sessionFixture(t, nil)

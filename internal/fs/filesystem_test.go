@@ -23,6 +23,33 @@ func TestNewLocalFileSystemRejectsEmptyRoot(t *testing.T) {
 	}
 }
 
+func TestFileSystemConstructorsRequireRootAuthorityAndUsableLimits(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	guard, err := security.NewPathGuard(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files, err := NewLocalFileSystemWithGuard(nil, DefaultLimits()); files != nil || !errors.Is(err, security.ErrEmptyRoot) {
+		t.Fatalf("constructor without a guard returned a filesystem or an unexpected error: %v", err)
+	}
+	invalid := DefaultLimits()
+	invalid.MaxScanSize = 0
+	if files, err := NewLocalFileSystemWithGuard(guard, invalid); files != nil || !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("guard-backed construction with an invalid scan cap: %v", err)
+	}
+	if files, err := NewLocalFileSystemWithPolicyAndLimits(root, security.Policy{}, invalid); files != nil || !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("policy-backed construction with an invalid scan cap: %v", err)
+	}
+	files, err := NewLocalFileSystemWithGuard(guard, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := files.List("."); err != nil || len(entries) != 0 {
+		t.Fatalf("construction changed the root or did not publish a usable filesystem: entries %v, error %v", entries, err)
+	}
+}
+
 func bindTestConfigProtection(guard *security.PathGuard, source string, loaded os.FileInfo) (*security.RootProtection, error) {
 	protection, err := security.BindConfigProtection(source, loaded)
 	if err != nil {

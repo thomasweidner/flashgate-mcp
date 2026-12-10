@@ -299,6 +299,45 @@ func TestProfileWireAdmission(t *testing.T) {
 	}
 }
 
+func TestProfileWireRejectsCatalogFieldOverflowWithValidEnvelopeBudget(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		version  string
+		profile  string
+		readOnly bool
+	}{
+		{protocol.ProtocolVersion, "read", true},
+		{string(execution.MCP20260728), "write", false},
+	} {
+		t.Run(test.version, func(t *testing.T) {
+			_, view := effectiveFixtureCatalog(t, test.readOnly, wireFileLimit, test.version)
+			fixture, err := profileWireFixtures.ReadFile("testdata/mcp/" + test.version + "-" + test.profile + ".json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var budgets activationBudgets
+			if err := json.Unmarshal([]byte(wireBudgetManifest), &budgets); err != nil {
+				t.Fatal(err)
+			}
+			class := "catalog-" + test.profile
+			entry := budgets.Classes[class]
+			if entry.Catalog == nil || entry.Catalog.MaxNameBytes <= 1 {
+				t.Fatal("fixture has no measured tool-name budget")
+			}
+			entry.Catalog.MaxNameBytes = 1
+			budgets.Classes[class] = entry
+			data, err := json.Marshal(budgets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkProfileWire(view, test.version, test.profile, fixture, data); err == nil ||
+				!strings.Contains(err.Error(), "catalog name bytes") {
+				t.Fatalf("profile activation accepted a catalog above its aggregate name budget: %v", err)
+			}
+		})
+	}
+}
+
 func TestProfileWireRejectsMissingAndOverBudgetBindings(t *testing.T) {
 	const name = "read"
 	const path = "production/" + protocol.ProtocolVersion + "/" + name + "/stdio-lf"
@@ -349,6 +388,92 @@ func TestProfileWireRejectsMissingAndOverBudgetBindings(t *testing.T) {
 			fixtureBytes, _ := json.Marshal(snapshot)
 			if err := checkProfileWire(view, protocol.ProtocolVersion, name, fixtureBytes, budgetBytes); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestProfileWireRejectsInconsistentEffectiveFixtures(t *testing.T) {
+	const profile = "read"
+	const version = protocol.ProtocolVersion
+	_, view := effectiveFixtureCatalog(t, true, wireFileLimit, version)
+	fixture, err := profileWireFixtures.ReadFile("testdata/mcp/" + version + "-" + profile + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkProfileWire(view, "unbound", profile, fixture, []byte(wireBudgetManifest)); err == nil ||
+		err.Error() != "wire binding differs from the effective composition" {
+		t.Fatalf("mismatched composition returned %v", err)
+	}
+	for _, test := range []struct {
+		name, want string
+		change     func(*testing.T, *activationBudgets, *wireSnapshot)
+	}{
+		{"missing entry instruction limit", "missing binding for instruction-free initialization", func(_ *testing.T, b *activationBudgets, _ *wireSnapshot) {
+			class := b.Cases["initialize///entry"].Class
+			entry := b.Classes[class]
+			entry.Instructions = nil
+			b.Classes[class] = entry
+		}},
+		{"missing catalog field limits", "missing catalog field limits", func(_ *testing.T, b *activationBudgets, _ *wireSnapshot) {
+			entry := b.Classes["catalog-read"]
+			entry.Catalog = nil
+			b.Classes["catalog-read"] = entry
+		}},
+		{"missing result inventory", "profile catalog or fixture inventory differs", func(_ *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			delete(s.Calls, "read_file")
+		}},
+		{"unmeasured tool definition", "unmeasured tool definition", func(t *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			var listing struct {
+				Tools []protocol.Tool `json:"tools"`
+			}
+			if err := json.Unmarshal(s.ToolsList, &listing); err != nil || len(listing.Tools) == 0 {
+				t.Fatalf("load fixture catalog: %v", err)
+			}
+			listing.Tools[0].Description = "Changed."
+			data, err := json.Marshal(listing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.ToolsList = data
+		}},
+		{"duplicate reference response", "duplicate reference response", func(t *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			rows := s.OperationCases["read_file"]
+			for i := range rows {
+				if rows[i].Fixture == "reference" {
+					rows[i].Response = json.RawMessage("{}")
+					return
+				}
+			}
+			t.Fatal("read_file fixture has no reference response")
+		}},
+		{"extra unbound result", "incomplete profile result fixtures", func(_ *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			s.Calls["read_file"]["unbound"] = json.RawMessage("{}")
+		}},
+		{"invalid denial result", "invalid profile result fixture tools/call/read_file/error/denied", func(_ *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			s.Calls["read_file"]["denied"] = json.RawMessage("[]")
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var budgets activationBudgets
+			var snapshot wireSnapshot
+			if err := json.Unmarshal([]byte(wireBudgetManifest), &budgets); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(fixture, &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			test.change(t, &budgets, &snapshot)
+			budgetBytes, err := json.Marshal(budgets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixtureBytes, err := json.Marshal(snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := checkProfileWire(view, version, profile, fixtureBytes, budgetBytes); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("profile wire check returned %v, want %q", err, test.want)
 			}
 		})
 	}

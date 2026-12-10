@@ -184,8 +184,8 @@ if [[ "${FG_LEAK_VALIDATION_ONLY:-0}" != 1 ]]; then
         exit 1
     }
     coverage_dir="$output_dir/coverage-linux"
-    pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 \
-        -PlatformName linux -MinimumCoverage 90 -OutputRoot "$coverage_dir" \
+    python3 -B scripts/check-coverage-baseline.py --pwsh pwsh --platform linux \
+        --summary "$coverage_dir/linux/summary.json" \
         >"$logs_dir/product-coverage.log" 2>&1
     coverage_total="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["total_coverage_percent"])' \
         "$coverage_dir/linux/summary.json")"

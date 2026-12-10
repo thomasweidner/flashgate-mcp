@@ -16,6 +16,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+from test_coverage_baseline import CoverageBaselineTests
+
 spec = importlib.util.spec_from_file_location('validation', Path(__file__).with_name('validation.py'))
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
@@ -421,7 +423,9 @@ class ValidationTests(unittest.TestCase):
     def test_resume_recognizes_only_declared_run_local_outputs(self):
         prior, next_run = self.work / 'prior', self.work / 'next'
         fixtures = [('shell-fixtures', '-WorkingPath', ''), ('snapshot-fixtures', '-WorkingPath', ''),
-                    ('coverage', '-OutputRoot', 'coverage'), ('mcp', '-report', 'mcp.md')]
+                    ('coverage', '-OutputRoot', 'coverage'),
+                    ('coverage', '--summary', f'coverage/{v.platform.system().lower()}/summary.json'),
+                    ('mcp', '-report', 'mcp.md')]
         for name, option, relative in fixtures:
             with self.subTest(gate=name):
                 original = {'name': name, 'argv': ['tool', option, str(prior / relative)]}
@@ -1637,6 +1641,44 @@ func TestPublisherConsumer(t *testing.T) {
         with self.assertRaisesRegex(v.Hold, 'bound candidate'):
             v.verify_evidence_results({**proof, 'mode': 'FAST'}, current, steps, scopes=scopes)
 
+    def test_coverage_plan_binds_the_baseline_and_native_inventory(self):
+        for path in ('scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py',
+                     'scripts/coverage-baseline.json', 'scripts/test_coverage_baseline.py'):
+            self.assertEqual(v.path_scope(path), 'validation-infrastructure')
+        project = Path(__file__).resolve().parents[1]
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        changed = 'internal/fs/write.go'
+        revision = 'a' * 40
+        rows = v.plan('CANDIDATE', [changed], project, self.work, tools,
+                      scopes={changed: 'product'}, source_base=revision)
+        coverage = [row for row in rows if row['name'] == 'coverage']
+        self.assertEqual(len(coverage), 1)
+        system = v.platform.system()
+        platform = system.lower()
+        directory = self.work / 'coverage' / platform
+        self.assertEqual(coverage[0]['argv'], [
+            sys.executable, '-B', 'scripts/check-coverage-baseline.py', '--pwsh', 'pwsh',
+            '--platform', platform, '--summary', str(directory / 'summary.json'), '--base-revision', revision,
+        ])
+
+    def test_coverage_capture_binds_native_inventory_before_final_verification(self):
+        run = self.work
+        system = v.platform.system()
+        result = self.gate_fixture(run, 'coverage')
+        name = f'coverage/{system.lower()}/inventory-{"c" * 32}/expected.out'
+        profile = run / name
+        profile.parent.mkdir()
+        profile.write_bytes(b'original native inventory')
+        result['artifacts'] = v.capture_gate_artifacts(run, result, system)
+        self.assertEqual(dict(result['artifacts'])[name], v.digest(profile))
+
+        proof = {'platform': system, 'artifacts': v.artifact_inventory(run)}
+        v.verify_gate_artifacts(result, proof)
+        profile.write_bytes(b'changed native inventory')
+        proof['artifacts'] = v.artifact_inventory(run)
+        with self.assertRaisesRegex(v.Hold, 'Gate artifact binding differs: coverage'):
+            v.verify_gate_artifacts(result, proof)
+
     def test_integration_workflow_and_merge_readback_are_bound(self):
         workflow = Path(__file__).resolve().parents[1] / v.CI_WORKFLOW
         contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.digest(workflow), 0o644]]})
@@ -1645,7 +1687,8 @@ func TestPublisherConsumer(t *testing.T) {
         source = workflow.read_text(encoding='utf-8')
         for gate in ('pull_request:', 'Project quality (exact PR head)', 'Test (${{ matrix.platform }})',
                      'name: Lint', 'go test -race -json ./...', 'python -B scripts/test-validation.py',
-                     'minimum_coverage: "90.0"', 'scripts/Test-GoCoverage.ps1', 'go run -mod=vendor ./cmd/mcpcheck',
+                     'scripts/check-coverage-baseline.py', '--base-revision "$COVERAGE_BASE"', '--revision "$GITHUB_SHA"',
+                     'go run -mod=vendor ./cmd/mcpcheck',
                      'go vet ./...', 'golangci-lint run', 'smoke-startup-negative.ps1', 'smoke-startup-negative.sh'):
             self.assertIn(gate, source)
         self.assertEqual(source.count('git cat-file -p HEAD'), 2)
@@ -1653,6 +1696,11 @@ func TestPublisherConsumer(t *testing.T) {
         _, _, jobs_source = source.partition('\njobs:\n')
         project_quality, _, rest = jobs_source.partition('\n  test:\n')
         platform, _, _ = rest.partition('\n  lint:\n')
+        coverage = platform.split('      - name: Test with coverage\n', 1)[1].split('      - name:', 1)[0]
+        self.assertEqual(coverage.count('scripts/Test-GoCoverage.ps1'), 1)
+        self.assertIn('-MinimumCoverage 95 -MinimumPackageCoverage 90', coverage)
+        self.assertLess(coverage.index('scripts/Test-GoCoverage.ps1'), coverage.index('scripts/check-coverage-baseline.py'))
+        self.assertNotIn('--pwsh', coverage)
         fixture_name = '      - name: Bind Windows configuration fixtures to the runner profile\n'
         docs_name = '      - name: Validate documentation consistency\n'
         platform_docs = '      - name: Validate documentation inventory, names, language, and links\n'

@@ -18,6 +18,55 @@ type rootProbeSnapshot struct {
 	limits resource.Limits
 }
 
+func TestDispatcherRejectsUnsupportedRootPublicationClaims(t *testing.T) {
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	_, session, _ := sessionFixture(t, nil)
+	policy, _ := fixturePolicy(t, session, profile)
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	read, err := profile.Catalog().NewRequirement(capability.FilesRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := Registration[probe, string]{
+		ID: CurrentProcess, Identity: Identity{Account: "fixture", Binding: "root-claims"},
+		Backend: catalogDomainBackend[probe]{}, Operations: []OperationKey{declaration.Key},
+	}
+	for _, test := range []struct {
+		name string
+		kind ResourceKind
+		use  RootUse
+		want bool
+	}{
+		{"no operands", "", RootUse{Discoverable: true}, false},
+		{"unknown disclosure", Filesystem, RootUse{Discoverable: true, Fields: 1 << 15}, false},
+		{"working directory", WorkingDirectory, RootUse{Discoverable: true}, false},
+		{"unbacked write claim", Filesystem, RootUse{Discoverable: true, Write: true}, false},
+		{"conflicting exclusion", Filesystem, RootUse{Discoverable: true, Excluded: true}, false},
+		{"explicit exclusion", WorkingDirectory, RootUse{Excluded: true}, true},
+		{"declared read access", Filesystem, RootUse{Discoverable: true, Read: true, Fields: config.RootMaxScanSize}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			claim := declaration
+			claim.RootUse = test.use
+			if test.kind != "" {
+				claim.Operands = []OperandRequirement{{Kind: test.kind, Role: Single, Requirement: read}}
+			}
+			routes := fixtureRoutes(claim)
+			routes.RootResource = &rootProbeSnapshot{}
+			dispatcher, err := NewDispatcher(policy, CurrentProcess, routes, backend)
+			if !test.want {
+				if dispatcher != nil || !errors.Is(err, ErrMismatch) {
+					t.Fatalf("unsupported root claim escaped declaration binding: %v", err)
+				}
+				return
+			}
+			if err != nil || dispatcher == nil || !dispatcher.CatalogRoute().Eligible(claim.Key) {
+				t.Fatalf("declared operation was not eligible: %v", err)
+			}
+		})
+	}
+}
+
 func (s *rootProbeSnapshot) AccessForRoot(root config.RootID) (capability.Set, resource.Limits, error) {
 	set, ok := s.rights[root]
 	if !ok {

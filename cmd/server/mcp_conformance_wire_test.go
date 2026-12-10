@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,9 +16,101 @@ import (
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
+
+func TestMCPConformanceMutationResultBudgetPrecedesEffects(t *testing.T) {
+	tests := []struct {
+		tool string
+		args string
+	}{
+		{"write_file", `{"root_id":"work","path":"new.txt","content":"new"}`},
+		{"create_directory", `{"root_id":"work","path":"new-directory"}`},
+		{"delete_path", `{"root_id":"work","path":"seed.txt"}`},
+		{"copy_path", `{"source_root_id":"work","target_root_id":"work","source":"seed.txt","target":"new.txt"}`},
+		{"move_path", `{"source_root_id":"work","target_root_id":"work","source":"seed.txt","target":"new.txt"}`},
+	}
+	for _, version := range mcpConformanceVersions {
+		t.Run(version, func(t *testing.T) {
+			registry, _, root := mcpEffectiveRegistry(t, false, wireFileLimit, fs.DefaultLimits(), version)
+			router := mcpRouter(registry, version == revision.Stateless)
+			before := fixtureEntryNames(t, root)
+			for _, test := range tests {
+				t.Run(test.tool, func(t *testing.T) {
+					checkMCPResultBudgetRefusal(t, router, version, test.tool, test.args, 80)
+					if after := fixtureEntryNames(t, root); !slices.Equal(before, after) {
+						t.Fatalf("refusal changed the fixture entries: %v, want %v", after, before)
+					}
+					data, err := os.ReadFile(filepath.Join(root, "seed.txt"))
+					if err != nil || string(data) != "seed" {
+						t.Fatalf("refusal changed the seed: %q, %v", data, err)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestMCPConformanceReadResultBudgetWithholdsSuccessData(t *testing.T) {
+	tests := []struct {
+		tool string
+		args string
+	}{
+		{"list_directory", `{"root_id":"work","path":"."}`},
+		{"read_file", `{"root_id":"work","path":"seed.txt"}`},
+		{"get_path_info", `{"root_id":"work","path":"seed.txt"}`},
+		{"list_roots", `{}`},
+		{"get_root_info", `{"root_id":"work"}`},
+	}
+	for _, version := range mcpConformanceVersions {
+		t.Run(version, func(t *testing.T) {
+			registry, _, _ := mcpEffectiveRegistry(t, true, wireFileLimit, fs.DefaultLimits(), version)
+			r := mcpRouter(registry, version == revision.Stateless)
+			for _, test := range tests {
+				t.Run(test.tool, func(t *testing.T) {
+					checkMCPResultBudgetRefusal(t, r, version, test.tool, test.args, 1)
+				})
+			}
+		})
+	}
+}
+
+func checkMCPResultBudgetRefusal(t *testing.T, r *router.Router, version, tool, args string, limit int64) {
+	t.Helper()
+	params := `{"name":` + strconv.Quote(tool) + `,"arguments":` + args + `}`
+	ctx := resource.WithResultLimit(t.Context(), limit)
+	response := mcpOperationWire(t, ctx, r, strings.NewReader(mcpRequest("tools/call", params, version)), version)
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(response["result"], &envelope); err != nil ||
+		string(response["id"]) != "1" || response["error"] != nil {
+		t.Fatalf("expected a correlated tool refusal: %v", err)
+	}
+	mcpCheckRevisionResult(t, envelope, version, false)
+	result, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, envelope))
+	if err != nil || !result.IsError || envelope["structuredContent"] != nil {
+		t.Fatalf("expected a tool refusal without success data: %v", err)
+	}
+	body, ok := result.TextContent.(map[string]any)
+	if !ok || len(body) != 2 || body["category"] != "limit_exceeded" || body["message"] != "filesystem error: limit exceeded" {
+		t.Fatalf("unexpected result-budget refusal: %v", body)
+	}
+}
+
+func fixtureEntryNames(t *testing.T, root string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
 
 func TestMCPConformanceWireNegatives(t *testing.T) {
 	t.Run("read-file-encoding", verifyReadFileEncoding)

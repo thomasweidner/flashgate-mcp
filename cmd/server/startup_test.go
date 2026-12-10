@@ -13,6 +13,7 @@ import (
 
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/diagnostics"
+	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
@@ -314,6 +315,61 @@ func TestRunWithIORejectsInvalidBootstrapDependenciesWithoutPanic(t *testing.T) 
 	}
 }
 
+func TestRunWithIOStopsTheUnstartedAuditLifecycleWhenStartupFails(t *testing.T) {
+	t.Parallel()
+
+	profileError := errors.New("profile admission refused")
+	for _, test := range []struct {
+		name        string
+		admission   error
+		category    config.ErrorCategory
+		wantServers int
+	}{
+		{"profile refused", profileError, config.CategoryInvalidProfile, 0},
+		{"typed nil server", nil, config.CategoryStartupFailed, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := writeConfig(t, configDocument(t, t.TempDir(), ""))
+			dependencies := defaultBootstrapDependencies(path)
+			starts, stops, servers := 0, 0, 0
+			registry := tools.NewRegistry()
+			dependencies.newToolRegistry = func(*roots.Registry, config.Config, *diagnostics.Logger) (*tools.Registry, startAudit, error) {
+				lifecycle := startAudit{start: func() { starts++ }, stop: func() { stops++ }}
+				return registry, lifecycle, nil
+			}
+			dependencies.admitTools = func(current *tools.Registry) error {
+				if current != registry {
+					t.Fatal("startup used a different registry during admission")
+				}
+				return test.admission
+			}
+			dependencies.newRouter = func(string, string, *tools.Registry) *router.Router {
+				if test.admission != nil {
+					t.Fatal("startup created a router after refusing the profile")
+				}
+				return &router.Router{}
+			}
+			dependencies.newServer = func(io.Reader, io.Writer, *router.Router, server.Options) runnableServer {
+				servers++
+				var unavailable *stubRunnableServer
+				return unavailable
+			}
+			var stdout, stderr bytes.Buffer
+			err := runWithIO(t.Context(), strings.NewReader(""), &stdout, &stderr, dependencies)
+			if category, ok := config.CategoryOf(err); !ok || category != test.category {
+				t.Fatalf("startup category = %q, error = %v", category, err)
+			}
+			if test.admission != nil && !errors.Is(err, test.admission) {
+				t.Fatalf("startup lost its underlying admission refusal: %v", err)
+			}
+			if starts != 0 || stops != 1 || servers != test.wantServers || stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("failed startup produced %d starts, %d stops, %d servers and %d/%d output bytes",
+					starts, stops, servers, stdout.Len(), stderr.Len())
+			}
+		})
+	}
+}
+
 func TestCategorizeRootError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -332,6 +388,33 @@ func TestCategorizeRootError(t *testing.T) {
 		if !ok || category != test.category {
 			t.Fatalf("error %v: expected %s, got %s", test.err, test.category, category)
 		}
+	}
+}
+
+func TestRuntimeToolCompositionRefusesMissingRootsBeforeStartingAudit(t *testing.T) {
+	t.Parallel()
+	path := writeConfig(t, configDocument(t, t.TempDir(), "[audit]\nenabled = true\n"))
+	cfg, err := config.Load(config.Source{Role: config.Direct, Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := cfg.Audit()
+	if !settings.Enabled || settings.Binding == "" || settings.Path == "" {
+		t.Fatal("fixture did not bind an enabled native audit sink")
+	}
+	if registry, err := createToolRegistry(nil, cfg.Files().MaxFileSize(), cfg.Profile()); registry != nil || !errors.Is(err, execution.ErrMismatch) {
+		t.Fatalf("plain tool composition published an unbound catalog: %v", err)
+	}
+	if application, lifecycle, err := createRuntimeApplication(nil, cfg, nil, false); application != nil ||
+		lifecycle.start != nil || lifecycle.stop != nil || !errors.Is(err, execution.ErrMismatch) {
+		t.Fatalf("composition without audit published unbound runtime state: %v", err)
+	}
+	if registry, lifecycle, err := createRuntimeToolRegistry(nil, cfg, nil); registry != nil ||
+		lifecycle.start != nil || lifecycle.stop != nil || !errors.Is(err, execution.ErrMismatch) {
+		t.Fatalf("audited composition published a catalog or lifecycle without a bound root: %v", err)
+	}
+	if _, err := os.Stat(settings.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unbound runtime created its audit store: %v", err)
 	}
 }
 

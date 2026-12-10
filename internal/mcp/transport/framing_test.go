@@ -79,6 +79,56 @@ type errorWriter struct{ err error }
 
 func (w errorWriter) Write([]byte) (int, error) { return 0, w.err }
 
+func TestResponseWriterPropagatesFailureAtPayloadAndDelimiter(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name  string
+		delta int
+	}{
+		{"payload exceeds buffer", 1},
+		{"delimiter follows full buffer", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fault := errors.New("fixture write failure")
+			writer := &recordingErrorWriter{err: fault}
+			transport := New(strings.NewReader(""), writer)
+			payload := strings.Repeat("x", transport.out.Size()+test.delta-2)
+			want := "\"" + payload + "\""
+			err := transport.WriteMessageContext(t.Context(), payload)
+			if !errors.Is(err, fault) || writer.writes != 1 || string(writer.payload) != want {
+				t.Fatalf("failed response: writes = %d, bytes = %d, err = %v", writer.writes, len(writer.payload), err)
+			}
+		})
+	}
+}
+
+type recordingErrorWriter struct {
+	err     error
+	writes  int
+	payload []byte
+}
+
+func (w *recordingErrorWriter) Write(payload []byte) (int, error) {
+	w.writes++
+	w.payload = bytes.Clone(payload)
+	return 0, w.err
+}
+
+func TestResponseEncodingFailureLeavesTheNextFrameIntact(t *testing.T) {
+	t.Parallel()
+	var wire bytes.Buffer
+	transport := New(strings.NewReader(""), &wire)
+	if err := transport.WriteMessageContext(t.Context(), map[string]any{"invalid": make(chan int)}); !errors.Is(err, ErrResponseEncoding) || wire.Len() != 0 {
+		t.Fatalf("unencodable response reached the transport: len = %d, error = %v", wire.Len(), err)
+	}
+	if err := transport.WriteMessageContext(t.Context(), map[string]string{"result": "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	if wire.String() != "{\"result\":\"ok\"}\n" {
+		t.Fatalf("encoding failure changed the next frame: %q", wire.String())
+	}
+}
+
 func FuzzSTDIOFrame(f *testing.F) {
 	f.Add([]byte("abc\r\n"), uint16(5))
 	f.Add([]byte("abc"), uint16(5))

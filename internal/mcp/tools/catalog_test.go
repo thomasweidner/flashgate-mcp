@@ -108,6 +108,212 @@ func TestCatalogAdmissionAndInvocationShareExactViews(t *testing.T) {
 	testCatalogAdmissionAndInvocation(t, "", protocol.ToolAnnotations{})
 }
 
+func TestCatalogRequiresAnOutcomeForEveryDeclaredOperationAndResult(t *testing.T) {
+	first := execution.OperationKey{Name: "fixture.inspect", Variant: "first"}
+	second := execution.OperationKey{Name: "fixture.inspect", Variant: "second"}
+	const alternate = "alternate"
+	metadata := &resultTestTool{
+		testTool: testTool{name: "fixture_inspect", inputSchema: map[string]any{"type": "object"}},
+		contract: metadataContract(defaultVariant, alternate),
+	}
+	representation := CatalogRepresentation{
+		Support: CatalogSupport{Revision: execution.MCP20251125, Backend: execution.CurrentProcess,
+			Origin: execution.InheritedSTDIO, Platform: runtime.GOOS},
+		Metadata: metadata, Variants: []execution.OperationKey{first, second},
+	}
+	bind := func(handlers.Context) (execution.CatalogContext, error) {
+		t.Fatal("registration entered the request binder")
+		return execution.CatalogContext{}, execution.ErrMismatch
+	}
+	validate := func(*CatalogView) error {
+		t.Fatal("registration entered the activation validator")
+		return execution.ErrMismatch
+	}
+	for _, test := range []struct {
+		name     string
+		outcomes []CatalogOutcome
+		want     bool
+	}{
+		{"operation omitted", []CatalogOutcome{{first, defaultVariant}, {first, alternate}}, false},
+		{"result omitted", []CatalogOutcome{{first, defaultVariant}, {second, defaultVariant}}, false},
+		{"complete contract", []CatalogOutcome{{first, defaultVariant}, {second, alternate}}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			selected := representation
+			selected.Outcomes = test.outcomes
+			registry, err := NewCatalog(bind, validate, &CatalogTool{
+				Representations: []CatalogRepresentation{selected},
+				Handle: func(handlers.Context, execution.CatalogInvocation, json.RawMessage) (ToolResult, error) {
+					t.Fatal("registration called the tool handler")
+					return ToolResult{}, execution.ErrMismatch
+				},
+			})
+			if test.want {
+				if err != nil || registry == nil || !registry.IsCatalog() {
+					t.Fatalf("complete tool result contract was denied: %v", err)
+				}
+			} else if registry != nil || !errors.Is(err, execution.ErrMismatch) {
+				t.Fatalf("incomplete tool result contract was admitted: %v", err)
+			}
+		})
+	}
+}
+
+func TestCatalogWithholdsItsViewWhenTheTrustedRequestBinderFails(t *testing.T) {
+	key := execution.OperationKey{Name: "fixture.inspect", Variant: execution.DefaultVariant}
+	metadata := &testTool{name: "fixture_inspect", inputSchema: map[string]any{"type": "object"}}
+	bindCalls := 0
+	registry, err := NewCatalog(func(handlers.Context) (execution.CatalogContext, error) {
+		bindCalls++
+		return execution.CatalogContext{}, errors.New("private binder detail")
+	}, func(*CatalogView) error {
+		t.Error("an unbound view reached the activation validator")
+		return nil
+	}, &CatalogTool{
+		Representations: []CatalogRepresentation{{
+			Support: CatalogSupport{Revision: execution.MCP20251125, Backend: execution.CurrentProcess,
+				Origin: execution.InheritedSTDIO, Platform: runtime.GOOS},
+			Metadata: metadata, Variants: []execution.OperationKey{key}, Outcomes: []CatalogOutcome{{key, defaultVariant}},
+		}},
+		Handle: func(handlers.Context, execution.CatalogInvocation, json.RawMessage) (ToolResult, error) {
+			t.Error("an unbound view reached a tool handler")
+			return ToolResult{}, execution.ErrMismatch
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Activate(); !errors.Is(err, execution.ErrMismatch) || bindCalls != 0 {
+		t.Fatalf("activation without ingress contexts = %v, binder calls = %d", err, bindCalls)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, test := range []struct {
+		name    string
+		context context.Context
+		want    error
+		calls   int
+	}{
+		{"absent request context", nil, execution.ErrMismatch, 0},
+		{"cancelled request context", cancelled, context.Canceled, 0},
+		{"trusted binder error", t.Context(), execution.ErrMismatch, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := handlers.Context{Context: test.context, ProtocolVersion: string(execution.MCP20251125)}
+			view, err := registry.PrepareView(ctx)
+			if view != nil || !errors.Is(err, test.want) || bindCalls != test.calls || len(registry.List()) != 0 {
+				t.Fatalf("unbound request exposed a catalog view: %v, binder calls = %d", err, bindCalls)
+			}
+			if err.Error() != test.want.Error() {
+				t.Fatal("catalog view exposed a private binder error")
+			}
+		})
+	}
+}
+
+func TestCatalogViewRequiresSupportedRoutesAndDeclaredOperations(t *testing.T) {
+	t.Parallel()
+	catalog, err := capability.NewCatalog(capability.BaseDefinitions()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := config.BindEffectiveProfile("reader", catalog, capability.RiskRead, capability.FilesRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifecycle, err := execution.NewRuntime("catalog-support-proof")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, actor, err := execution.BindDirectSTDIO(lifecycle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := execution.NewPolicyBinding(lifecycle, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err = session.WithPolicy(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := execution.OperationKey{Name: "fixture.inspect", Variant: execution.DefaultVariant}
+	operation, err := catalog.NewOperation(capability.RiskRead, capability.FilesRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := execution.Routes[execution.VariantID]{
+		Declarations: []execution.Declaration{{Key: key, Operation: operation}},
+		Key:          func(execution.VariantID) execution.OperationKey { return key },
+		Resolve:      func(context.Context, execution.VariantID) ([]execution.Resource, error) { return nil, nil },
+	}
+	backend := catalogFixtureBackend(func(context.Context, execution.Invocation[execution.VariantID]) (execution.Completion[string], error) {
+		t.Fatal("catalog preparation entered the backend")
+		return execution.Completion[string]{}, nil
+	})
+	dispatcher, err := execution.NewDispatcher(policy, execution.CurrentProcess, routes,
+		execution.Registration[execution.VariantID, string]{
+			ID: execution.CurrentProcess, Identity: actor, Backend: backend, Operations: routes.OperationKeys(),
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bind := func(ctx handlers.Context) (execution.CatalogContext, error) {
+		request, err := session.Request(execution.Protocol(ctx.ProtocolVersion), 4096)
+		if err != nil {
+			return execution.CatalogContext{}, err
+		}
+		return dispatcher.CatalogContext(request)
+	}
+	metadata := &testTool{name: "fixture_inspect", inputSchema: map[string]any{"type": "object"}}
+	for _, test := range []struct {
+		name           string
+		route          execution.CatalogRouteID
+		representation execution.RepresentationID
+		key            execution.OperationKey
+		count          int
+		wantErr        error
+	}{
+		{"unlinked route", "unlinked", "", key, 0, nil},
+		{"unsupported representation", "", "unbound", key, 0, nil},
+		{"undeclared operation", "", "", execution.OperationKey{Name: "fixture.unbound", Variant: execution.DefaultVariant}, 0, execution.ErrMismatch},
+		{"complete binding", "", "", key, 1, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			registry, err := NewCatalog(bind, func(view *CatalogView) error {
+				if len(view.List()) != test.count {
+					t.Errorf("activation validated %d tools, want %d", len(view.List()), test.count)
+				}
+				return nil
+			}, &CatalogTool{
+				Route: test.route,
+				Representations: []CatalogRepresentation{{
+					Support: CatalogSupport{Revision: execution.MCP20251125, Backend: execution.CurrentProcess,
+						Origin: execution.InheritedSTDIO, Platform: runtime.GOOS, Representation: test.representation},
+					Metadata: metadata, Variants: []execution.OperationKey{test.key},
+					Outcomes: []CatalogOutcome{{test.key, defaultVariant}},
+				}},
+				Handle: func(handlers.Context, execution.CatalogInvocation, json.RawMessage) (ToolResult, error) {
+					t.Fatal("catalog activation entered the tool handler")
+					return ToolResult{}, nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := handlers.Context{Context: t.Context(), ProtocolVersion: string(execution.MCP20251125)}
+			err = registry.Activate(ctx)
+			if !errors.Is(err, test.wantErr) || len(registry.List()) != test.count {
+				t.Fatalf("catalog activation = %v, visible tools = %d, want %v and %d",
+					err, len(registry.List()), test.wantErr, test.count)
+			}
+			if _, found := registry.Get(metadata.Name()); found != (test.count == 1) {
+				t.Fatal("visible catalog and tool lookup disagree")
+			}
+		})
+	}
+}
+
 func TestCatalogAnnotationIndependentAuthorization(t *testing.T) {
 	for bits := range 1 << 4 {
 		hints := protocol.ToolAnnotations{

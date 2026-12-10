@@ -165,3 +165,43 @@ func TestLinuxConfigurationDirectoryAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxConfigReaderWithholdsTheDocumentOnNativeDescriptorFailure(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, defaultFileName)
+	contents := documentWithRoot(t, root)
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name  string
+		flag  int
+		close bool
+	}{
+		{"unreadable descriptor", os.O_WRONLY, false},
+		{"closed descriptor", os.O_RDONLY, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			file, err := os.OpenFile(path, test.flag, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = file.Close() })
+			if test.close {
+				if err := file.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			document, err := readLinuxConfig(file)
+			assertCategory(t, err, CategoryUntrustedConfig)
+			if document.data != nil || document.info != nil {
+				t.Fatal("configuration reader returned a partial trusted document")
+			}
+		})
+	}
+	cfg, err := Load(Source{Role: Direct, Path: path})
+	if err != nil || cfg.sourceInfo == nil || cfg.sourcePath != path {
+		t.Fatalf("configuration could not be loaded through a fresh descriptor: %v", err)
+	}
+}

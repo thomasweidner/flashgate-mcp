@@ -9,6 +9,10 @@ param(
     [double]$MinimumCoverage = 0.0,
 
     [Parameter()]
+    [ValidateRange(0.0, 100.0)]
+    [double]$MinimumPackageCoverage = 0.0,
+
+    [Parameter()]
     [ValidateNotNullOrEmpty()]
     [string]$OutputRoot = 'build/coverage'
 )
@@ -24,6 +28,11 @@ $exitCode = 1
 $totalCoverage = $null
 $coveredStatements = $null
 $totalStatements = $null
+$packageCoverage = $null
+$expectedProfileHash = $null
+$coverageProfileHash = $null
+$nativeBuild = $null
+$sourceRevision = $null
 $errorMessage = $null
 $coverageProfile = $null
 $textReport = $null
@@ -72,6 +81,135 @@ function Get-OutputTail {
     return (($lines | Select-Object -Last $LineCount) -join [Environment]::NewLine)
 }
 
+function Get-ExpectedCoverageProfile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$OutputPath,
+        [Parameter(Mandatory)][string]$CoverageSelection,
+        [Parameter(Mandatory)][string]$ProductRoot
+    )
+
+    $inventoryRoot = Join-Path $OutputPath ('inventory-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($inventoryRoot)
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = (Get-Command -Name go -CommandType Application -TotalCount 1).Path
+    $info.WorkingDirectory = (Get-Location).ProviderPath
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.Environment['GOCOVERDIR'] = $inventoryRoot
+    $info.Environment['GOTMPDIR'] = $inventoryRoot
+    foreach ($arg in @('run', '-cover', '-covermode=atomic', "-coverpkg=$CoverageSelection", $ProductRoot, '--version')) {
+        $info.ArgumentList.Add($arg)
+    }
+
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $info
+    try {
+        if (-not $process.Start()) {
+            throw 'The Go coverage inventory process could not start.'
+        }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(300000)) {
+            $process.Kill($true)
+            [void]$process.WaitForExit(5000)
+            throw 'The Go coverage inventory process exceeded five minutes.'
+        }
+        $versionOutput = $stdout.GetAwaiter().GetResult()
+        $diagnostics = $stderr.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) {
+            throw "The Go coverage inventory failed with exit code $($process.ExitCode).$([Environment]::NewLine)$diagnostics"
+        }
+        [IO.File]::WriteAllText((Join-Path $inventoryRoot 'version.log'), $versionOutput, [Text.UTF8Encoding]::new($false))
+    }
+    finally {
+        $process.Dispose()
+    }
+
+    $profilePath = Join-Path $inventoryRoot 'expected.out'
+    $messages = @(& go tool covdata textfmt "-i=$inventoryRoot" "-o=$profilePath" 2>&1)
+    $code = $LASTEXITCODE
+    if ($code -ne 0 -or -not [IO.File]::Exists($profilePath)) {
+        $tail = Get-OutputTail -Output $messages
+        throw "The Go coverage inventory did not produce a profile (exit code $code).$([Environment]::NewLine)$tail"
+    }
+    return $profilePath
+}
+
+function Read-ProductCoverageProfile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProfilePath,
+        [Parameter(Mandatory)][Collections.Generic.HashSet[string]]$ProductPackages
+    )
+
+    $blocks = [Collections.Generic.Dictionary[string, long[]]]::new([StringComparer]::Ordinal)
+    $packages = [Collections.Generic.Dictionary[string, long[]]]::new([StringComparer]::Ordinal)
+    foreach ($package in $ProductPackages) {
+        $packages.Add($package, [long[]]@(0, 0))
+    }
+
+    $readHeader = $false
+    foreach ($line in [IO.File]::ReadLines($ProfilePath)) {
+        if (-not $readHeader) {
+            if ($line -cne 'mode: atomic') {
+                throw 'Expected an atomic coverage profile header.'
+            }
+            $readHeader = $true
+            continue
+        }
+
+        $match = [regex]::Match(
+            $line,
+            '^(?<file>.+/[^/]+\.go):(?<range>(?<startLine>[1-9][0-9]*)\.(?<startColumn>[1-9][0-9]*),(?<endLine>[1-9][0-9]*)\.(?<endColumn>[1-9][0-9]*)) (?<statements>[0-9]+) (?<count>[0-9]+)$'
+        )
+        if (-not $match.Success) {
+            throw 'Unexpected coverage profile entry.'
+        }
+
+        $startLine = [long]::Parse($match.Groups['startLine'].Value)
+        $startColumn = [long]::Parse($match.Groups['startColumn'].Value)
+        $endLine = [long]::Parse($match.Groups['endLine'].Value)
+        $endColumn = [long]::Parse($match.Groups['endColumn'].Value)
+        if ($endLine -lt $startLine -or ($endLine -eq $startLine -and $endColumn -lt $startColumn)) {
+            throw 'Coverage profile contains a reversed block range.'
+        }
+
+        $file = $match.Groups['file'].Value
+        $package = $file.Substring(0, $file.LastIndexOf('/'))
+        if (-not $ProductPackages.Contains($package)) {
+            throw "Unexpected package in the coverage profile: $package"
+        }
+
+        $key = "$file`:$($match.Groups['range'].Value)"
+        $statements = [long]::Parse($match.Groups['statements'].Value)
+        $count = [long]::Parse($match.Groups['count'].Value)
+        $block = $null
+        $tally = $packages[$package]
+        if ($blocks.TryGetValue($key, [ref]$block)) {
+            if ($block[0] -ne $statements) {
+                throw "Inconsistent statement count in the coverage profile: $key"
+            }
+            if ($count -gt 0 -and $block[1] -eq 0) {
+                $block[1] = 1
+                $tally[0] += $statements
+            }
+            continue
+        }
+        $blocks.Add($key, [long[]]@($statements, [long]($count -gt 0)))
+        $tally[1] += $statements
+        if ($count -gt 0) {
+            $tally[0] += $statements
+        }
+    }
+
+    if ($blocks.Count -eq 0) {
+        throw 'The coverage profile contains no product statements.'
+    }
+    return [pscustomobject]@{ Blocks = $blocks; Packages = $packages }
+}
+
 try {
     $platformOutputRoot = Resolve-OutputPath -Path (
         Join-Path -Path $OutputRoot -ChildPath $PlatformName
@@ -85,6 +223,23 @@ try {
     $testLog = Join-Path $platformOutputRoot 'test.log'
     $summaryJson = Join-Path $platformOutputRoot 'summary.json'
     $packageInventory = Join-Path $platformOutputRoot 'product-packages.txt'
+
+    if (($PlatformName -eq 'windows' -and -not [OperatingSystem]::IsWindows()) -or
+        ($PlatformName -eq 'linux' -and -not [OperatingSystem]::IsLinux())) {
+        throw 'Coverage must run on its named native platform.'
+    }
+
+    $nativeArch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+        'X64' { 'amd64' }
+        'Arm64' { 'arm64' }
+        default { throw 'Coverage does not support this native architecture.' }
+    }
+    $goBuild = @(& go env GOOS GOARCH CGO_ENABLED 2>&1)
+    if ($LASTEXITCODE -ne 0 -or $goBuild.Count -ne 3 -or $goBuild[0] -cne $PlatformName -or
+        $goBuild[1] -cne $nativeArch -or $goBuild[2] -cnotmatch '^[01]$') {
+        throw 'Coverage Go build settings do not match the native platform.'
+    }
+    $nativeBuild = [ordered]@{ goos = $goBuild[0]; goarch = $goBuild[1]; cgo_enabled = $goBuild[2] }
 
     foreach ($file in @(
         $coverageProfile,
@@ -266,6 +421,7 @@ try {
         }
     }
 
+    $coverageProfileHash = (Get-FileHash -LiteralPath $coverageProfile -Algorithm SHA256).Hash.ToLowerInvariant()
     $coverageOutput = @(
         & go tool cover "-func=$coverageProfile" 2>&1
     )
@@ -312,53 +468,43 @@ try {
         [Globalization.CultureInfo]::InvariantCulture
     )
 
-    # A repository-wide test run repeats instrumented product blocks in the
-    # profile for each test package. Count each source block once, as cover does,
-    # and use the unrounded ratio for the hard minimum.
-    $coverageBlocks = [Collections.Generic.Dictionary[string, long[]]]::new([StringComparer]::Ordinal)
-    foreach ($line in [IO.File]::ReadLines($coverageProfile)) {
-        if ($line -eq 'mode: atomic') {
-            continue
-        }
-
-        $blockMatch = [regex]::Match(
-            $line,
-            '^(?<file>.+/[^/]+\.go):(?<range>\d+\.\d+,\d+\.\d+)\s+(?<statements>\d+)\s+(?<count>\d+)$'
-        )
-        if (-not $blockMatch.Success) {
-            throw "Unexpected coverage profile entry: $line"
-        }
-
-        $file = $blockMatch.Groups['file'].Value
-        $package = $file.Substring(0, $file.LastIndexOf('/'))
-        if (-not $productPackages.Contains($package)) {
-            throw "Unexpected package in the coverage profile: $package"
-        }
-
-        $key = "$file`:$($blockMatch.Groups['range'].Value)"
-        $statements = [long]::Parse($blockMatch.Groups['statements'].Value)
-        $count = [long]::Parse($blockMatch.Groups['count'].Value)
-        if ($coverageBlocks.ContainsKey($key)) {
-            if ($coverageBlocks[$key][0] -ne $statements) {
-                throw "Inconsistent statement count in the coverage profile: $key"
-            }
-            if ($count -gt 0) {
-                $coverageBlocks[$key][1] = 1
+    # Test packages can repeat product blocks. The Go compiler independently
+    # supplies the complete product layout when a package gate is requested.
+    $profile = Read-ProductCoverageProfile -ProfilePath $coverageProfile -ProductPackages $productPackages
+    if ($MinimumPackageCoverage -gt 0) {
+        $inventoryPath = Get-ExpectedCoverageProfile -OutputPath $platformOutputRoot `
+            -CoverageSelection $coveragePackages -ProductRoot $productRoot
+        $expected = Read-ProductCoverageProfile -ProfilePath $inventoryPath -ProductPackages $productPackages
+        foreach ($entry in $expected.Blocks.GetEnumerator()) {
+            $actual = $null
+            if (-not $profile.Blocks.TryGetValue($entry.Key, [ref]$actual) -or $entry.Value[0] -ne $actual[0]) {
+                throw "Coverage profile is missing an expected block or statement count: $($entry.Key)"
             }
         }
-        else {
-            $coverageBlocks.Add($key, [long[]]@($statements, [long]($count -gt 0)))
+        if ($profile.Blocks.Count -ne $expected.Blocks.Count) {
+            throw 'Coverage profile contains blocks outside the expected native layout.'
         }
+        $expectedProfileHash = (Get-FileHash -LiteralPath $inventoryPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 
     [long]$totalStatements = 0
     [long]$coveredStatements = 0
-    foreach ($block in $coverageBlocks.Values) {
-        $totalStatements += $block[0]
-        if ($block[1] -gt 0) {
-            $coveredStatements += $block[0]
+    $packageCoverage = @(
+        foreach ($package in $sortedPackages) {
+            $tally = $profile.Packages[$package]
+            $coveredStatements += $tally[0]
+            $totalStatements += $tally[1]
+            [ordered]@{
+                package = $package
+                covered_statements = $tally[0]
+                total_statements = $tally[1]
+                coverage_percent = if ($tally[1] -gt 0) { 100.0 * $tally[0] / $tally[1] }
+                data_status = if ($tally[1] -gt 0) { 'measured' }
+                    elseif ($null -ne $expectedProfileHash) { 'not-applicable' }
+                    else { 'unmeasured' }
+            }
         }
-    }
+    )
     if ($totalStatements -eq 0) {
         throw 'The coverage profile contains no product statements.'
     }
@@ -378,14 +524,51 @@ try {
         throw "go tool cover -html failed with exit code $htmlExitCode.$([Environment]::NewLine)$tail"
     }
 
+    if ($coverageProfileHash -ne (Get-FileHash -LiteralPath $coverageProfile -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        throw 'Coverage profile changed during validation.'
+    }
+
+    $gateFailure = $null
+    if (([decimal]$coveredStatements * 100) -lt ([decimal]$MinimumCoverage * $totalStatements)) {
+        $gateFailure = "Coverage $coveredStatements/$totalStatements covered statements is below the minimum $MinimumCoverage%."
+    }
+    else {
+        foreach ($row in $packageCoverage) {
+            if (([decimal]$row.covered_statements * 100) -lt ([decimal]$MinimumPackageCoverage * $row.total_statements)) {
+                $gateFailure = "Package $($row.package) has $($row.covered_statements)/$($row.total_statements) covered statements, below the $MinimumPackageCoverage% minimum."
+                break
+            }
+        }
+    }
+
+    $gitCommand = Get-Command -Name git -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($null -ne $gitCommand) {
+        $gitHead = @(& $gitCommand.Source --no-optional-locks rev-parse --verify HEAD 2>&1)
+        if ($LASTEXITCODE -eq 0 -and $gitHead.Count -eq 1 -and $gitHead[0] -cmatch '^[a-f0-9]{40}$') {
+            $sourceRevision = $gitHead[0].ToString()
+        }
+    }
     if ($env:GITHUB_STEP_SUMMARY) {
+        if ($null -eq $sourceRevision) {
+            throw 'Cannot identify the evaluated Git revision for the CI coverage summary.'
+        }
+        $workflowEvent = $env:GITHUB_EVENT_NAME
+        if ($workflowEvent -cnotmatch '^[a-z_]+$') {
+            throw 'Cannot identify the workflow event for the CI coverage summary.'
+        }
+        $producerStatus = if ($null -eq $gateFailure) { 'PASS' } else { 'FAIL' }
         $summaryMarkdown = @"
 ## Go Code Coverage — $PlatformName
 
 | Metric | Value |
 |---|---:|
+| Evaluated commit | $sourceRevision |
+| Workflow event | $workflowEvent |
+| Native producer status | $producerStatus |
 | Total coverage | $($totalCoverage.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) % |
+| Statements covered | $coveredStatements / $totalStatements |
 | Minimum | $($MinimumCoverage.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) % |
+| Package minimum | $($MinimumPackageCoverage.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)) % |
 "@
 
         [IO.File]::AppendAllText(
@@ -395,12 +578,8 @@ try {
         )
     }
 
-    if ($totalCoverage -lt $MinimumCoverage) {
-        throw (
-            'Coverage {0:0.0} % is below the minimum {1:0.0} %.' -f
-            $totalCoverage,
-            $MinimumCoverage
-        )
+    if ($null -ne $gateFailure) {
+        throw $gateFailure
     }
 
     $status = 'PASS'
@@ -415,15 +594,21 @@ finally {
         $summary = [ordered]@{
             status = $status
             platform = $PlatformName
+            native_build = $nativeBuild
+            source_revision = $sourceRevision
             coverage_scope = $coverageScope
             product_root = $productRoot
             product_package_count = $productPackageCount
             product_package_inventory = $packageInventory
+            package_coverage = $packageCoverage
             total_coverage_percent = $totalCoverage
             covered_statements = $coveredStatements
             total_statements = $totalStatements
             minimum_coverage_percent = $MinimumCoverage
+            minimum_package_coverage_percent = $MinimumPackageCoverage
             coverage_profile = $coverageProfile
+            coverage_profile_sha256 = $coverageProfileHash
+            expected_profile_sha256 = $expectedProfileHash
             text_report = $textReport
             html_report = $htmlReport
             test_log = $testLog

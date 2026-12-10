@@ -33,6 +33,41 @@ func TestBoundedMarshalPreservesWireAndStopsAtLimit(t *testing.T) {
 	}
 }
 
+func TestMarshalBoundedRejectsInvalidOutput(t *testing.T) {
+	t.Parallel()
+
+	var events []Event
+	ctx := Observe(t.Context(), func(event Event) { events = append(events, event) })
+	if data, err := MarshalBounded(ctx, "", 0); data != nil || !errors.Is(err, ErrLimit) || len(events) != 0 {
+		t.Fatalf("zero budget did not stop encoding: %q, %v, %v", data, err, events)
+	}
+	if data, err := MarshalBounded(ctx, make(chan string), 1024); data != nil || err == nil || errors.Is(err, ErrLimit) {
+		t.Fatalf("encoder error was not preserved: %q, %v", data, err)
+	}
+	if len(events) != 1 || events[0] != (Event{Operation: Encode}) {
+		t.Fatalf("failed encoding trace = %v", events)
+	}
+}
+
+func TestUnmarshalRecordsAttemptedInput(t *testing.T) {
+	t.Parallel()
+
+	const valid = `"content"`
+	const invalid = `"unterminated`
+	var events []Event
+	ctx := Observe(t.Context(), func(event Event) { events = append(events, event) })
+	var value string
+	if err := Unmarshal(ctx, []byte(valid), &value); err != nil || value != "content" {
+		t.Fatalf("decode = %q, %v", value, err)
+	}
+	if err := Unmarshal(ctx, []byte(invalid), &value); err == nil {
+		t.Fatal("invalid input was accepted")
+	}
+	if len(events) != 2 || events[0] != (Event{Decode, len(valid)}) || events[1] != (Event{Decode, len(invalid)}) {
+		t.Fatalf("decode trace = %v", events)
+	}
+}
+
 func BenchmarkMarshalResponse(b *testing.B) {
 	value := map[string]string{"content": strings.Repeat("file text\n", 6400)}
 	for _, bounded := range []bool{false, true} {

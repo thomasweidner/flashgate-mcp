@@ -204,6 +204,10 @@ Use `build/flashgate-mcp.exe` as the output on Windows. The
 [validation entry point](docs/testing.md#validation-entry-point) for the current
 checks, [benchmarks](benchmarks/README.md) for measurement and
 [build metadata](docs/build-metadata.md) for release candidates.
+For measured Windows and Linux statement coverage, open the test job summaries
+from the [CI runs on main](https://github.com/thomasweidner/flashgate-mcp/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
+The [code coverage guide](docs/development/code-coverage.md) explains the
+statement counts and the native test evidence.
 The [coverage inventory](benchmarks/README.md#coverage-inventory) records the
 active executable contracts. New benchmark results retain independently verifiable workflow evidence
 before reporting wire, timing and resource measurements.

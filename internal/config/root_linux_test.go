@@ -4,8 +4,10 @@ package config
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/security"
 )
@@ -34,5 +36,40 @@ func TestLinuxMountProjection(t *testing.T) {
 				t.Fatalf("isolation result = %v, want rejection %t", err, test.rejected)
 			}
 		})
+	}
+}
+
+func TestLinuxMountIsolationRejectsIncompleteNamespaceProof(t *testing.T) {
+	const base = "10 9 8:1 / / rw - ext4 /dev/root rw\n"
+	const source, root = "/home/operator/config.toml", "/data"
+	for _, test := range []struct {
+		name  string
+		table io.Reader
+	}{
+		{"ambiguous covering root", strings.NewReader(base + "11 10 8:2 / /data rw - ext4 /dev/other rw\n12 10 8:3 / /data rw - ext4 /dev/third rw\n")},
+		{"relative mount root", strings.NewReader(base + "11 10 8:2 private /data rw - ext4 /dev/other rw\n")},
+		{"mount table read failure after a valid record", io.MultiReader(strings.NewReader(base), iotest.ErrReader(io.ErrUnexpectedEOF))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := checkLinuxMounts(test.table, source, root); !errors.Is(err, security.ErrProtectedPath) {
+				t.Fatalf("incomplete namespace proof was accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestLinuxMountIsolationRequiresTheCompleteBoundedTable(t *testing.T) {
+	t.Parallel()
+	const base = "10 9 8:1 / / rw - ext4 /dev/root rw\n"
+	const unrelated = "11 10 8:2 / /unrelated rw - ext4 /dev/other rw\n"
+	const source, root = "/home/operator/config.toml", "/data"
+	control := base + unrelated
+	if err := checkLinuxMounts(strings.NewReader(control), source, root); err != nil {
+		t.Fatalf("complete and relevant mount proof was refused: %v", err)
+	}
+	const tableLimit = 4 << 20
+	large := base + strings.Repeat(unrelated, tableLimit/len(unrelated)+1)
+	if err := checkLinuxMounts(strings.NewReader(large), source, root); !errors.Is(err, security.ErrProtectedPath) {
+		t.Fatalf("oversized table was accepted as a partial authority: %v", err)
 	}
 }

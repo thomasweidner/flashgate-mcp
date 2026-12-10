@@ -213,8 +213,8 @@ processes and grants no external operation.
 The project requires **Project quality (exact PR head)**, **Test (windows)**,
 **Test (linux)** and **Lint** from `.github/workflows/ci.yml`. Test and Lint
 run against the pull request merge commit and check its exact base and head
-parents. Project quality checks the exact PR head. The platform tests cover
-the full regression suite, product Coverage at 90 percent or higher,
+parents. Project quality checks the exact PR head. The platform tests cover the
+full regression suite, [native Coverage gates](#product-code-coverage-policy),
 MCP conformance, Build, Smoke, and validation-runner regressions. The Linux
 test job also runs the full Race suite. The merge operator separately reads
 the effective provider rules and satisfies all other required checks and
@@ -415,16 +415,15 @@ replace semantic assertions, security negatives, boundary tests, race tests,
 integration tests, or platform-specific validation; a line being executed does
 not prove that its behavior is correct.
 
-The Version 1.0 target owned by `BL-260` is:
+The active native AMD64 coverage contract builds on the measurement introduced
+by `BL-260`.
 
-- **hard merge gate:** at least **90.0% statement coverage** for FlashGate
-  production code on each supported CI platform;
-- **project target:** at least **95.0% statement coverage**;
-- **bounded core logic:** pursue **100%** where practical and meaningful rather
-  than adding artificial tests solely to inflate the percentage;
-- every new or changed product behavior carries focused positive, negative, and
-  boundary tests as applicable and may not reduce coverage below the active
-  gate.
+- Each native CI job requires at least 95% product statement coverage.
+- Each instrumentable product package requires at least 90% statement coverage.
+- The accepted native baseline can require more than the absolute minimum.
+- Pursue 98–100% where new cases verify meaningful behavior.
+- Add focused positive, negative, and boundary tests for new or changed
+  product behavior and maintain the active gate.
 
 `scripts/Test-GoCoverage.ps1` obtains the current module path from `go list -m`
 and the active platform's transitive `./cmd/server` graph from `go list -deps`.
@@ -436,10 +435,10 @@ artifacts, and test helpers stay outside the product denominator; the ordinary
 the hard minimum against the unrounded statement ratio from unique profile
 blocks, including when several test packages exercise the same product block.
 
-The active `.github/workflows/ci.yml` minimum is **90.0% on Windows and 90.0%
-on Linux**. The hard threshold must not be lowered merely to make a change
-pass; a deliberate policy change requires an explicit product-quality decision
-and documentation update.
+Both native CI lanes compare the unrounded result with the versioned coverage
+baseline. A lower baseline requires an explicit product-quality decision and
+an updated measurement contract. See the [coverage methodology and baseline
+procedure](development/code-coverage.md).
 
 Coverage reports remain platform-specific artifacts so Windows- and Linux-only
 production paths cannot hide behind one blended number. Security-sensitive code
@@ -447,8 +446,7 @@ still requires explicit tests for authorization, confinement, disclosure,
 limits, cancellation, cleanup, and race behavior even at 100% statement
 coverage.
 
-BL-100's `internal/capability` package has its own focused statement coverage
-while it remains outside the shipped server graph. Run
+BL-100's `internal/capability` package also has focused statement coverage. Run
 `go test -cover ./internal/capability` and exercise the package under the
 native Linux race suite. Its tests cover exact IDs, invalid and conflicting
 definitions, immutable sets, snapshot boundaries, all-rights evaluation,
@@ -649,7 +647,7 @@ needed, the native account explicitly.
 `-LeakValidationOnly` runs the specialized binary, metadata, artifact,
 reproducibility and leak checks without repeating the full Go test, race and
 coverage runs from CANDIDATE. A full specialized run requires native
-PowerShell 7.6 on PATH and uses the same 90.0% product coverage threshold.
+PowerShell 7.6 on PATH and applies the native Linux AMD64 coverage contract.
 
 Windows collects its current account, computer name, profile, checkout, Git,
 task, work, temporary and output directories. It includes configured
@@ -1701,9 +1699,9 @@ defines which results those jobs can establish.
 owns the planned native Windows ARM64 and Linux ARM64 CI and release checks.
 Reuse the common validation entry points on matching native hosts. Run
 applicable unit, integration, MCP, security, coverage, race and lifecycle
-checks for the shipped tools, backends and modes. Preserve the existing
-90% product-code coverage requirement and the applicable resource and
-performance gates. Verify actual race-detector support against the selected
+checks for the shipped tools, backends and modes. Apply the relevant platform
+coverage contract and resource and performance gates. Verify actual
+race-detector support against the selected
 Go toolchain on each target. Record unavailable instruments and applicability
 explicitly and preserve the gates of other platforms.
 

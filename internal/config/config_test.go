@@ -27,6 +27,33 @@ func documentWithRoot(t *testing.T, root string) string {
 	return "[files]\ndefault_root_id = 'work'\nwork.path = " + string(value) + "\n"
 }
 
+func TestDecodeRequiresATrustedRoleAndCanonicalUnreferencedPolicyIDs(t *testing.T) {
+	t.Parallel()
+	document := documentWithRoot(t, t.TempDir())
+	if _, err := Decode([]byte(document), Role("unbound")); err == nil {
+		t.Fatal("a document selected its own unsupported ingress role")
+	} else {
+		assertCategory(t, err, CategoryUnsupportedRuntime)
+	}
+	for _, test := range []struct {
+		id       string
+		accepted bool
+	}{
+		{"unused-policy", false},
+		{"unused_policy", true},
+	} {
+		body := document + "\n[policy." + test.id + "]\nallowed_capabilities = ['files.read']\n"
+		_, err := Decode([]byte(body), Direct)
+		if test.accepted {
+			if err != nil {
+				t.Fatalf("well-formed unreferenced policy rejected: %v", err)
+			}
+		} else {
+			assertCategory(t, err, CategoryInvalidConfig)
+		}
+	}
+}
+
 func TestDecodeDefaultsAndValueSnapshots(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -371,6 +398,33 @@ func TestDecodeManagedEndpointPolicy(t *testing.T) {
 	}
 }
 
+func TestManagedEndpointRejectsReservedNamesAndBoundsThePipeName(t *testing.T) {
+	base := documentWithRoot(t, t.TempDir()) + "[endpoints]\n"
+	for _, test := range []struct {
+		name, pipe string
+		valid      bool
+	}{
+		{"current object", ".", false},
+		{"parent object", "..", false},
+		{"one byte beyond the limit", strings.Repeat("a", 129), false},
+		{"exact limit", strings.Repeat("a", 128), true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg, err := Decode([]byte(base+fmt.Sprintf("windows_pipe_name = %q\n", test.pipe)), Proxy)
+			if test.valid {
+				if err != nil || cfg.Endpoints().WindowsPipeName != test.pipe {
+					t.Fatalf("valid local endpoint was not preserved: %v", err)
+				}
+				return
+			}
+			assertCategory(t, err, CategoryInvalidConfig)
+			if cfg.Endpoints().WindowsPipeName != "" {
+				t.Fatal("an unusable named pipe escaped configuration validation")
+			}
+		})
+	}
+}
+
 func TestLoadUsesExactlyTheTrustedOverride(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(t.TempDir(), "server.toml")
@@ -395,6 +449,107 @@ func TestLoadUsesExactlyTheTrustedOverride(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || string(after) != document {
 		t.Fatal("loading changed the source file")
+	}
+}
+
+func TestLoadRejectsUnprovedSourceSelection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("default lookup failed", func(t *testing.T) {
+		lookupErr := errors.New("configuration directory unavailable")
+		_, err := load(Source{Role: Direct}, func(role Role) (string, error) {
+			if role != Direct {
+				t.Fatalf("default source role = %q, want %q", role, Direct)
+			}
+			return "", lookupErr
+		})
+		assertCategory(t, err, CategoryUntrustedConfig)
+		if !errors.Is(err, lookupErr) {
+			t.Fatalf("load error = %v, want underlying lookup failure", err)
+		}
+	})
+	t.Run("explicit path without local identity", func(t *testing.T) {
+		_, err := load(Source{Role: Direct, Path: "relative.toml", LocalStorageOnly: true}, func(Role) (string, error) {
+			t.Fatal("an explicit source must not fall back to the default")
+			return "", nil
+		})
+		assertCategory(t, err, CategoryUntrustedConfig)
+	})
+}
+
+func TestProtectDataRootsRefusesPartialBindingWhenRootMoves(t *testing.T) {
+	t.Parallel()
+	first, second := t.TempDir(), t.TempDir()
+	secondPath, err := json.Marshal(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "server.toml")
+	document := documentWithRoot(t, first) + "second.path = " + string(secondPath) + "\n"
+	testconfig.Write(t, path, []byte(document))
+	cfg, err := Load(Source{Role: Direct, Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guards := make([]*security.PathGuard, 0, 2)
+	for _, root := range []string{first, second} {
+		guard, err := security.NewPathGuard(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guards = append(guards, guard)
+	}
+	moved := filepath.Join(filepath.Dir(second), "moved")
+	if err := os.Rename(second, moved); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := cfg.ProtectDataRoots(guards)
+	if bindings != nil || !errors.Is(err, security.ErrProtectedPath) {
+		t.Errorf("bindings after root moved = %v, %v, want no bindings and protected path", bindings, err)
+	}
+	if err := os.Rename(moved, second); err != nil {
+		t.Fatal(err)
+	}
+	bindings, err = cfg.ProtectDataRoots(guards)
+	if len(bindings) != len(guards) || err != nil {
+		t.Fatalf("bindings after root restoration = %v, %v", bindings, err)
+	}
+	for i, binding := range bindings {
+		if binding.Guard() != guards[i] {
+			t.Errorf("binding %d has a different guard", i)
+		}
+		if err := binding.ValidateRoot(); err != nil {
+			t.Errorf("binding %d after root restoration: %v", i, err)
+		}
+	}
+}
+
+func TestProtectDataRootsRefusesAuditStoreContainingActiveConfig(t *testing.T) {
+	t.Parallel()
+	configDir := t.TempDir()
+	auditPath, err := json.Marshal(configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path := filepath.Join(configDir, "server.toml")
+	document := documentWithRoot(t, root) + "[audit]\nstore_path = " + string(auditPath) + "\n"
+	testconfig.Write(t, path, []byte(document))
+	cfg, err := Load(Source{Role: Direct, Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard, err := security.NewPathGuard(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings, err := cfg.ProtectDataRoots([]*security.PathGuard{guard})
+	if bindings != nil || !errors.Is(err, security.ErrProtectedPath) {
+		t.Errorf("overlapping audit store returned bindings = %v, %v, want no bindings and protected path", bindings, err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != document {
+		t.Fatalf("configuration changed when audit reservation was rejected: %v", err)
 	}
 }
 
@@ -553,5 +708,43 @@ func assertCategory(t *testing.T, err error, expected ErrorCategory) {
 	t.Helper()
 	if got, ok := CategoryOf(err); !ok || got != expected {
 		t.Fatalf("wanted %s, got %v", expected, err)
+	}
+}
+
+func TestBindEffectiveProfileRejectsInvalidTrustedInputs(t *testing.T) {
+	t.Parallel()
+
+	catalog, err := capability.NewCatalog(capability.BaseDefinitions()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		id      ProfileID
+		catalog capability.Catalog
+		ceiling capability.Risk
+		grants  []capability.ID
+		want    error
+	}{
+		{"invalid profile id", "Invalid", catalog, capability.RiskRead, []capability.ID{capability.FilesRead}, nil},
+		{"unbound catalog", ProfileRead, capability.Catalog{}, capability.RiskRead, nil, capability.ErrInvalidCatalog},
+		{"unknown capability", ProfileRead, catalog, capability.RiskRead, []capability.ID{"files.unknown"}, capability.ErrUnknownID},
+		{"duplicate grant", ProfileRead, catalog, capability.RiskRead, []capability.ID{capability.FilesRead, capability.FilesRead}, capability.ErrDuplicateID},
+		{"invalid risk ceiling", ProfileRead, catalog, 0, []capability.ID{capability.FilesRead}, capability.ErrInvalidRisk},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			profile, err := BindEffectiveProfile(test.id, test.catalog, test.ceiling, test.grants...)
+			if err == nil || test.want != nil && !errors.Is(err, test.want) ||
+				profile.ID() != "" || len(profile.Policy().Grants().IDs()) != 0 {
+				t.Fatalf("invalid trusted binding returned profile %q, grants %v, error %v",
+					profile.ID(), profile.Policy().Grants().IDs(), err)
+			}
+		})
+	}
+	profile, err := BindEffectiveProfile("owner", catalog, capability.RiskRead, capability.FilesWrite, capability.FilesRead)
+	if err != nil || profile.ID() != "owner" || profile.Policy().Ceiling() != capability.RiskRead ||
+		!slices.Equal(profile.Policy().Grants().IDs(), []capability.ID{capability.FilesRead, capability.FilesWrite}) {
+		t.Fatalf("valid trusted binding returned profile %q, grants %v, error %v",
+			profile.ID(), profile.Policy().Grants().IDs(), err)
 	}
 }

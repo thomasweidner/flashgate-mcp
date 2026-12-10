@@ -100,6 +100,8 @@ func TestDiagnosticAcceptanceBindsIndividualOwners(t *testing.T) {
 }
 
 func TestDiagnosticTransportActivationsUseQualifiedRouteProof(t *testing.T) {
+	t.Parallel()
+
 	const implementation = "### BL-317 workflow semantics\n### BL-323 benchmark coverage\n### BL-380 shared runtime diagnostics\n"
 	const trace = "implementation-contract.md#bl-323-benchmark-coverage\n**Diagnostic consumers** BL-391\n"
 	const foundation = "| BL-380 | Planned | Diagnostics | **BL-380 FOUNDATION.** [Contract](implementation-contract.md#bl-380-shared-runtime-diagnostics). |\n"
