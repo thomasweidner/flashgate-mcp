@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,9 @@ func main() {
 
 func run(args []string) error {
 	switch {
+	case len(args) == 4 && args[0] == "env" && args[1] == "GOOS" && args[2] == "GOARCH" && args[3] == "CGO_ENABLED":
+		_, err := fmt.Fprintf(os.Stdout, "%s\n%s\n0\n", runtime.GOOS, runtime.GOARCH)
+		return err
 	case len(args) >= 2 && args[0] == "list" && args[1] == "-m":
 		_, err := fmt.Fprintln(os.Stdout, module)
 		return err

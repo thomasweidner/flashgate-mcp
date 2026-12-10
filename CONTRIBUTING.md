@@ -320,9 +320,11 @@ boundary, race, or integration tests. Every product-code change must add or
 update tests for the changed behavior and must not reduce coverage below the
 active CI gate.
 
-The active hard merge gate is at least 90.0% product statement coverage on
-each supported CI platform. The project target is at least 95.0%; pursue 100%
-where practical for bounded core logic. `scripts/Test-GoCoverage.ps1` derives
+The active merge gates require at least 95% product statement coverage on
+each native AMD64 platform and 90% in each instrumentable product package.
+The [accepted native baseline](docs/development/code-coverage.md#current-gates)
+preserves higher measured coverage. Pursue 98–100% where additional tests
+verify meaningful behavior. `scripts/Test-GoCoverage.ps1` derives
 the FlashGate module package closure imported by `./cmd/server` on the active
 platform and records it in `product-packages.txt`. Development-only commands,
 vendored code, generated artifacts, and test helpers do not distort the product

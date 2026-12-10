@@ -101,6 +101,36 @@ func TestRouterReturnsMethodNotFoundForUnknownMethod(t *testing.T) {
 	}
 }
 
+func TestRouterRequiresInspectedParamsBeforeDispatch(t *testing.T) {
+	router := New()
+	handler := &testHandler{method: "tools/list", result: map[string]any{"tools": []any{}}}
+	router.Register(handler)
+	result, rpcErr := router.Dispatch("tools/list", handlers.Context{}, []byte(`[1]`))
+	if result != nil || rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams || handler.called != 0 {
+		t.Fatalf("uninspected array entered tool dispatch: %v", rpcErr)
+	}
+	result, rpcErr = router.DispatchRevision(revision.Request{}, "tools/list", handlers.Context{})
+	if result != nil || rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams || handler.called != 0 {
+		t.Fatalf("zero revision request entered tool dispatch: %v", rpcErr)
+	}
+	if result, rpcErr := router.Dispatch("tools/list", handlers.Context{}, []byte(`{}`)); rpcErr != nil || result == nil || handler.called != 1 {
+		t.Fatalf("validated parameters did not enter the registered handler exactly once: %v", rpcErr)
+	}
+}
+
+func TestStatelessToolCallWithoutAParentContextKeepsItsWireContract(t *testing.T) {
+	router := NewWithPolicy("flashgate", "test", revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless))
+	handler := &testHandler{method: "tools/call", result: map[string]any{"content": []any{}}}
+	router.Register(handler)
+	params := []byte(`{"name":"fixture","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}`)
+	result, rpcErr := router.Dispatch("tools/call", handlers.Context{}, params)
+	wire, ok := result.(map[string]json.RawMessage)
+	if rpcErr != nil || !ok || handler.called != 1 || string(wire["resultType"]) != `"complete"` ||
+		string(wire["content"]) != `[]` || len(wire["_meta"]) == 0 || wire["cacheScope"] != nil {
+		t.Fatalf("stateless tool result lost its completion contract: %v", rpcErr)
+	}
+}
+
 func TestRouterReturnsHandlerError(t *testing.T) {
 	t.Parallel()
 

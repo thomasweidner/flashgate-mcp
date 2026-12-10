@@ -103,6 +103,8 @@ func catalogTestRegistry(t *testing.T, root string, p catalogProfileCase, versio
 const catalogRootRights = "['files.read', 'files.write']"
 
 func TestNegativeEffectiveCatalog(t *testing.T) {
+	t.Parallel()
+
 	profiles := catalogProfileCases()
 	wireCases := mcpToolCases()
 	versions := revision.NewPolicy(append(revision.ProductionPolicy().Supported(), mcpCandidatePolicy().Supported()...)...)

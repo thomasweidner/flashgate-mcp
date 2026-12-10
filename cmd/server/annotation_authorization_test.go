@@ -154,6 +154,8 @@ func annotationWireScenario(route mcptest.AuthorizationRoute, name string, nativ
 }
 
 func TestProductionAnnotationAuthorizationMatrix(t *testing.T) {
+	t.Parallel()
+
 	routes := declaredAuthorizationWireRoutes(t, mcpCandidatePolicy())
 	requirements := annotationWireRequirements(t, routes)
 	native := runRootPolicyNativeProofs(t)

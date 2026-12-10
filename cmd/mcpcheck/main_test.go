@@ -122,9 +122,14 @@ func TestCoverageInventoryMatchesActiveSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const child = "TestFilesystemCallToolWireErrorsRemainSafe/unknown_tool"
-	if !names[child] {
-		t.Fatalf("active coverage inventory does not require %s", child)
+	for _, child := range []string{
+		"TestFilesystemCallToolWireErrorsRemainSafe/unknown_tool",
+		"TestMCPConformanceMutationResultBudgetPrecedesEffects/2025-11-25/copy_path",
+		"TestMCPConformanceReadResultBudgetWithholdsSuccessData/2026-07-28/get_root_info",
+	} {
+		if !names[child] {
+			t.Errorf("active coverage inventory does not require %s", child)
+		}
 	}
 	if err := verifyNativeInventorySource(map[string][sha256.Size]byte{
 		"cmd/server/call_tool_result_wire_test.go": sha256.Sum256([]byte("changed fixture")),

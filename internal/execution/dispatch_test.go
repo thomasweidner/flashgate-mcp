@@ -130,6 +130,67 @@ func TestLocalDiagnosticAdmissionBindsSelectedContext(t *testing.T) {
 	}
 }
 
+func TestLocalDiagnosticBindingRequiresAnOpenAuthorizedConnection(t *testing.T) {
+	_, unassigned, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	policy, wire := fixturePolicy(t, unassigned, profile)
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	dispatcher, err := NewDispatcher(policy, CurrentProcess, fixtureRoutes(declaration), Registration[probe, string]{
+		ID: CurrentProcess, Identity: Identity{Account: "fixture", Binding: "diagnostic-lifecycle"},
+		Backend: catalogDomainBackend[probe]{}, Operations: []OperationKey{declaration.Key},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unassigned.DiagnosticRequest(512); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("unassigned connection authorized a diagnostic request: %v", err)
+	}
+	if _, err := wire.session.DiagnosticRequest(0); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("diagnostic request acquired no result allowance: %v", err)
+	}
+	binding, err := dispatcher.BindDiagnostic(wire.session)
+	if err != nil || binding.Backend() != CurrentProcess || !binding.Matches(binding) {
+		t.Fatalf("valid connection failed to bind the diagnostic: %v", err)
+	}
+	wire.session.CloseConnection()
+	if stale, err := dispatcher.BindDiagnostic(wire.session); stale.Backend() != "" || !errors.Is(err, ErrMismatch) || binding.Matches(binding) {
+		t.Fatalf("closed connection retained its diagnostic binding: %v", err)
+	}
+}
+
+func TestExecutionRejectsUnboundPolicyAndDiscoveryAuthorities(t *testing.T) {
+	t.Parallel()
+	runtime, session, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	if policy, err := NewPolicyBinding(runtime, config.EffectiveProfile{}); policy != nil || !errors.Is(err, ErrMismatch) {
+		t.Fatalf("unbound effective profile produced a policy: %v", err)
+	}
+	if policy, err := NewPolicyBinding(nil, profile); policy != nil || !errors.Is(err, ErrMismatch) {
+		t.Fatalf("missing runtime produced a policy: %v", err)
+	}
+	other, err := NewRuntime("other-generation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	independent, err := NewPolicyBinding(other, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound, err := session.WithPolicy(independent); bound.runtime != nil || !errors.Is(err, ErrMismatch) {
+		t.Fatalf("policy from another runtime bound the session: %v", err)
+	}
+	_, request := fixturePolicy(t, session, profile)
+	var dispatcher *Dispatcher[probe, string]
+	if _, err := dispatcher.CatalogContext(request); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("missing dispatcher authorized catalog discovery: %v", err)
+	}
+	var missing *Binding
+	if use, err := missing.RootUse(t.Context(), "work"); !errors.Is(err, ErrMismatch) ||
+		len(use.Capabilities) != 0 || use.ResultBytes != 0 {
+		t.Fatalf("missing native binding released root discovery data: %v, %v", use, err)
+	}
+}
+
 func TestCancellationBetweenAuthorizationAndBackend(t *testing.T) {
 	profile := profileFixture(t, "base_profile_id='read'\n")
 	_, session, _ := sessionFixture(t, nil)
@@ -209,6 +270,34 @@ func TestCallerSnapshotAndRequestBinding(t *testing.T) {
 	group.Wait()
 }
 
+func TestConnectionRefreshRequiresTheCurrentAuthenticatedAuthority(t *testing.T) {
+	_, original, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	policy, err := NewPolicyBinding(original.runtime, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := original.RefreshConnection(original); refreshed.runtime != nil || !errors.Is(err, ErrMismatch) {
+		t.Fatalf("an unassigned authentication refreshed the connection: %v", err)
+	}
+	assigned, err := original.WithPolicy(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := assigned.PublishAuthority()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := published.RefreshConnection(assigned); refreshed.runtime != nil || !errors.Is(err, ErrMismatch) {
+		t.Fatalf("a superseded authentication refreshed the connection: %v", err)
+	}
+	refreshed, err := published.RefreshConnection(published)
+	if err != nil || refreshed.connection != published.connection || refreshed.revision == published.revision ||
+		refreshed.policy != policy || !refreshed.caller.samePrincipal(published.caller) {
+		t.Fatalf("successful refresh did not preserve the live principal and connection: %v", err)
+	}
+}
+
 func TestDispatcherRejectsMissingBackends(t *testing.T) {
 	_, session, _ := sessionFixture(t, nil)
 	profile := profileFixture(t, "")
@@ -245,6 +334,121 @@ func TestDispatcherRejectsMissingBackends(t *testing.T) {
 
 func TestAuthorizationAndUnprovedEffectsDenyBeforeBackend(t *testing.T) {
 	testAuthorizationAndUnprovedEffects(t, "")
+}
+
+func TestDispatcherRejectsInconsistentComposition(t *testing.T) {
+	t.Parallel()
+
+	_, session, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "")
+	policy, _ := fixturePolicy(t, session, profile)
+	declared := fixtureDeclaration(t, profile, capability.RiskMutation, capability.FilesWrite)
+	shared, err := BindDeclarations(profile.Catalog(), declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := probeBackend(func(context.Context, Invocation[probe]) (Completion[string], error) {
+		t.Fatal("invalid binding invoked the backend")
+		return Completion[string]{}, nil
+	})
+	for _, test := range []struct {
+		name   string
+		change func(*Routes[probe], *Registration[probe, string])
+	}{
+		{"missing policy resolver", func(routes *Routes[probe], _ *Registration[probe, string]) {
+			routes.Resolve = nil
+		}},
+		{"mixed declaration authorities", func(routes *Routes[probe], _ *Registration[probe, string]) {
+			routes.Shared = shared
+		}},
+		{"missing root derivation", func(routes *Routes[probe], _ *Registration[probe, string]) {
+			routes.Declarations[0] = Declaration{Key: declared.Key, RootDiscovery: true}
+		}},
+		{"missing durable audit route", func(routes *Routes[probe], _ *Registration[probe, string]) {
+			routes.Declarations[0].DurableIntent = true
+		}},
+		{"duplicate operation binding", func(_ *Routes[probe], selected *Registration[probe, string]) {
+			selected.Operations = []OperationKey{declared.Key, declared.Key}
+		}},
+		{"undeclared operation binding", func(_ *Routes[probe], selected *Registration[probe, string]) {
+			selected.Operations = []OperationKey{{Name: "fixture.other", Variant: DefaultVariant}}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			routes := fixtureRoutes(declared)
+			selected := Registration[probe, string]{ID: CurrentProcess, Backend: backend,
+				Identity: Identity{Account: "effective", Binding: "native"}, Operations: []OperationKey{declared.Key}}
+			test.change(&routes, &selected)
+			dispatcher, err := NewDispatcher(policy, CurrentProcess, routes, selected)
+			if dispatcher != nil || !errors.Is(err, ErrMismatch) {
+				t.Fatalf("invalid composition returned %v, %v", dispatcher, err)
+			}
+		})
+	}
+}
+
+func TestInvocationRefusesEffectAfterCancellationDuringAdmission(t *testing.T) {
+	t.Parallel()
+
+	_, _, request := sessionFixture(t, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	bound := &Binding{request: request, backend: CurrentProcess,
+		effective: Identity{Account: "effective", Binding: "native"}}
+	admissions := 0
+	invocation := Invocation[probe]{binding: bound, admission: func() error {
+		admissions++
+		cancel()
+		return nil
+	}, stateCheck: func() error {
+		t.Error("canceled invocation reached the effect state check")
+		return nil
+	}}
+	if err := invocation.AdmitEffect(ctx); !errors.Is(err, context.Canceled) || admissions != 1 {
+		t.Fatalf("effect after canceled admission = %v, admission calls = %d", err, admissions)
+	}
+}
+
+func TestInvocationWithoutLiveBindingDoesNotRunEffectAdmission(t *testing.T) {
+	_, _, request := sessionFixture(t, nil)
+	binding := &Binding{request: request, backend: CurrentProcess,
+		effective: Identity{Account: "effective", Binding: "native"}}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, test := range []struct {
+		name    string
+		context context.Context
+		binding *Binding
+		want    error
+	}{
+		{"absent binding", t.Context(), nil, ErrMismatch},
+		{"cancelled before admission", cancelled, binding, context.Canceled},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			invocation := Invocation[probe]{binding: test.binding, admission: func() error {
+				t.Error("unproved invocation entered result admission")
+				return nil
+			}, stateCheck: func() error {
+				t.Error("unproved invocation reached the effect state check")
+				return nil
+			}}
+			if err := invocation.AdmitEffect(test.context); !errors.Is(err, test.want) {
+				t.Fatalf("effect admission = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestBindingKeepsItsOwnDeadlineWithAnUnexpiredContext(t *testing.T) {
+	t.Parallel()
+
+	_, _, request := sessionFixture(t, nil)
+	identity := Identity{Account: "effective", Binding: "native"}
+	bound := &Binding{request: request, effective: identity, backend: CurrentProcess,
+		deadline: time.Unix(1, 0)}
+	if err := bound.Verify(t.Context(), CurrentProcess, identity, bound.Generation()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired binding with a live context = %v", err)
+	}
 }
 
 func TestTypedAnnotationIndependentAuthorization(t *testing.T) {
@@ -349,6 +553,57 @@ type cwdBackend struct{ probeBackend }
 
 func (cwdBackend) ProveWorkingDirectory(ctx context.Context, binding *Binding) error {
 	return binding.Verify(ctx, binding.Backend(), binding.EffectiveIdentity(), binding.Generation())
+}
+
+type refusingCWDBackend struct{ probeBackend }
+
+func (refusingCWDBackend) ProveWorkingDirectory(context.Context, *Binding) error { return ErrDenied }
+
+func TestWorkingDirectoryRequiresIndependentBackendProofBeforeAdmission(t *testing.T) {
+	t.Parallel()
+	_, session, _ := sessionFixture(t, nil)
+	profile := profileFixture(t, "")
+	policy, request := fixturePolicy(t, session, profile)
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	declaration.Operands = []OperandRequirement{
+		{Kind: WorkingDirectory, Role: Single, Requirement: declaration.Operation.Requirement()},
+	}
+	resource := Resource{Kind: WorkingDirectory, Role: Single, ID: "work", Relative: "cwd",
+		Access: profile.Policy().Grants(), Proof: directoryProof(func() error { return nil })}
+	routes := fixtureRoutes(declaration, resource)
+	for _, test := range []struct {
+		name        string
+		proofDenied bool
+		want        error
+	}{
+		{"missing backend proof", false, ErrUnsupported},
+		{"backend refuses proof", true, ErrDenied},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			backend := probeBackend(func(context.Context, Invocation[probe]) (Completion[string], error) {
+				t.Fatal("unproved working directory reached execution")
+				return Completion[string]{}, nil
+			})
+			registration := Registration[probe, string]{
+				ID: CurrentProcess, Identity: Identity{Account: "effective", Binding: "fixture-pid"},
+				Backend: backend, Operations: routes.OperationKeys(),
+			}
+			if test.proofDenied {
+				registration.Backend = refusingCWDBackend{backend}
+			}
+			dispatcher, err := NewDispatcher(policy, CurrentProcess, routes, registration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value, err := dispatcher.Dispatch(t.Context(), request, probe{}, func() error {
+				t.Error("unproved working directory reached effect admission")
+				return nil
+			})
+			if value != "" || !errors.Is(err, test.want) {
+				t.Fatalf("dispatch without backend proof returned %q, %v", value, err)
+			}
+		})
+	}
 }
 
 func TestBoundCWDRevalidatedBeforeEffectAndResult(t *testing.T) {

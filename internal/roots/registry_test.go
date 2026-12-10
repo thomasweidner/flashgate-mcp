@@ -45,6 +45,56 @@ func loadRegistryDocument(t *testing.T, source, document string) *Registry {
 	return registry
 }
 
+func TestRegistryRequiresTheLoadedConfigurationAndAllRootBindings(t *testing.T) {
+	if registry, err := New(config.Config{}); registry != nil || err == nil {
+		t.Fatalf("uninitialized configuration exposed a root registry: %v", err)
+	}
+	for _, test := range []struct {
+		name string
+		want error
+	}{
+		{"decode without a trusted source", security.ErrProtectedPath},
+		{"configuration replaced after load", security.ErrProtectedPath},
+		{"a configured root disappears after load", os.ErrNotExist},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			parent := t.TempDir()
+			broken := filepath.Join(parent, "broken")
+			if err := os.Mkdir(broken, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			healthy := t.TempDir()
+			document := []byte("[files]\ndefault_root_id = 'work'\n" + rootTable(t, "work", healthy) + rootTable(t, "other", broken))
+			source := filepath.Join(parent, "settings.toml")
+			testconfig.Write(t, source, document)
+			cfg, err := config.Load(config.Source{Role: config.Direct, Path: source})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch test.name {
+			case "decode without a trusted source":
+				cfg, err = config.Decode(document, config.Direct)
+			case "configuration replaced after load":
+				err = os.Rename(source, filepath.Join(parent, "prior.toml"))
+				if err == nil {
+					testconfig.Write(t, source, document)
+				}
+			case "a configured root disappears after load":
+				err = os.Remove(broken)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if registry, err := New(cfg); registry != nil || !errors.Is(err, test.want) {
+				t.Fatalf("registry published an incompletely bound source or root: %v", err)
+			}
+			if entries, err := os.ReadDir(healthy); len(entries) != 0 || err != nil {
+				t.Fatalf("refused composition changed the healthy root: %v", err)
+			}
+		})
+	}
+}
+
 func TestRegistryResolvesDistinctRootsAndIsolatesSnapshots(t *testing.T) {
 	t.Parallel()
 	work, archive := t.TempDir(), t.TempDir()

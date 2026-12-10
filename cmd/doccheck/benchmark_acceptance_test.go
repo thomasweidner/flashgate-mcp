@@ -12,6 +12,8 @@ import (
 )
 
 func TestBenchmarkAcceptanceExtensions(t *testing.T) {
+	t.Parallel()
+
 	const implementation = "### BL-323 benchmark coverage\n"
 	const trace = "implementation-contract.md#bl-323-benchmark-coverage"
 	const foundation = "| BL-323 | Completed | Foundation | **BL-323 FOUNDATION.** [Contract](implementation-contract.md#bl-323-benchmark-coverage). |\n"

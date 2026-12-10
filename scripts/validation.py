@@ -36,12 +36,13 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '8278185b188ca19b9a4aac6607ab988032f6c2923c9a271cebffc35590994d27'
+CI_WORKFLOW_SHA256 = '42c00befc86a9ceb40260f8eea77a0ec35cf03e155086f8e5e0e31dd1b615dd1'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint')
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
 SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
 LOCAL_EVIDENCE_SCHEMA = 4
+COVERAGE_INVENTORY_DIRECTORY = r'inventory-[0-9a-f]{32}'
 RELEASE_HEADING = re.compile(rb'^## \[[0-9][^\]\r\n]*\] - [0-9-]+[ \t]*\r?$', re.MULTILINE)
 NATIVE_SHELL_FIXED = ('cut', 'grep', 'iconv', 'od', 'sha256sum', 'sort', 'tail', 'timeout', 'tr')
 NATIVE_SHELL_SEARCHED = ('awk', 'cat', 'date', 'dirname', 'env', 'grep', 'ln', 'mkdir', 'mktemp',
@@ -943,7 +944,9 @@ def path_scope(name):
     if re.fullmatch(r'cmd/releaseaudit/[^/]+\.go', name):
         return 'release-tool'
     if name.startswith('.github/workflows/') or name in (
-            'scripts/validation.py', 'scripts/test-validation.py', 'scripts/test.ps1'):
+            'scripts/validation.py', 'scripts/test-validation.py', 'scripts/test.ps1',
+            'scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py', 'scripts/coverage-baseline.json',
+            'scripts/test_coverage_baseline.py'):
         return 'validation-infrastructure'
     if re.fullmatch(r'(?:cmd/server|internal/(?:[^/]+/)*[^/]+)/[^/]+\.go', name):
         if (name.startswith(('internal/security/', 'internal/fs/', 'internal/mcp/'))
@@ -1136,7 +1139,7 @@ def require_fast_selection(changed):
         raise Hold('FAST needs a changed source or an explicit --changed path')
 
 
-def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True):
+def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True, source_base=None):
     go, pwsh, lint = (tools[name]['path'] for name in ('go', 'pwsh', 'golangci-lint'))
     ps = [pwsh, '-NoProfile', '-NonInteractive', '-File']
     host = 'windows' if os.name == 'nt' else 'linux'
@@ -1203,8 +1206,11 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
         if os.name != 'nt' and focused:
             add('race', [go, 'test', '-race', '-json', *sorted(focused)], True)
         return steps
-    add('coverage', ps + ['scripts/Test-GoCoverage.ps1', '-PlatformName', host,
-                         '-MinimumCoverage', '90', '-OutputRoot', str(work / 'coverage')], True)
+    coverage = [sys.executable, '-B', 'scripts/check-coverage-baseline.py', '--pwsh', pwsh,
+                '--platform', host, '--summary', str(work / 'coverage' / host / 'summary.json')]
+    if source_base is not None:
+        coverage.extend(('--base-revision', source_base))
+    add('coverage', coverage, True)
     if os.name != 'nt':
         add('race', [go, 'test', '-race', '-json', './...'], True)
     add('mcp', [go, 'run', '-mod=vendor', './cmd/mcpcheck', '-report', str(work / 'mcp.md'),
@@ -1300,6 +1306,8 @@ def resume_step(step, run):
                    'shell-fixtures': ('-WorkingPath', ''), 'snapshot-fixtures': ('-WorkingPath', '')}
     argv = list(step['argv'])
     paths = [output_args[step['name']]] if step['name'] in output_args else []
+    if step['name'] == 'coverage':
+        paths.append(('--summary', f'coverage/{platform.system().lower()}/summary.json'))
     if step['name'] == 'mcp':
         paths.append(('-coverage-evidence', coverage_log(platform.system())))
     for option, relative in paths:
@@ -1415,6 +1423,10 @@ def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA)
         raise Hold('Missing required gate artifacts: ' + gate)
     if gate == 'native-linux':
         required.update(name for name in files if name.startswith('native-evidence/'))
+    if gate == 'coverage':
+        prefix = 'coverage/' + system.lower() + '/'
+        required.update(name for name in files if name.startswith(prefix)
+                        and re.fullmatch(rf'{COVERAGE_INVENTORY_DIRECTORY}/expected\.out', name[len(prefix):]))
     return [[name, files[name]] for name in sorted(required)]
 
 
@@ -1458,6 +1470,11 @@ def capture_gate_artifacts(run, result, system):
     gate = result['name']
     files = required_gate_files(gate, system)
     with source_boundary(run) as root_fd:
+        if gate == 'coverage':
+            coverage_dir = ('coverage', system.lower())
+            with source_parent(run, root_fd, coverage_dir) as parent:
+                files.update('/'.join((*coverage_dir, leaf, 'expected.out')) for leaf in os.listdir(parent)
+                             if re.fullmatch(COVERAGE_INVENTORY_DIRECTORY, leaf))
         inventory = []
         for name in sorted(files):
             try:
@@ -2094,7 +2111,7 @@ def native_verify(context_path, summary_path, subject):
     scopes = change_scopes(source, current, subject['source_base'])
     integration = integration_requirements(current)
     steps = plan('CANDIDATE', list(scopes), source, run, current['tools'], scopes=scopes,
-                 integration_bound=integration['state'] == 'PENDING_HOSTED_CI')
+                 integration_bound=integration['state'] == 'PENDING_HOSTED_CI', source_base=subject['source_base'])
     verify_evidence_results(proof, current, steps, scopes=scopes, integration=integration)
     with admitted_summary(run / 'summary.json', subject['summary_sha256']) as (original, _, base, root_fd):
         verify_resume_origins(original, base, root_fd)
@@ -2338,7 +2355,7 @@ def main(argv=None):
             and not kinds & FULL_VALIDATION_SCOPES):
         packages = fast_packages(root, env, current['tools']['go']['path'], scopes)
     steps = plan(mode, changes, root, plan_work, current['tools'], scopes=scopes, packages=packages,
-                 integration_bound=integration_bound)
+                 integration_bound=integration_bound, source_base=source_base)
     if native_required:
         steps.append({'name': 'native-linux', 'argv': ['native-config', identity(config)], 'heavy': True})
     if args.plan_only:

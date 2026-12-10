@@ -25,6 +25,8 @@ import (
 )
 
 func TestProductionAuthorizationMatrix(t *testing.T) {
+	t.Parallel()
+
 	native := runRootPolicyNativeProofs(t)
 	t.Run("required-native-evidence", func(t *testing.T) { checkRootPolicyNativeProofOmissions(t, native) })
 	t.Run("retained-native-evidence", func(t *testing.T) { checkRetainedNativeRootEvidence(t, native) })

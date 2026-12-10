@@ -80,6 +80,44 @@ func TestDeniedOperationsDoNotDispatch(t *testing.T) {
 	}
 }
 
+func TestCheckFileAdmissionUsesTheRightsOfTheSelectedRoot(t *testing.T) {
+	root := t.TempDir()
+	registry := loadRegistry(t, filepath.Join(t.TempDir(), "settings.toml"),
+		"[files]\ndefault_root_id = 'work'\n"+
+			rootTable(t, "work", root)+"allowed_capabilities = ['files.read', 'files.write']\n"+
+			rootTable(t, "reader", root)+"allowed_capabilities = ['files.read']\n"+
+			rootTable(t, "writer", root)+"allowed_capabilities = ['files.write']\n")
+	const name, payload = "diagnostic.txt", "diagnostic contents"
+	file := fs.Operand{RootID: "work", Path: name}
+	readOnly, writeOnly := fs.Operand{RootID: "reader", Path: name}, fs.Operand{RootID: "writer", Path: name}
+	if err := registry.CheckCreateFile(readOnly, int64(len(payload))); !errors.Is(err, fs.ErrRootAccessDenied) {
+		t.Fatalf("read-only root admitted check-file preflight: %v", err)
+	}
+	if owned, completion, err := registry.CreateCheckFile(t.Context(), readOnly, []byte(payload)); owned != nil ||
+		completion.Effect != fs.IONoEffect || completion.Cause != fs.IORejected || !errors.Is(err, fs.ErrRootAccessDenied) {
+		t.Fatalf("read-only root admitted check-file creation: %+v, %v", completion, err)
+	}
+	owned, completion, err := registry.CreateCheckFile(t.Context(), file, []byte(payload))
+	if err != nil || owned == nil || completion.Effect != fs.IOComplete {
+		t.Fatalf("writable root did not create its check file: %+v, %v", completion, err)
+	}
+	if content, measured, err := registry.ReadCheckFile(writeOnly, 64, owned); content != nil || measured != nil || !errors.Is(err, fs.ErrRootAccessDenied) {
+		t.Fatalf("write-only root released check-file contents or counts: %v", err)
+	}
+	if err := registry.RemoveCheckFile(readOnly, owned); !errors.Is(err, fs.ErrRootAccessDenied) {
+		t.Fatalf("read-only root admitted check-file cleanup: %v", err)
+	}
+	if content, measured, err := registry.ReadCheckFile(file, 64, owned); string(content) != payload || measured == nil || *measured != uint64(len(payload)) || err != nil {
+		t.Fatalf("refused operations changed the check file: %v", err)
+	}
+	if err := registry.RemoveCheckFile(file, owned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("authorized cleanup did not remove the check file: %v", err)
+	}
+}
+
 func TestOverlappingRootAccessUsesExactID(t *testing.T) {
 	t.Parallel()
 	a := t.TempDir()

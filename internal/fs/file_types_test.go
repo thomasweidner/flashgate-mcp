@@ -176,6 +176,16 @@ func TestFileTypesLinksAndDeterministicDrift(t *testing.T) {
 	if _, err := f.Stat("alias.txt"); !errors.Is(err, ErrFileTypeDenied) {
 		t.Fatal(err)
 	}
+	if err := f.Move("good.txt", "alias.txt", true, func() error {
+		t.Error("move admitted a destination with a disallowed target type")
+		return nil
+	}); !errors.Is(err, ErrFileTypeDenied) {
+		t.Fatalf("move to disallowed destination target = %v", err)
+	}
+	if target, err := os.Readlink(alias); err != nil || target != "bad.exe" ||
+		readTestFile(t, good) != "good" || readTestFile(t, bad) != "bad" {
+		t.Fatalf("denied move changed the link or either file: %q, %v", target, err)
+	}
 	if entries, err := f.List("."); err != nil || len(entries) != 1 || entries[0].Name != "good.txt" {
 		t.Fatal(entries, err)
 	}
@@ -210,6 +220,27 @@ func TestFileTypesLinksAndDeterministicDrift(t *testing.T) {
 	}
 	if b, err := os.ReadFile(bad); err != nil || string(b) != "bad" {
 		t.Fatal("late swap damaged target", err)
+	}
+}
+
+func TestMoveRejectsAnUnclassifiableFileDestinationBeforeAdmission(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	f := typedFilesystem(t, root, DefaultLimits())
+	source := filepath.Join(root, "source.txt")
+	writeTestFile(t, source, "keep source contents")
+	destination := "note\u0085.txt"
+	if err := f.Move("source.txt", destination, false, func() error {
+		t.Error("move admitted a destination with an unclassifiable name")
+		return nil
+	}); !errors.Is(err, ErrFileTypeDenied) {
+		t.Fatalf("move to an unclassifiable file name = %v", err)
+	}
+	if names, err := os.ReadDir(root); err != nil || len(names) != 1 || names[0].Name() != "source.txt" {
+		t.Fatalf("denied move changed the directory: %v, %v", names, err)
+	}
+	if got := readTestFile(t, source); got != "keep source contents" {
+		t.Fatalf("denied move changed the source: %q", got)
 	}
 }
 

@@ -3,9 +3,12 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math"
 	"strings"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
@@ -42,6 +45,74 @@ func TestWrappedResultSizeMatchesJSON(t *testing.T) {
 
 func resourceFixture() *fakeFileSystem {
 	return &fakeFileSystem{entries: []fs.Entry{{Name: "<name>\n", Size: 5}}, readContent: []byte("<text>\n"), statMetadata: fs.Metadata{Name: "<name>", Size: 5}}
+}
+
+type receiptAdmissionBackend struct {
+	*fakeFileSystem
+	probes, admissions int
+}
+
+func (b *receiptAdmissionBackend) LimitsForRoot(id config.RootID) (resource.Limits, error) {
+	b.probes++
+	return b.fakeFileSystem.LimitsForRoot(id)
+}
+
+func (b *receiptAdmissionBackend) Delete(path fs.Operand, _ bool) error {
+	for range b.admissions {
+		if err := path.AdmitEffect(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestDeleteReceiptRequiresAdmissionAndReusesItsBoundEnvelope(t *testing.T) {
+	t.Parallel()
+	const args = `{"root_id":"work","path":"entry.txt"}`
+	for _, test := range []struct {
+		name       string
+		admissions int
+	}{
+		{"backend reports success without admission", 0},
+		{"backend rechecks admission", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			files := &receiptAdmissionBackend{fakeFileSystem: resourceFixture(), admissions: test.admissions}
+			tool := NewDeletePathTool(files)
+			result, err := tool.Execute(t.Context(), json.RawMessage(args))
+			if test.admissions == 0 {
+				if !errors.Is(err, errInvalidToolResult) || result.prepared != nil || files.probes != 0 {
+					t.Fatalf("unadmitted mutation received a success envelope: probes %d, error %v", files.probes, err)
+				}
+				return
+			}
+			if err != nil || result.prepared == nil || files.probes != 1 {
+				t.Fatalf("readmission did not reuse the envelope: probes %d, error %v", files.probes, err)
+			}
+			var projection deletePathResult
+			if err := json.Unmarshal(result.prepared.StructuredContent, &projection); err != nil ||
+				projection.Path != "entry.txt" || !projection.Deleted {
+				t.Fatalf("reused envelope did not describe the admitted operation: %+v, %v", projection, err)
+			}
+		})
+	}
+}
+
+type readWithoutResultAuthority struct{ *fakeFileSystem }
+
+func (*readWithoutResultAuthority) LimitsForRoot(config.RootID) (resource.Limits, error) {
+	return resource.Limits{}, fs.ErrUnknownRoot
+}
+
+func TestReadToolWithholdsContentWhenRootResultAuthorityIsUnavailable(t *testing.T) {
+	t.Parallel()
+	files := &readWithoutResultAuthority{&fakeFileSystem{readContent: []byte("protected fixture content")}}
+	result, err := NewReadFileTool(files, 128).Execute(t.Context(),
+		json.RawMessage(`{"root_id":"work","path":"fixture.txt"}`))
+	if files.readPath != "fixture.txt" || errorCategory(err) != "invalid_arguments" || result.prepared != nil ||
+		len(result.parts) != 0 || result.object != nil {
+		t.Fatalf("loss of the result authority exposed a native read: %v", err)
+	}
 }
 
 func TestEveryToolResultLimit(t *testing.T) {
@@ -138,6 +209,20 @@ func TestMkdirAdmissionCountMatchesBothOutcomes(t *testing.T) {
 			if mkdirReceiptSize(p, created) != int64(len(data)) {
 				t.Fatal("mkdir count", len(p), created, mkdirReceiptSize(p, created), len(data))
 			}
+		}
+	}
+}
+
+func TestMkdirAdmissionTreatsOverlongEscapedReceiptAsUnrepresentable(t *testing.T) {
+	t.Parallel()
+	path := strings.Repeat("<&", maxMetadataBytes/8)
+	for _, created := range []bool{false, true} {
+		if got := mkdirReceiptSize(path, created); got != math.MaxInt64 {
+			t.Fatalf("overlong receipt count for created=%t: %d", created, got)
+		}
+		result := NewToolResult(defaultVariant, createDirectoryResult{Path: path, Created: created})
+		if _, err := metadataContract(defaultVariant).wrap(t.Context(), result); !errors.Is(err, errToolResultLimit) {
+			t.Fatalf("overlong receipt for created=%t: %v", created, err)
 		}
 	}
 }

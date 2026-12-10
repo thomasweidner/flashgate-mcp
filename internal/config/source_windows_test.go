@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -72,5 +73,63 @@ func TestWindowsConfigurationSharingAndRoles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWindowsTrustedNodeRequiresTheExactNativeHandleAndPath(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "config.toml")
+	testconfig.Write(t, path, []byte(documentWithRoot(t, root)))
+	handle, err := openWindowsNode(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := syscall.CloseHandle(handle); err != nil {
+			t.Error(err)
+		}
+	})
+	const invalidHandle syscall.Errno = 6
+	for _, test := range []struct {
+		name, path string
+		handle     syscall.Handle
+		directory  bool
+		want       error
+	}{
+		{"absent handle", path, syscall.InvalidHandle, false, invalidHandle},
+		{"wrong object kind", path, handle, true, os.ErrPermission},
+		{"wrong native path", filepath.Join(root, "other.toml"), handle, false, os.ErrPermission},
+		{"bound file", path, handle, false, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := verifyWindowsNode(test.handle, test.path, test.directory); !errors.Is(err, test.want) {
+				t.Fatalf("trusted node verification = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestWindowsConfigReaderRejectsAnOversizedNativeDocumentBeforeDecoding(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "config.toml")
+	small := []byte(documentWithRoot(t, root))
+	large := append(bytes.Clone(small), []byte("\n#")...)
+	large = append(large, bytes.Repeat([]byte{'x'}, MaxDocumentBytes)...)
+	testconfig.Write(t, path, large)
+	document, err := readTrustedConfig(path, Direct)
+	assertCategory(t, err, CategoryInvalidConfig)
+	if document.data != nil || document.info != nil {
+		t.Fatal("oversized input exposed a partially bound document")
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, large) {
+		t.Fatalf("size refusal changed the native configuration: %v", err)
+	}
+	if err := os.Truncate(path, int64(len(small))); err != nil {
+		t.Fatal(err)
+	}
+	document, err = readTrustedConfig(path, Direct)
+	if err != nil || document.info == nil || !bytes.Equal(document.data, small) {
+		t.Fatalf("bounded input did not produce the native configuration proof: %v", err)
 	}
 }

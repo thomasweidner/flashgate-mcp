@@ -55,6 +55,7 @@ func (mapping requirementMap) verifyNative(results map[string]string) error {
 var requiredNativeFamilies = []string{
 	"TestMCPConformanceSnapshots", "TestMCPConformanceSchema202012",
 	"TestMCPConformanceCompletenessMutations", "TestMCPConformanceWireNegatives",
+	"TestMCPConformanceMutationResultBudgetPrecedesEffects", "TestMCPConformanceReadResultBudgetWithholdsSuccessData",
 	"TestMCPConformanceLegacyNegotiation", "TestMCPConformanceCrossRevisionStateless",
 	"TestMCPConformanceSTDIOProcess", "TestMCPConformanceInventory",
 	"TestMCPConformancePingSTDIO", "TestMCPConformancePingRevisionIsolation",
@@ -165,6 +166,16 @@ var nativeSubtests = map[string]string{
 		new-tool-without-contract profile-drift snapshot-drift-annotations
 		snapshot-drift-description snapshot-drift-inputSchema snapshot-drift-name
 		snapshot-drift-outputSchema snapshot-drift-title unknown-capability`,
+	"TestMCPConformanceMutationResultBudgetPrecedesEffects": `
+		2025-11-25 2025-11-25/write_file 2025-11-25/create_directory
+		2025-11-25/delete_path 2025-11-25/copy_path 2025-11-25/move_path
+		2026-07-28 2026-07-28/write_file 2026-07-28/create_directory
+		2026-07-28/delete_path 2026-07-28/copy_path 2026-07-28/move_path`,
+	"TestMCPConformanceReadResultBudgetWithholdsSuccessData": `
+		2025-11-25 2025-11-25/list_directory 2025-11-25/read_file
+		2025-11-25/get_path_info 2025-11-25/list_roots 2025-11-25/get_root_info
+		2026-07-28 2026-07-28/list_directory 2026-07-28/read_file
+		2026-07-28/get_path_info 2026-07-28/list_roots 2026-07-28/get_root_info`,
 	"TestMCPConformancePingSTDIO": "read write",
 	"TestMCPConformancePublicNameMutations": `
 		inspect_example/entry_id inspectExample/entry_id inspect/entry_id
@@ -192,7 +203,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "c68fe0a666bc1e9e519e89452681b25ce23233c69ff1b2958ffe04a778c25690"
+const nativeSubtestSourceSHA256 = "1b2c3a1abd84da0b7befdfb66520c54d43ca0d8ceb9826662738ed20714149c6"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.

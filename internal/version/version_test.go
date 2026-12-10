@@ -112,6 +112,19 @@ func TestExplicitBuildValuesTakePrecedence(t *testing.T) {
 	}
 }
 
+func TestGetUsesSafeFallbacksForInvalidReleaseMetadata(t *testing.T) {
+	restore := setBuildValuesForTest(t, "invalid-version", "", "abc123", "invalid-date", "invalid-flag")
+	defer restore()
+	originalReadBuildInfo := readBuildInfo
+	readBuildInfo = func() (*debug.BuildInfo, bool) { return nil, false }
+	defer func() { readBuildInfo = originalReadBuildInfo }()
+
+	info := Get()
+	if info.FileVersion != "0.0.0.0" || info.SourceTime != "unknown" || info.Modified || info.ShortCommit() != "abc123" {
+		t.Fatalf("invalid release metadata changed the fallback identity: %+v", info)
+	}
+}
+
 func TestWindowsFileVersion(t *testing.T) {
 	tests := []struct {
 		name    string

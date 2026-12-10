@@ -138,10 +138,8 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-            minimum_coverage: "90.0"
           - os: ubuntu-latest
             platform: linux
-            minimum_coverage: "90.0"
 
     steps:
       - name: Checkout
@@ -342,8 +340,18 @@ jobs:
           retention-days: 14
 
       - name: Test with coverage
-        shell: pwsh
-        run: ./scripts/Test-GoCoverage.ps1 -PlatformName '${{ matrix.platform }}' -MinimumCoverage ${{ matrix.minimum_coverage }}
+        shell: bash
+        env:
+          COVERAGE_PLATFORM: ${{ matrix.platform }}
+          COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 \
+            -PlatformName "$COVERAGE_PLATFORM" -MinimumCoverage 95 -MinimumPackageCoverage 90 \
+            -OutputRoot build/coverage
+          python -B scripts/check-coverage-baseline.py --platform "$COVERAGE_PLATFORM" \
+            --summary "build/coverage/$COVERAGE_PLATFORM/summary.json" \
+            --base-revision "$COVERAGE_BASE" --revision "$GITHUB_SHA"
 
       - name: Test the validation runner
         shell: bash

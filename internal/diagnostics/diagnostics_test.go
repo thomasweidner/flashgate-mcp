@@ -65,6 +65,31 @@ func TestLoggerWritesOnlyWhenDebugEnabled(t *testing.T) {
 	}
 }
 
+func TestAuditHealthWarningsRespectRecordAndLifetimeBounds(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	logger := NewBoundedLogger(false, true, 128, 1, &output)
+	for range 12 {
+		logger.AuditUnavailable()
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 8 {
+		t.Fatalf("expected eight bounded audit warnings, got %d", len(lines))
+	}
+	for _, line := range lines {
+		var record map[string]string
+		if err := json.Unmarshal([]byte(line), &record); err != nil || len(record) != 2 ||
+			record["level"] != "warning" || record["message"] != "audit storage unavailable" {
+			t.Fatalf("audit health emitted a different diagnostic record: %v, %v", record, err)
+		}
+	}
+	output.Reset()
+	NewBoundedLogger(false, true, 16, 1, &output).AuditUnavailable()
+	if output.Len() != 0 {
+		t.Fatal("oversized audit health record reached diagnostic output")
+	}
+}
+
 func TestBoundedDiagnosticsRejectLogInjection(t *testing.T) {
 	var out bytes.Buffer
 	logger := NewBoundedLogger(true, true, 128, 2, &out)

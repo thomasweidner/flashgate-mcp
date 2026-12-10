@@ -166,3 +166,90 @@ func TestEncodedIDSizeMatchesEncoder(t *testing.T) {
 		}
 	}
 }
+
+func TestStatelessDispatchRequiresRoomForTheExactEncodedResponseID(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, id string
+		limit    int64
+		accepted bool
+	}{
+		{"raw ID exhausts frame", strings.Repeat("x", 80), 80, false},
+		{"escaped ID exhausts frame", strings.Repeat("<", 16), 80, false},
+		{"escaped ID fits", "<&>\u2028", 512, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := router.NewWithPolicy("fixture", "1", revision.NewPolicy(revision.Stateless))
+			handler := &testHandler{method: "tools/list", result: struct{}{}}
+			r.Register(handler)
+			input := `{"jsonrpc":"2.0","id":"` + test.id +
+				`","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}` + "\n"
+			var output bytes.Buffer
+			err := NewWithOptions(strings.NewReader(input), &output, r, Options{MaxResponseBytes: test.limit}).Run(t.Context())
+			if !test.accepted {
+				if !errors.Is(err, transport.ErrResponseTooLarge) || handler.called != 0 || output.Len() != 0 {
+					t.Fatalf("oversized correlation ID reached dispatch or stdout: calls %d, bytes %d, error %v",
+						handler.called, output.Len(), err)
+				}
+				return
+			}
+			if err != nil || handler.called != 1 || int64(output.Len()) > test.limit {
+				t.Fatalf("admissible correlation ID did not complete: calls %d, bytes %d, error %v",
+					handler.called, output.Len(), err)
+			}
+			response := decodeSingleResponse(t, output.String())
+			var decoded string
+			if err := json.Unmarshal(response.ID, &decoded); err != nil || decoded != test.id || response.Error != nil {
+				t.Fatalf("stateless response failed to retain the request ID: %q, %v", decoded, err)
+			}
+		})
+	}
+}
+
+func TestServerStopsBeforeNextFrameWhenOversizeResponseCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	const maximum = 128
+	const next = `{"jsonrpc":"2.0","id":9,"method":"ping"}` + "\n"
+	input := strings.NewReader(strings.Repeat("x", maximum+1) + "\n" + next)
+	r := router.New()
+	handler := &testHandler{method: "ping", result: struct{}{}}
+	r.Register(handler)
+	err := NewWithOptions(input, failOutput{io.ErrClosedPipe}, r, Options{MaxMessageBytes: maximum}).Run(t.Context())
+	if !errors.Is(err, io.ErrClosedPipe) || handler.called != 0 {
+		t.Fatalf("server continued after the framing error response failed: calls %d, error %v", handler.called, err)
+	}
+}
+
+func TestLegacyServerRejectsTheAbsenceOfAHandlerResult(t *testing.T) {
+	t.Parallel()
+	r := router.New()
+	handler := &testHandler{method: "ping"}
+	r.Register(handler)
+	const input = `{"jsonrpc":"2.0","id":17,"method":"ping"}` + "\n"
+	var output bytes.Buffer
+	if err := New(strings.NewReader(input), &output, r).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	response := decodeSingleResponse(t, output.String())
+	if handler.called != 1 || string(response.ID) != "17" || response.Result != nil ||
+		response.Error == nil || response.Error.Code != protocol.ErrInternalError || response.Error.Message != "internal error" {
+		t.Fatalf("legacy response represented a missing result as success: %s", output.String())
+	}
+}
+
+func TestStatelessOnlyServerDoesNotDispatchLegacyToolCalls(t *testing.T) {
+	t.Parallel()
+	r := router.NewWithPolicy("fixture", "1", revision.NewPolicy(revision.Stateless))
+	handler := &testHandler{method: "tools/list", result: struct{}{}}
+	r.Register(handler)
+	const input = `{"jsonrpc":"2.0","id":19,"method":"tools/list"}` + "\n"
+	var output bytes.Buffer
+	if err := New(strings.NewReader(input), &output, r).Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	response := decodeSingleResponse(t, output.String())
+	if handler.called != 0 || string(response.ID) != "19" || response.Result != nil ||
+		response.Error == nil || response.Error.Code != protocol.ErrInvalidParams {
+		t.Fatalf("legacy request reached a stateless-only tool handler: %s", output.String())
+	}
+}
