@@ -158,6 +158,13 @@ out of caller-facing responses.
 
 ## Current STDIO profiles
 
+BL-382 adds a deny-only operation selection to the effective profile. Trusted
+tool declarations map public selectors onto stable operation keys before
+publication. The dispatcher and the effective catalog consume the same
+selection, including retained origins and the operations that qualify a
+root for public disclosure. The selection identity participates in the
+existing authentication-revision binding.
+
 BL-236 makes runtime dispatch check the same reviewed operation definitions
 used for current catalog exposure. It binds the immutable effective profile
 and every applicable root grant separately from caller and backend identity.

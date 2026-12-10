@@ -49,6 +49,8 @@ follow_symbolic_links = false
 # The default profile is "read". Mutations also require a writable profile.
 # [profiles]
 # base_profile_id = "write"
+# excluded_tools = ["delete_path"]
+# excluded_operations = ["overwrite"] # Or restrict one tool, e.g. "move_path:overwrite".
 
 [security]
 allow_hidden_files = false

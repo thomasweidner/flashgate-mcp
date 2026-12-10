@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const deletePathToolName = "delete_path"
+const deletePathToolName = operation.DeletePathTool
 
 // DeletePathTool exposes filesystem deletion as an MCP tool.
 type DeletePathTool struct {

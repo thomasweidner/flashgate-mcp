@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 )
 
 type ProfileID string
@@ -21,9 +22,11 @@ type profileFields struct {
 }
 
 type profileOptions struct {
-	Active  *ProfileID  `toml:"base_profile_id"`
-	Include []ProfileID `toml:"additional_profile_ids"`
-	MaxRisk string      `toml:"max_risk"`
+	Active             *ProfileID  `toml:"base_profile_id"`
+	Include            []ProfileID `toml:"additional_profile_ids"`
+	MaxRisk            string      `toml:"max_risk"`
+	ExcludedTools      []string    `toml:"excluded_tools"`
+	ExcludedOperations []string    `toml:"excluded_operations"`
 }
 
 type profileDefinitionFields struct {
@@ -40,6 +43,13 @@ type EffectiveProfile struct {
 func (p EffectiveProfile) ID() ProfileID               { return p.id }
 func (p EffectiveProfile) Catalog() capability.Catalog { return p.catalog }
 func (p EffectiveProfile) Policy() capability.Policy   { return p.policy }
+
+// WithSelection returns a new effective snapshot with a trusted, compiled
+// restriction. The original catalogue, grants and risk ceiling are retained.
+func (p EffectiveProfile) WithSelection(selection operation.Selection) EffectiveProfile {
+	p.policy = p.policy.WithSelection(selection)
+	return p
+}
 
 // BindEffectiveProfile admits grants against the trusted definition snapshot.
 // It is also usable by a future trusted runtime owner composing a profile
@@ -122,5 +132,16 @@ func (p profileFields) resolve() (EffectiveProfile, error) {
 	default:
 		return EffectiveProfile{}, capability.ErrInvalidRisk
 	}
-	return BindEffectiveProfile(active, catalog, ceiling, grants.IDs()...)
+	profile, err := BindEffectiveProfile(active, catalog, ceiling, grants.IDs()...)
+	if err != nil {
+		return EffectiveProfile{}, err
+	}
+	if len(p.ExcludedTools)+len(p.ExcludedOperations) == 0 {
+		return profile, nil
+	}
+	selection, err := operation.Compile(operation.PublicTools(), p.ExcludedTools, p.ExcludedOperations)
+	if err != nil {
+		return EffectiveProfile{}, err
+	}
+	return profile.WithSelection(selection), nil
 }

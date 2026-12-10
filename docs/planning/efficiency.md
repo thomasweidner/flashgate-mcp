@@ -280,6 +280,13 @@ own evidence.
 
 ### Effective composition
 
+For a restricted STDIO composition, the activation gate projects the
+measured base inventory by operation identity. It checks ordered tool
+definitions, exact surviving operation cases, framed result ceilings and
+catalog field budgets. The BL-382 native workloads check the ordered
+inventory and both permitted and denied effects before counting the reported
+catalog bytes or timings.
+
 The server first resolves the allowed base and optional capability components
 using the authorized principal, root, risk, backend, platform and protocol
 context. BL-103 admits only the measured `read` and `write` STDIO catalogs

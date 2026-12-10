@@ -107,7 +107,7 @@ func (c *authenticationClaims) match(s Session) bool {
 	current, proposed := c.profile.Policy(), s.policy.profile.Policy()
 	return c.origin == s.caller.origin && slices.Equal(c.groups, s.caller.groups) &&
 		c.profile.ID() == s.policy.profile.ID() && current.Ceiling() == proposed.Ceiling() &&
-		current.Grants().Equal(proposed.Grants())
+		current.Grants().Equal(proposed.Grants()) && current.Selection().Identity() == proposed.Selection().Identity()
 }
 
 func (r *Runtime) principalAuthority(c Caller) *principalAuthority {

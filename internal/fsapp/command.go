@@ -4,17 +4,18 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 )
 
 const (
-	ListOperation   execution.OperationID = "filesystem.list"
-	ReadOperation   execution.OperationID = "filesystem.read"
-	StatOperation   execution.OperationID = "filesystem.stat"
-	WriteOperation  execution.OperationID = "filesystem.write"
-	MkdirOperation  execution.OperationID = "filesystem.mkdir"
-	DeleteOperation execution.OperationID = "filesystem.delete"
-	CopyOperation   execution.OperationID = "filesystem.copy"
-	MoveOperation   execution.OperationID = "filesystem.move"
+	ListOperation   = operation.ListDirectory
+	ReadOperation   = operation.ReadFile
+	StatOperation   = operation.GetPathInfo
+	WriteOperation  = operation.WriteFile
+	MkdirOperation  = operation.CreateDirectory
+	DeleteOperation = operation.DeletePath
+	CopyOperation   = operation.CopyPath
+	MoveOperation   = operation.MovePath
 
 	listDirectory = ListOperation
 	readFile      = ReadOperation
@@ -25,8 +26,8 @@ const (
 	copyPath      = CopyOperation
 	movePath      = MoveOperation
 
-	overwriteVariant execution.VariantID = "overwrite"
-	recursiveVariant execution.VariantID = "recursive"
+	overwriteVariant = operation.OverwriteVariant
+	recursiveVariant = operation.RecursiveVariant
 )
 
 // operand contains only domain data. In-process result admission is separate

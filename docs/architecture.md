@@ -354,6 +354,14 @@ view. Dispatch checks the exact route and allowed variant from the tool
 invocation before resolving operands. The [current STDIO rules](configuration.md#profiles) admit measured grant
 combinations and keep root checks independent.
 
+Profile exclusions compile trusted tool and operation declarations into an
+immutable set of denied operation keys. The same restriction applies to
+catalog eligibility, direct dispatch, root derivation, diagnostics and
+retained admission. The set's identity participates in authorization
+publication, so replacing it invalidates stale requests. Restricted STDIO
+catalogs are checked against the exact projection of an independently
+measured base composition.
+
 Version 1.0 safe default:
 
 ```text

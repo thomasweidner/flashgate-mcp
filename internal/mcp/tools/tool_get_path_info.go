@@ -6,10 +6,11 @@ import (
 	"errors"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const getPathInfoToolName = "get_path_info"
+const getPathInfoToolName = operation.GetPathInfoTool
 
 // GetPathInfoTool exposes filesystem metadata lookup as an MCP tool.
 type GetPathInfoTool struct{ filesystem fs.FileSystem }

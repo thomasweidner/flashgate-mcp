@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const writeFileToolName = "write_file"
+const writeFileToolName = operation.WriteFileTool
 
 // WriteFileTool exposes file writing as an MCP tool.
 type WriteFileTool struct {

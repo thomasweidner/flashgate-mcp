@@ -13,6 +13,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
@@ -123,12 +124,20 @@ func auditCounters(c command, value result) audit.Counters {
 }
 
 func bindRoutes(registry *roots.Registry, operations fs.Operations) (execution.Routes[command], error) {
-	variants := [...]command{
-		{name: listDirectory}, {name: readFile}, {name: pathInfo},
-		{name: writeFile}, {name: writeFile, overwrite: true}, {name: makeDirectory},
-		{name: deletePath}, {name: deletePath, recursive: true},
-		{name: copyPath}, {name: copyPath, overwrite: true},
-		{name: movePath}, {name: movePath, overwrite: true},
+	var variants []command
+	for _, tool := range operation.FilesystemTools() {
+		for _, declared := range tool.Variants {
+			key := execution.OperationKey{Name: tool.Operation, Variant: declared.ID}
+			variant := command{
+				name:      key.Name,
+				overwrite: key.Variant == overwriteVariant,
+				recursive: key.Variant == recursiveVariant,
+			}
+			if variant.key() != key {
+				return execution.Routes[command]{}, execution.ErrMismatch
+			}
+			variants = append(variants, variant)
+		}
 	}
 	declarations := make([]execution.Declaration, 0, len(variants))
 	for _, variant := range variants {

@@ -219,6 +219,11 @@ func checkRepository(root string) (r report) {
 			r.Findings = append(r.Findings, checkBenchmarkInventory(documents[benchmarkGuide], r.benchmarkInventory)...)
 		}
 	}
+	if document, exists := documents[operationInventoryPath]; exists {
+		r.Findings = append(r.Findings, checkOperationInventory(document)...)
+		catalog, _ := readDocument(filepath.Join(resolved, operationCatalogPath))
+		r.Findings = append(r.Findings, checkOperationSelectorCatalog(catalog)...)
+	}
 	return r
 }
 

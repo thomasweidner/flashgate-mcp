@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const copyPathToolName = "copy_path"
+const copyPathToolName = operation.CopyPathTool
 
 // CopyPathTool exposes filesystem copy operations as an MCP tool.
 type CopyPathTool struct {

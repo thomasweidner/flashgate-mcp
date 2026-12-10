@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
 
-const createDirectoryToolName = "create_directory"
+const createDirectoryToolName = operation.CreateDirectoryTool
 
 // CreateDirectoryTool exposes directory creation as an MCP tool.
 type CreateDirectoryTool struct{ filesystem fs.FileSystem }

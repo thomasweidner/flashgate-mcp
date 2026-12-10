@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-const listDirectoryToolName = "list_directory"
+const listDirectoryToolName = operation.ListDirectoryTool
 
 // ListDirectoryTool exposes directory listing as an MCP tool.
 type ListDirectoryTool struct {

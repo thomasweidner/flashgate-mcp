@@ -66,7 +66,7 @@ func (c CatalogComposition) RootSourcesCovered(active map[CatalogRoute]map[Opera
 	}
 	for _, route := range c.routes.routes {
 		if discovery := route.binding.discovery; discovery != nil && discovery.eligible() {
-			if len(active[route]) == 0 || !discovery.activeSourcesCovered(active) {
+			if (len(active[route]) == 0 && !route.discoveryExcluded()) || !discovery.activeSourcesCovered(active) {
 				return false
 			}
 		}
@@ -88,7 +88,7 @@ func (c CatalogComposition) RootSourcesCovered(active map[CatalogRoute]map[Opera
 func (c CatalogComposition) coversRootSource(source CatalogRoute, active map[CatalogRoute]map[OperationKey]bool) bool {
 	covered := false
 	for _, route := range c.routes.routes {
-		if derivation := route.binding.discovery; derivation != nil && len(active[route]) != 0 {
+		if derivation := route.binding.discovery; derivation != nil && (len(active[route]) != 0 || route.discoveryExcluded()) {
 			if !slices.Contains(derivation.sources, source) {
 				return false
 			}
@@ -98,8 +98,25 @@ func (c CatalogComposition) coversRootSource(source CatalogRoute, active map[Cat
 	return covered
 }
 
+// Configuration may deliberately hide all discovery tools. Their bound
+// derivation still proves coverage for independently enabled rooted tools.
+func (r CatalogRoute) discoveryExcluded() bool {
+	selection := r.binding.policy.profile.Policy().Selection()
+	for _, key := range r.binding.declarations.keys {
+		if !selection.Excludes(key) {
+			return false
+		}
+	}
+	return true
+}
+
 func (b *dispatchBinding) operationAdmission(declaration Declaration) error {
 	policy := b.policy.profile.Policy()
+	selection := policy.Selection()
+	if selection.Excludes(declaration.Key) ||
+		(declaration.Uses != nil && selection.Excludes(declaration.Uses.contract.origin)) {
+		return policyDenial{}
+	}
 	if declaration.RootDiscovery {
 		if b.discovery == nil || !b.discovery.eligible() {
 			return ErrDenied

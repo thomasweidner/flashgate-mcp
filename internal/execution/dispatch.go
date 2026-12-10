@@ -13,7 +13,6 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
 
-type OperationID string
 type PolicyID string
 type RepresentationID string
 type ResourceKind string
