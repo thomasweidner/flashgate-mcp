@@ -21,15 +21,28 @@ func TestWindowsSharingDenialPreservesTransferOperands(t *testing.T) {
 			writeTestFile(t, source, "source contents")
 			writeTestFile(t, destination, "original destination")
 			files := mustNewLocalFileSystem(t, root)
+			probeRoot, err := os.OpenRoot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := probeRoot.Close(); err != nil {
+					t.Error(err)
+				}
+			})
 			lockedPath, share := destination, uint32(syscall.FILE_SHARE_READ|syscall.FILE_SHARE_DELETE)
+			access, flags := uint32(syscall.GENERIC_READ), os.O_WRONLY
 			if operation == "read" {
-				lockedPath, share = source, syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE
+				// Hold the source for data I/O and reserve both data access modes.
+				// Metadata queries and the delete share remain available.
+				lockedPath, share = source, syscall.FILE_SHARE_DELETE
+				access, flags = syscall.GENERIC_READ|syscall.GENERIC_WRITE, os.O_RDONLY
 			}
 			name, err := syscall.UTF16PtrFromString(lockedPath)
 			if err != nil {
 				t.Fatal(err)
 			}
-			handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, share, nil, syscall.OPEN_EXISTING,
+			handle, err := syscall.CreateFile(name, access, share, nil, syscall.OPEN_EXISTING,
 				syscall.FILE_ATTRIBUTE_NORMAL, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -39,11 +52,8 @@ func TestWindowsSharingDenialPreservesTransferOperands(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			flags := os.O_WRONLY
-			if operation == "read" {
-				flags = os.O_RDONLY
-			}
-			probe, err := os.OpenFile(lockedPath, flags, 0)
+			// Match the rooted open and leaf handling used by the product.
+			probe, err := probeRoot.OpenFile(filepath.Base(lockedPath), flags|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 			if probe != nil {
 				_ = probe.Close()
 			}
