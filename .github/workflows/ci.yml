@@ -367,6 +367,11 @@ jobs:
         shell: bash
         run: go test -race -json ./...
 
+      - name: Test stateful components with the race detector
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: bash scripts/test-go-race.sh
+
       - name: Upload coverage report
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
