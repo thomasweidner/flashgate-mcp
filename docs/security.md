@@ -16,6 +16,12 @@ FlashGate MCP currently provides filesystem operations and authorized root
 discovery over local STDIO. Filesystem effects are confined to the selected
 configured root and subject to server-side authorization.
 
+The term *sandbox* means layered FlashGate policy and root confinement, not a
+claim of complete operating-system isolation. The normative
+[sandbox-boundary and residual-risk disclosure](sandbox-boundaries-and-residual-risk.md)
+separates current controls, target controls, host responsibilities, and the
+native evidence required for platform isolation claims.
+
 ## Core Security Principles
 
 The launching OS account supplies the current execution identity. FlashGate
