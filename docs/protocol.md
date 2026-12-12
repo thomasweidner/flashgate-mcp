@@ -196,11 +196,23 @@ capability. Therefore `subscriptions/listen` is unavailable; it advertises no
 change stream and maintains no notification queue. The active MCP extension set
 is empty. Later resource/list capabilities require their own owner work.
 
-The target adapter derives the effective tool catalog, profile instructions,
-exact-revision fingerprint and cache invalidation inputs from current server
-state. Authorization remains with server policy. Current initialize and
-discover fixtures omit instructions. BL-216 owns future guidance using the
-[revision-specific catalog and entry budgets](planning/efficiency.md#tool-catalog-and-initialization-budgets).
+## Server instructions
+
+`initialize` on MCP `2025-11-25` returns the English `instructions` string
+for its active tool catalog. The `2026-07-28` test candidate returns the
+equivalent field in `server/discover` with that revision's completion and
+metadata fields. Production continues to advertise `2025-11-25`.
+
+The view is selected from the trusted request context and its exact revision.
+Tool or operation exclusions remove the associated guidance, including advice
+for individual variants of tools that stay visible. A valid empty catalog
+retains general scope and authorization guidance. An unbound context fails
+the entry request. Authorization remains with server policy.
+
+The [entry limits](planning/efficiency.md#compact-server-instructions) apply
+to the decoded string, the escaped JSON-RPC result, and the complete framed
+response. An entry that exceeds a limit fails under the bounded response
+contract.
 
 ## Tool discovery
 

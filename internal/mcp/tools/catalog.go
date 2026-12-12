@@ -61,9 +61,10 @@ type masterCatalog struct {
 // CatalogView is an immutable projection supplied to the activation validator.
 // The registry publishes its composition only after its trusted validator passes.
 type CatalogView struct {
-	composition execution.CatalogComposition
-	entries     map[string]registeredTool
-	order       []string
+	composition  execution.CatalogComposition
+	entries      map[string]registeredTool
+	order        []string
+	instructions string
 }
 
 func NewCatalog(bind func(handlers.Context) (execution.CatalogContext, error), validate func(*CatalogView) error, definitions ...*CatalogTool) (*Registry, error) {
@@ -211,6 +212,10 @@ func (r *Registry) PrepareView(ctx handlers.Context) (*CatalogView, error) {
 	}
 	if !composition.RootSourcesCovered(active) {
 		return nil, fmt.Errorf("unmeasured root discovery source: %w", execution.ErrMismatch)
+	}
+	view.instructions, err = view.instructionProjection()
+	if err != nil {
+		return nil, err
 	}
 	return view, nil
 }

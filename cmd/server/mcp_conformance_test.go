@@ -19,8 +19,6 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
-	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
-	"github.com/thomasweidner/flashgate-mcp/internal/mcp/ping"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	mcpserver "github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
@@ -331,12 +329,7 @@ func mcpRouter(registry *tools.Registry, candidate bool) *router.Router {
 	if !candidate {
 		return createRouter("flashgate", "conformance-fixture", registry)
 	}
-	r := router.NewWithPolicy("flashgate", "conformance-fixture", mcpCandidatePolicy())
-	r.Register(initialize.NewHandler("flashgate", "conformance-fixture"))
-	r.Register(ping.Handler{})
-	r.Register(tools.NewListHandler(registry))
-	r.Register(tools.NewCallHandler(registry))
-	return r
+	return createRouterForRevisions("flashgate", "conformance-fixture", registry, mcpCandidatePolicy())
 }
 
 // Exercise the production JSON-RPC transport, parser, dispatcher and serializers.

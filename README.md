@@ -8,6 +8,8 @@ Connect a local MCP client to list directories, read text and inspect metadata
 in folders you choose. FlashGate starts with a read-only profile. Writes
 require a writable profile and permission on the configured roots.
 Profiles can [exclude specific tools or operations](docs/configuration.md#restrict-tools-and-operations).
+In the development build, [server instructions](docs/protocol.md#server-instructions)
+guide clients through the operations available to their effective profile.
 
 ## Engineering & Quality Goals
 

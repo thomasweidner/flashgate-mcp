@@ -389,6 +389,7 @@ func assertCatalogDiscovery(t *testing.T, registry *tools.Registry, p catalogPro
 	router := mcpRouter(registry, version == revision.Stateless)
 	request := mcpRequest("tools/list", "{}", version)
 	if !p.measured {
+		router = mcpDispatchFixtureRouter("flashgate", "conformance-fixture", registry, authorizationWirePolicy(execution.Protocol(version)))
 		response := mcpOperationWire(t, t.Context(), router, strings.NewReader(request), version)
 		var rpc protocol.Error
 		if err := json.Unmarshal(response["error"], &rpc); err != nil || rpc.Code != protocol.ErrInvalidParams || response["result"] != nil {

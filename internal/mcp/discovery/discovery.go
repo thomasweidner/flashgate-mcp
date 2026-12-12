@@ -8,6 +8,7 @@ import "github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 type DiscoverResult struct {
 	SupportedVersions []string     `json:"supportedVersions"`
 	Capabilities      Capabilities `json:"capabilities"`
+	Instructions      string       `json:"instructions,omitempty"`
 }
 
 // Capabilities contains only server features actually exposed on this path.

@@ -17,8 +17,10 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/entry"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
@@ -409,11 +411,14 @@ func TestProfileWireRejectsInconsistentEffectiveFixtures(t *testing.T) {
 		name, want string
 		change     func(*testing.T, *activationBudgets, *wireSnapshot)
 	}{
-		{"missing entry instruction limit", "missing binding for instruction-free initialization", func(_ *testing.T, b *activationBudgets, _ *wireSnapshot) {
+		{"missing entry instruction limit", "missing exact entry instruction and wire limit binding", func(_ *testing.T, b *activationBudgets, _ *wireSnapshot) {
 			class := b.Cases["initialize///entry"].Class
 			entry := b.Classes[class]
 			entry.Instructions = nil
 			b.Classes[class] = entry
+		}},
+		{"stale entry instructions", "entry instruction snapshot differs from its independent fixtures", func(_ *testing.T, _ *activationBudgets, s *wireSnapshot) {
+			s.Entry = json.RawMessage(`{"instructions":"Obsolete instructions."}`)
 		}},
 		{"missing catalog field limits", "missing catalog field limits", func(_ *testing.T, b *activationBudgets, _ *wireSnapshot) {
 			entry := b.Classes["catalog-read"]
@@ -474,6 +479,63 @@ func TestProfileWireRejectsInconsistentEffectiveFixtures(t *testing.T) {
 			}
 			if err := checkProfileWire(view, version, profile, fixtureBytes, budgetBytes); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("profile wire check returned %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestProfileInstructionFixtureRejectsInvalidClauses(t *testing.T) {
+	for _, test := range []struct {
+		name, want string
+		change     func([]map[string]any) []map[string]any
+	}{
+		{"missing clause", "invalid entry instruction fixture inventory", func(clauses []map[string]any) []map[string]any {
+			return clauses[:len(clauses)-1]
+		}},
+		{"duplicate text", "invalid or duplicate entry instruction fixture", func(clauses []map[string]any) []map[string]any {
+			clauses[1]["text"] = clauses[0]["text"]
+			return clauses
+		}},
+		{"unbound conditional clause", "invalid or duplicate entry instruction fixture", func(clauses []map[string]any) []map[string]any {
+			delete(clauses[1], "all")
+			delete(clauses[1], "any")
+			return clauses
+		}},
+		{"oversize projection", "entry instructions exceed their fixture budget", func(clauses []map[string]any) []map[string]any {
+			clauses[0]["text"] = strings.Repeat("x", entry.MaxInstructionBytes+1)
+			return clauses
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var clauses []map[string]any
+			if err := json.Unmarshal(instructionClauseFixture, &clauses); err != nil || len(clauses) != 23 {
+				t.Fatalf("load original instruction clauses: %v", err)
+			}
+			data, err := json.Marshal(test.change(clauses))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := expectedProfileInstructions(data, wireCatalogFixture{}, nil); err == nil || err.Error() != test.want {
+				t.Fatalf("instruction fixture check returned %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestProfileInstructionProjectionRequiresOperationFixtures(t *testing.T) {
+	catalog := wireCatalogFixture{Tools: []protocol.Tool{{Name: "read_file"}}}
+	for _, test := range []struct {
+		name, want string
+		cases      map[string][]wireOperationCase
+	}{
+		{"missing operation", "missing base operation fixtures", nil},
+		{"malformed variant", "invalid base operation identity", map[string][]wireOperationCase{
+			"read_file": {{Operation: "filesystem.read/invalid/variant"}},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := projectWireCatalog(catalog, test.cases, operation.Selection{}); err == nil || err.Error() != test.want {
+				t.Fatalf("operation fixture projection returned %v, want %q", err, test.want)
 			}
 		})
 	}

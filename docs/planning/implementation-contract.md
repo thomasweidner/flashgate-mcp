@@ -340,6 +340,30 @@ workload. The `run_active_check` workload becomes required when its own
 Streamable HTTP route activates. Each route retains its own managed-host,
 caller, protocol and applicable probe gates.
 
+### BL-216 server instructions
+
+BL-216 owns the typed text projection from the already activated catalog
+view. Use the exact protocol, backend, representation and admitted operation
+keys for each clause. Keep clause identities and ordering stable, deduplicate
+text, and retain every applicable statement. An unbound view fails. A valid
+empty catalog keeps the general scope and authorization clause.
+
+The [entry contract](../protocol.md#server-instructions) and
+[separate byte budgets](efficiency.md#compact-server-instructions) apply to
+the production initialization and the stateless test candidate. Verify exact
+expected text independently from the projector, including omitted variants,
+protected metadata, result semantics, and existing native authorization.
+Keep the candidate revision behind its current activation policy.
+
+Each owner open at the BL-216 cutover or registered later records one
+`BL-216` disposition. A direct, indirect, or validation consumer names
+the reused contract, a meaningful positive case, a negative case, and the
+executable gate. A non-consumer gives a specific reason. Do not remove a
+required disposition when an owner becomes Completed. The doccheck exemptions
+are the fixed set of Completed owners in the cutover backlog. Later owners
+update the [planned guidance](tool-adapters.md#planned-server-instruction-coverage)
+as their exact contracts are activated.
+
 ### BL-317 workflow semantics
 
 BL-317 supplies the validation foundation for complete deterministic work

@@ -861,6 +861,16 @@ and the blocks declared for their variant. Expected failures have
 
 The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
 
+### Profile instructions
+
+The BL-216 native coverage and budget tests use independently specified
+instruction snapshots for the read and write views under both entry revisions.
+They check selected variants, missing bindings, general guidance for an empty
+view, private-data omissions, the decoded UTF-8 limit, the encoded result and
+the complete STDIO-LF frame. The BL-323 startup benchmark records allocations,
+instruction bytes and approximate tokens. Doccheck enforces the cutover
+owner dispositions even after a later status change.
+
 ### Runtime diagnostics
 
 The BL-382 native coverage and budget tests compare global and tool-specific

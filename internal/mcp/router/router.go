@@ -20,6 +20,7 @@ type Router struct {
 	name               string
 	version            string
 	toolResultOverhead int64
+	instructions       func(handlers.Context) (string, *protocol.Error)
 }
 
 // New creates a new router.
@@ -29,6 +30,11 @@ func New() *Router {
 
 // NewWithPolicy injects an exact revision set into the same production router.
 func NewWithPolicy(name, version string, policy revision.Policy) *Router {
+	return NewWithInstructions(name, version, policy, nil)
+}
+
+// NewWithInstructions binds stateless discovery to the active tool catalog.
+func NewWithInstructions(name, version string, policy revision.Policy, instructions func(handlers.Context) (string, *protocol.Error)) *Router {
 	var overhead int64
 	if policy.Enabled(revision.Stateless) {
 		overhead = revision.CompletionOverhead("tools/call", name, version)
@@ -39,6 +45,7 @@ func NewWithPolicy(name, version string, policy revision.Policy) *Router {
 		name:               name,
 		version:            version,
 		toolResultOverhead: overhead,
+		instructions:       instructions,
 	}
 }
 
@@ -90,9 +97,18 @@ func (r *Router) DispatchRevision(request revision.Request, method string, ctx h
 	if !r.policy.Enabled(version) {
 		return nil, revision.UnsupportedContext(ctx.Context, version, r.policy)
 	}
+	ctx.ProtocolVersion = version
 	if version == revision.Stateless {
 		if method == "server/discover" {
-			return revision.CompleteContext(ctx.Context, discovery.Result(r.policy), method, r.name, r.version)
+			result := discovery.Result(r.policy)
+			if r.instructions != nil {
+				instructions, rpcErr := r.instructions(ctx)
+				if rpcErr != nil {
+					return nil, rpcErr
+				}
+				result.Instructions = instructions
+			}
+			return revision.CompleteContext(ctx.Context, result, method, r.name, r.version)
 		}
 		if method != "tools/list" && method != "tools/call" {
 			return nil, &protocol.Error{Code: protocol.ErrMethodNotFound, Message: "method not found"}
@@ -118,7 +134,6 @@ func (r *Router) DispatchRevision(request revision.Request, method string, ctx h
 		}
 		ctx.Context = resource.WithResultOverhead(ctx.Context, r.toolResultOverhead)
 	}
-	ctx.ProtocolVersion = version
 	result, rpcErr := handler.Handle(ctx, request.Params())
 	if rpcErr != nil || version == protocol.ProtocolVersion {
 		return result, rpcErr

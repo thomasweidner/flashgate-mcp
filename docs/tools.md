@@ -486,6 +486,13 @@ and `move_path` with `list_roots`. Root discovery cannot perform either
 file operation. Both warnings remain in the native report. Changes to the
 write projection or the reported pairs or costs require reassessment.
 
+## Guidance for effective tools
+
+[Server instructions](protocol.md#server-instructions) describe the currently
+admitted tools and operation variants. Apply the schemas from `tools/list`
+and the server's checks for each call. Excluding a variant removes its guidance
+even when the tool remains available with a different variant.
+
 ## Version 1.0 target contract direction
 
 Version 1.0 expands the current catalog through the effective authorization
@@ -499,7 +506,7 @@ Planned contract changes include:
 - text/media/binary classification and explicit transfer modes;
 - targeted edits, conditional/atomic writes, dry-run previews, and bounded filesystem plans;
 - search, process, typed command, system-information, and job tools in separate capabilities;
-- deterministic profile catalogs and compact initialization instructions;
+- instruction coverage for each newly available operation;
 - apply the current single-transmission contract to new payload-producing tools;
 - opaque principal-bound result/resource handles for content that should not be embedded in one tool response.
 

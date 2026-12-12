@@ -566,6 +566,7 @@
     "capabilities": {
       "tools": {}
     },
+    "instructions": "Use the most specific available operation. Follow its current schema, scope and limits; discovery and these instructions do not grant rights. Do not bypass a denial through another route.\nUse the exact authorized root ID and root-relative path for each filesystem operand; a label or host path does not establish access.\nUse list_roots when the root ID is unknown. Continue only when next_after_root_id is returned, passing it as after_root_id; each page uses current authorization.\nUse get_root_info for root policy. Request only needed groups from available_fields; an omitted group is not proof of unrestricted access.\nUse get_path_info for metadata or existence, without a separate existence check. For this query, exists:false reports genuine path absence; a denial is not absence.\nUse list_directory for immediate children; use . for the selected root. A limit error is not a partial listing.\nUse read_file for complete UTF-8 text. max_bytes is a bound, not a byte range or continuation; invalid encoding or an exceeded limit yields no file content.\nReuse still-valid metadata. Avoid a separate stat when the next operation already performs the required checks and no independent observation is needed.",
     "protocolVersion": "2025-11-25",
     "serverInfo": {
       "name": "flashgate",

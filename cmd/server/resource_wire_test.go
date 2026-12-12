@@ -27,15 +27,11 @@ func resourceWireVersion(t *testing.T, root, settings, params, id, version strin
 	document := configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+settings)
 	source := writeConfig(t, document)
 	deps := defaultBootstrapDependencies(source)
+	policy := revision.ProductionPolicy()
 	if version == revision.Stateless {
+		policy = mcpCandidatePolicy()
 		deps.admitTools = func(registry *tools.Registry) error {
-			return admitProfileForRevisions(registry, mcpCandidatePolicy())
-		}
-		deps.newRouter = func(name, version string, registry *tools.Registry) *router.Router {
-			r := router.NewWithPolicy(name, version, revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless))
-			r.Register(tools.NewListHandler(registry))
-			r.Register(tools.NewCallHandler(registry))
-			return r
+			return admitProfileForRevisions(registry, policy)
 		}
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(params), &fields); err != nil {
@@ -47,6 +43,9 @@ func resourceWireVersion(t *testing.T, root, settings, params, id, version strin
 			t.Fatal(err)
 		}
 		params = string(encoded)
+	}
+	deps.newRouter = func(name, version string, registry *tools.Registry) *router.Router {
+		return mcpDispatchFixtureRouter(name, version, registry, policy)
 	}
 	input := fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":%s}`+"\n", id, params)
 	var reader io.Reader = strings.NewReader(input)

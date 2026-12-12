@@ -163,11 +163,13 @@ func testEntryLimits(t *testing.T, fixture benchmark.WireFixture, budget benchma
 	}
 	result["instructions"] = json.RawMessage(`"é\u003c"`)
 	changed := replaceCatalogFixtureResult(t, fixture, result)
+	limit := uint64(2)
+	budget.Instructions = &limit
 	expectCatalogFailure(t, changed, budget, "instructions bytes")
+	limit = 0
 	result["instructions"] = json.RawMessage(`""`)
 	expectCatalogFailure(t, replaceCatalogFixtureResult(t, fixture, result), budget, "zero requires absence")
-	limit := uint64(3)
-	budget.Instructions = &limit
+	limit = 3
 	actual, err := benchmark.CheckWireCatalogBudget(changed, budget)
 	if err != nil || !actual.InstructionsPresent || actual.Instructions.Bytes != 3 || actual.Instructions.ApproxTokens != 1 {
 		t.Fatalf("decoded UTF-8 instruction boundary: %+v, %v", actual, err)

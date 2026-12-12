@@ -6,10 +6,24 @@ import (
 	"io"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/ping"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 )
+
+// Dispatch fixtures isolate the tool call and its effects from entry admission.
+// The production and candidate entry adapters are exercised separately.
+func mcpDispatchFixtureRouter(name, version string, registry *tools.Registry, policy revision.Policy) *router.Router {
+	r := router.NewWithPolicy(name, version, policy)
+	r.Register(initialize.NewHandler(name, version))
+	r.Register(ping.Handler{})
+	r.Register(tools.NewListHandler(registry))
+	r.Register(tools.NewCallHandler(registry))
+	return r
+}
 
 func legacySession(input io.Reader) io.Reader {
 	return mcptest.LegacySession(input)
