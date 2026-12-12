@@ -499,6 +499,10 @@ func replaceWireBody(template json.RawMessage, fields map[string]any) (json.RawM
 
 func captureServerWire(t *testing.T, fixture serverWireCase, mutation wireGateMutation) (benchmark.WireFixture, error) {
 	id := fixture.id
+	if id.Route == "initialize" || id.Route == "server/discover" {
+		// Tool fixture substitutions do not replace the entry composition.
+		mutation.registry = nil
+	}
 	reusable := mutation.captures != nil && mutation.registry == nil && mutation.cases == nil
 	if reusable {
 		if captured, ok := mutation.captures[id]; ok {

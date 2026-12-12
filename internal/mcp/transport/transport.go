@@ -95,7 +95,12 @@ func (t *Transport) WriteMessage(value any) error {
 
 // WriteMessageContext passes a request-scoped serialization observer, if any.
 func (t *Transport) WriteMessageContext(ctx context.Context, value any) error {
-	payload, err := wiretrace.MarshalBounded(ctx, value, t.maxWriteBytes-1)
+	return t.WriteMessageWithin(ctx, value, t.maxWriteBytes)
+}
+
+// WriteMessageWithin applies a method-specific frame limit alongside the transport limit.
+func (t *Transport) WriteMessageWithin(ctx context.Context, value any, limit int64) error {
+	payload, err := wiretrace.MarshalBounded(ctx, value, min(limit, t.maxWriteBytes)-1)
 	if errors.Is(err, wiretrace.ErrLimit) {
 		return ErrResponseTooLarge
 	}

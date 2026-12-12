@@ -13,6 +13,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/catalogbudget"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/entry"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
@@ -22,6 +23,9 @@ import (
 
 //go:embed testdata/mcp/*-read.json testdata/mcp/*-write.json
 var profileWireFixtures embed.FS
+
+//go:embed testdata/instruction-clauses.json
+var instructionClauseFixture []byte
 
 //go:embed testdata/wire-budgets.json
 var wireBudgetManifest string
@@ -238,9 +242,10 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 	if err := check(entryCase, "", snapshot.Entry); err != nil {
 		return err
 	}
-	entry := budgets.Classes[budgets.Cases[entryCase].Class]
-	if entry.Instructions == nil || *entry.Instructions != 0 {
-		return errors.New("missing binding for instruction-free initialization")
+	entryBudget := budgets.Classes[budgets.Cases[entryCase].Class]
+	if entryBudget.Instructions == nil || *entryBudget.Instructions != entry.MaxInstructionBytes ||
+		entryBudget.MaxResult != entry.MaxResultBytes || entryBudget.MaxResponse != entry.MaxFrameBytes {
+		return errors.New("missing exact entry instruction and wire limit binding")
 	}
 	catalogCase := "tools/list///" + profile
 	if err := check(catalogCase, "", snapshot.ToolsList); err != nil {
@@ -273,6 +278,7 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 		return errors.New("profile operation fixture inventory differs from measured tools")
 	}
 	expectedCases := snapshot.OperationCases
+	fullCatalog := expected
 	if selection := composition.Policy().Selection(); !selection.Empty() {
 		expected, expectedCases, err = projectWireCatalog(expected, snapshot.OperationCases, selection)
 		if err != nil {
@@ -333,7 +339,32 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 			return err
 		}
 	}
-	return nil
+	fullInstructions, err := expectedProfileInstructions(instructionClauseFixture, fullCatalog, snapshot.OperationCases)
+	if err != nil {
+		return err
+	}
+	var entryFields map[string]json.RawMessage
+	var fixtureInstructions string
+	if json.Unmarshal(snapshot.Entry, &entryFields) != nil ||
+		json.Unmarshal(entryFields["instructions"], &fixtureInstructions) != nil || fixtureInstructions != fullInstructions {
+		return errors.New("entry instruction snapshot differs from its independent fixtures")
+	}
+	instructions := fullInstructions
+	if !composition.Policy().Selection().Empty() {
+		instructions, err = expectedProfileInstructions(instructionClauseFixture, expected, expectedCases)
+		if err != nil {
+			return err
+		}
+	}
+	if instructions != registry.Instructions() {
+		return errors.New("entry instructions differ from the effective operation fixtures")
+	}
+	entryFields["instructions"], _ = json.Marshal(instructions)
+	entryResult, err := json.Marshal(entryFields)
+	if err != nil {
+		return err
+	}
+	return check(entryCase, "", entryResult)
 }
 
 func denialContract(name string) string {

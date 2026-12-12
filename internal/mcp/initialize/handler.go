@@ -14,13 +14,20 @@ const method = "initialize"
 type Handler struct {
 	serverName    string
 	serverVersion string
+	instructions  func(handlers.Context) (string, *protocol.Error)
 }
 
 // NewHandler creates a new initialize handler.
 func NewHandler(serverName string, serverVersion string) *Handler {
+	return NewWithInstructions(serverName, serverVersion, nil)
+}
+
+// NewWithInstructions binds initialization to the active tool catalog.
+func NewWithInstructions(serverName, serverVersion string, instructions func(handlers.Context) (string, *protocol.Error)) *Handler {
 	return &Handler{
 		serverName:    serverName,
 		serverVersion: serverVersion,
+		instructions:  instructions,
 	}
 }
 
@@ -41,6 +48,13 @@ func (h *Handler) Handle(ctx handlers.Context, rawParams json.RawMessage) (any, 
 		return nil, rpcErr
 	}
 
+	var instructions string
+	if h.instructions != nil {
+		instructions, rpcErr = h.instructions(ctx)
+		if rpcErr != nil {
+			return nil, rpcErr
+		}
+	}
 	return response{
 		ProtocolVersion: protocol.ProtocolVersion,
 		Capabilities: serverCapabilities{
@@ -50,6 +64,7 @@ func (h *Handler) Handle(ctx handlers.Context, rawParams json.RawMessage) (any, 
 			Name:    h.serverName,
 			Version: h.serverVersion,
 		},
+		Instructions: instructions,
 	}, nil
 }
 
@@ -57,6 +72,7 @@ type response struct {
 	ProtocolVersion string             `json:"protocolVersion"`
 	Capabilities    serverCapabilities `json:"capabilities"`
 	ServerInfo      implementation     `json:"serverInfo"`
+	Instructions    string             `json:"instructions,omitempty"`
 }
 
 type serverCapabilities struct {

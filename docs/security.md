@@ -320,6 +320,11 @@ Responses for parse errors or invalid requests without a valid request ID includ
 
 Notifications do not receive JSON-RPC responses. `notifications/initialized` is accepted as a no-op lifecycle notification. Other notifications are not executed, so `tools/call` without an `id` cannot trigger filesystem operations.
 
+[Server instructions](protocol.md#server-instructions) depend on trusted
+catalog binding. They omit protected metadata and guidance for excluded
+variants. Every invocation continues to require server-side authorization
+and native operand checks.
+
 Unexpected handler panics are contained at the request boundary and returned as generic Internal error responses when the request requires a response.
 
 Every successful filesystem `tools/call` crosses the central typed result

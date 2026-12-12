@@ -523,10 +523,10 @@
   },
   "classes": {
     "entry": {
-      "max_response_bytes": 400,
-      "max_result_bytes": 350,
+      "max_response_bytes": 17408,
+      "max_result_bytes": 16384,
       "max_overhead_bytes": 400,
-      "max_instructions_bytes": 0
+      "max_instructions_bytes": 12288
     },
     "catalog-write": {
       "max_response_bytes": 65536,

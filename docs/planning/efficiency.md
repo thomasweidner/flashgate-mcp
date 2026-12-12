@@ -312,30 +312,27 @@ their owner. The earlier reference captures retain their historical meaning.
 
 ## Compact server instructions
 
-Current entry bindings require instructions to be absent. BL-216 may bind
-supported revision and profile combinations with up to 96 decoded UTF-8
-instruction bytes as a Version 1.0 planning limit. Use the `entry` class
-response and result ceilings for Version 1.0 entry, with the separate framing
-rule for future transports. Verify the exact emitted field and full entry
-response separately. The candidate discovery fixture
-has 129 bytes of result-value headroom before instructions. A 96-byte
-unescaped string with its field syntax fits that reference. Escaping or
-future metadata can reduce the headroom. Use a shorter string if needed.
-For a revision without a supported instruction field, retain absence.
+The `entry` class applies three independent bounds to profile instructions.
 
-Short instructions should prioritize the applicable operations in the
-effective view:
+| Measurement | Maximum bytes |
+|---|---:|
+| Decoded UTF-8 instruction string | 12,288 |
+| Complete JSON-RPC result after escaping | 16,384 |
+| Complete STDIO-LF frame, including metadata, encoded ID and delimiter | 17,408 |
 
-- batch independent reads and metadata requests;
-- request ranges instead of complete files;
-- request only needed fields;
-- paginate directories, search, and process lists;
-- use dry-run before destructive plans;
-- avoid a separate `get_path_info` call when the target operation already performs the necessary safe validation;
-- resume process/search output with the returned cursor;
-- use resource handles for large results.
+Any stricter configured runtime transport limit also applies. Required
+guidance must fit in full before the entry succeeds. Report bytes and
+`ceil(bytes / 4)` as an approximation for the instruction text only.
+The entry overhead measurement excludes the decoded instruction bytes
+and retains JSON escaping, framing and metadata costs.
+Measure startup latency and allocations separately. The historical
+instruction-free baseline remains evidence for its original configuration.
 
-Instructions are guidance, not policy and not a substitute for server limits.
+The current projection describes supported root discovery, metadata,
+immediate-child listing, whole UTF-8 reads, and admitted mutations.
+[Planned guidance](tool-adapters.md#planned-server-instruction-coverage)
+enters the wire output with each owner's activated representation and
+executable acceptance.
 
 ## Deterministic catalogs and cache behavior
 

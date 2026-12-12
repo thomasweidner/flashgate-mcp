@@ -188,7 +188,10 @@ func CheckWireBudget(m WireMeasurement, budget WireBudget, path WirePathBudget) 
 	}
 	revisionBytes, carry := bits.Add64(c.RevisionMetaBytes, c.ResultTypeBytes, 0)
 	revisionBytes, cacheCarry := bits.Add64(revisionBytes, c.CacheBytes, 0)
-	if c.UsefulBytes > c.ResponseBytes || c.ResultBytes > c.ResponseBytes || carry|cacheCarry != 0 {
+	content, contentCarry := bits.Add64(c.UsefulBytes, c.InstructionBytes, 0)
+	entry := (m.Identity.Route == "initialize" || m.Identity.Route == "server/discover") && m.Identity.Outcome == "success"
+	if content > c.ResponseBytes || c.InstructionBytes > c.ResultBytes || c.ResultBytes > c.ResponseBytes ||
+		carry|cacheCarry|contentCarry != 0 || (!entry && c.InstructionBytes != 0) {
 		return fmt.Errorf("inconsistent wire measurement")
 	}
 	for _, limit := range []struct {
@@ -197,7 +200,7 @@ func CheckWireBudget(m WireMeasurement, budget WireBudget, path WirePathBudget) 
 	}{
 		{"response bytes", c.ResponseBytes, budget.MaxResponseBytes},
 		{"result bytes", c.ResultBytes, budget.MaxResultBytes},
-		{"overhead bytes", c.ResponseBytes - c.UsefulBytes, budget.MaxOverheadBytes},
+		{"overhead bytes", c.ResponseBytes - content, budget.MaxOverheadBytes},
 		{"revision bytes", revisionBytes, path.MaxRevisionBytes},
 	} {
 		if limit.actual > limit.max {

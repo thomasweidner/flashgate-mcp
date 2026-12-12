@@ -172,7 +172,8 @@ define which paths are active.
 The MCP adapter owns:
 
 - protocol revision and extension negotiation;
-- tool registration, schemas, annotations, and instructions;
+- tool registration, schemas, annotations, and [entry instructions](protocol.md#server-instructions)
+  projected from the activated catalog view;
 - MCP-specific input/output DTOs;
 - error translation;
 - resource-link and Tasks mapping;

@@ -1441,6 +1441,314 @@ native root exclusions in force before query filtering. A transport applies
 its own frame, queue and output bounds separately from job deadlines and
 work quotas, using the same operation authority and result projection.
 
+## Planned server instruction coverage
+
+These drafts describe the guidance future owners must verify against their
+admitted operations and representations. Each owner maintains its own
+[instruction acceptance](implementation-contract.md#bl-216-server-instructions)
+and verifies its stated exclusions before adding guidance to either entry
+path. The current runtime projects only the clauses for active operations.
+
+### F01
+
+Owners BL-037, BL-038, BL-039, BL-040, BL-049. Directory page, filter, field and recursion clauses are independently admitted; split by actual variants; replace C06 only on affected representation
+
+> Filter and bound directory listings before retrieval. Request only needed fields and depth. Continue with the returned cursor under the same query; restart if the contract reports expiry or invalidation. Do not treat a page as the full directory.
+
+No generic cursor/recursive/field claim when the corresponding variant is missing.
+
+### F02
+
+Owners BL-041, BL-042, BL-044, BL-045. Actual line/byte/head/tail/mode/stream variants separately; replace C07 only for changed whole-read semantics
+
+> Read only the required line window or byte extent. Choose the supported text, binary or media representation. Follow returned range or delivery metadata; distinguish bounds from completion and do not assume missing bytes are empty content.
+
+Avoid inventing offsets, next-page keys or transport support; do not advertise stream or binary mode without activation.
+
+### F03
+
+Owners BL-043, BL-047. Actual portable field projection and batch metadata operations
+
+> Use one metadata query for existence and attributes; choose get_paths_info for independent paths when available. Request only needed supported fields and inspect each item result; unavailable or redacted metadata is not absence.
+
+Replace C05 only where the actual metadata contract changes.
+
+### F04
+
+Owners BL-046. read_files with admitted per-item bounds and partial result contract
+
+> Batch independent file reads with read_files instead of repeated single-file calls. Bound each item and the aggregate; check every returned item and handle failures separately.
+
+No promise of all-or-nothing or a batch route when denied.
+
+### F05
+
+Owners BL-048, BL-346. Actual hash, compare and verify variants separately
+
+> Use hash_paths for supported content identities, compare_paths to compare the admitted subjects, and verify_paths to check expected state. Prefer these over transferring content solely to check equality; distinguish metadata equality from content equality.
+
+Emit a named alternative only when it is available; no equality claim from a non-equivalent hash or metadata check.
+
+### F06
+
+Owners BL-050, BL-051, BL-052, BL-053, BL-055, BL-063. Exact edit, match, atomic, conditional, append and mode clauses individually activated; revise C11-C13 where relevant
+
+> Prefer a targeted edit to a whole-file rewrite. Bind expected match counts and supported content or metadata preconditions; on mismatch re-evaluate rather than overwrite blindly. Select the intended create, replace, upsert or append mode. Use only supported atomic guarantees; verify the result after uncertain completion.
+
+Do not promote atomicity, match counts, modes or CAS before the owning contract supports them. Append may not be replay-safe.
+
+### F07
+
+Owners BL-054, BL-056, BL-057, BL-059, BL-065. Dry-run and typed plan execution variants; actual conflict strategies and limits
+
+> Use a supported dry-run to preview a bounded plan before committing intended effects. A preview is not a commit or authorization. Select an explicit conflict policy and review per-operation outcomes; do not assume rollback of a partially applied plan.
+
+No preview or transaction promise for denied/unsupported routes; no implicit approval from plan success.
+
+### F08
+
+Owners BL-058, BL-060, BL-376. Independently admitted cross-volume move, directory and directed cross-root variants; revise C18/C21
+
+> Use the admitted directory or cross-root transfer only for the declared operands and direction. Respect scan, copy and verification bounds. For a supported cross-volume move, follow the verified transfer and finalization contract; check source and destination state after interruption.
+
+No general cross-root, directory copy or copy-delete fallback. Same-root restrictions remain for unchanged variants.
+
+### F09
+
+Owners BL-061, BL-062, BL-154. Directory-size and root-scoped disk-usage routes separately
+
+> Use the bounded size operation for directory content and the scoped disk-usage operation for capacity; they answer different questions. Treat limits and partial scans as incomplete rather than exact totals.
+
+No host-volume enumeration or unsupported job advice.
+
+### F10
+
+Owners BL-068, BL-069, BL-070, BL-071, BL-072, BL-073, BL-074, BL-075, BL-076, BL-077, BL-078, BL-079, BL-080. Path/name, metadata, literal/regex content, include/exclude, context, encoding, cursor and ignore-policy variants independently; actual fields only
+
+> Use search_paths for paths and names, search_text for contents. Narrow root, filters and scan limits; choose literal search unless regex is needed. Request bounded context and continue returned pages with the same query. Check skipped encoding, ignore policy and limit status; a partial search cannot establish absence.
+
+Split each claim by its admitted variant. Do not promise regex, index, cursor, ignore semantics or a fallback not proved.
+
+### F11
+
+Owners BL-081, BL-082, BL-083. Only if an accelerator/index adds a public semantic distinction; otherwise no client-facing delta
+
+> Use the same supported search contract regardless of internal accelerator. Treat index-derived results according to their documented freshness and completeness; do not assume a fast answer proves a complete scan.
+
+No provider identity, performance or freshness promises from mere backend installation.
+
+### F12
+
+Owners BL-064, BL-084, BL-085, BL-086, BL-087, BL-088, BL-089, BL-090, BL-091, BL-092, BL-093, BL-094, BL-095, BL-096, BL-097, BL-209, BL-210, BL-211. Actual public lifecycle and supported exact revision; no custom job tools inferred from internal infrastructure
+
+> Keep the returned operation or task handle and use its admitted status, result and cancellation routes. Respect ownership, expiry, queue and deadline outcomes; distinguish progress from completion. A lost connection need not stop work, and cancellation need not reverse effects. Use the supported bounded synchronous fallback only when available.
+
+Do not describe public Tasks or custom job RPCs before BL-209/210/211; separate state, result retrieval and effects.
+
+### F13
+
+Owners BL-217. Conditional retrieval for the exact route and identity representation
+
+> Reuse a known compatible content identity or snapshot for conditional retrieval. A not-modified result refers to that bound identity, not to an arbitrary cached object; retrieve current data if the identity is incompatible or no longer valid.
+
+No cache authorization, no implicit sharing, no universal ETag assumption.
+
+### F14
+
+Owners BL-218, BL-381. Distinguish generated retained result resources from direct named-root file resources; each exact revision and route independently
+
+> Use the returned opaque resource handle to retrieve a large generated result when supported; respect its owner, TTL, size and retrieval contract. For an admitted direct file resource, use its authorized URI; it is not a generated result handle. Do not duplicate payloads or infer a host path from a URI.
+
+Split generated vs direct resources; omit unavailable resource routes, subscriptions and streaming claims.
+
+### F15
+
+Owners BL-112. Only approved legacy Roots compatibility if selected
+
+> If this exact revision supports client Roots compatibility, treat client roots as hints; use server-authorized named roots for access.
+
+Never advertise deprecated Roots in modern revision or treat a client hint as authority.
+
+### F16
+
+Owners BL-114, BL-115, BL-116, BL-117, BL-118. Process list/detail/tree plus field and cursor variants separately
+
+> Use the process list for discovery, details for one process and the tree for bounded relationships. Request only required fields and continue returned pages. An observed process ID is not a managed-process handle.
+
+Omit unavailable operations and fields. No external control implied by observation.
+
+### F17
+
+Owners BL-119, BL-120, BL-121, BL-122, BL-123, BL-124, BL-125, BL-126, BL-129, BL-130, BL-131, BL-132, BL-133, BL-151. Managed start/wait/read/stop and actual lifecycle features separately; productive activation BL-151
+
+> Start a managed process through an admitted command definition. Keep its returned handle; wait for terminal status or read bounded stdout and stderr separately, continuing the correct cursor. Check truncation and timeouts; a timeout alone does not establish termination. Stop only the intended managed handle through its admitted route.
+
+No productive launch claim until BL-151; stop/wait/output advice independently gated; never use PID as handle.
+
+### F18
+
+Owners BL-127, BL-128. External control and managed input each separately authorized and activated
+
+> Send input only to the intended authorized managed handle. External-process control requires the separately admitted process identity and operation; observation alone grants no control.
+
+Omit either sentence independently when candidate operation unavailable; do not invent kill-by-PID or stdin behavior.
+
+### F19
+
+Owners BL-137, BL-138, BL-139, BL-140, BL-141, BL-142, BL-143, BL-144, BL-145, BL-146, BL-147, BL-148, BL-149, BL-150, BL-151, BL-353. Typed-command discovery/execution, actual support and declared result guarantees; discovery and launch independently
+
+> Discover permitted command IDs and argument contracts before typed execution. Use run_command for supported bounded synchronous work; pass typed arguments and the admitted working directory. Check exit, output and execution status independently. Do not construct shell strings or assume requested isolation was enforced.
+
+No execution hint for discovery-only view; no shell, arbitrary executable, inherited environment or stronger isolation promise.
+
+### F20
+
+Owners BL-153, BL-155, BL-156, BL-157, BL-379. System, environment, disk/metric field and sampling routes separately
+
+> Request only needed system, environment and metric fields. Use a bounded sample interval where supported; distinguish a snapshot from a time-based measurement. Redacted or unavailable values do not prove absence.
+
+Do not claim continuous sampling, telemetry, all host facts or unsupported counters.
+
+### F21
+
+Owners BL-158. Passive observation and each active probe separately admitted
+
+> Use local network observation for current facts. An active probe requires an explicitly admitted destination and bounds; do not expand scope or retry a denial through another mechanism.
+
+No active probe hint in observe-only views, no claim of external connectivity.
+
+### F22
+
+Owners BL-345. Actual cloud/placeholder status and explicit supported availability mutation separately
+
+> A placeholder does not establish local content availability. Observe local-only policy; request an explicit supported availability change only when intended and authorized. Local completion does not prove external synchronization.
+
+No implicit hydration, external provider/sync success or mutation hint without admitted capability.
+
+### F23
+
+Owners BL-347. Start/read/stop watch, TTL and event gap contract independently
+
+> Keep the owned watch handle; read bounded event pages and stop the watch when finished through the admitted route. Treat overflow, expiry or gaps as loss of continuity and re-establish state before relying on later events.
+
+No polling or subscription promise without actual route; stop and read independently gated.
+
+### F24
+
+Owners BL-348. Archive discovery, metadata, entry read, verify, create and extract separately
+
+> Inspect supported formats and archive metadata before reading selected entries. Use verification when content identity matters. Creation and extraction require independently authorized destination operands and bounds; readable archives are not proof of safe extraction paths.
+
+No create/extract hint in read-only view; no unsupported format or path safety promise.
+
+### F25
+
+Owners BL-354. Codec discovery and compress/decompress variants separately
+
+> Choose a supported content compression format and bound input and output. Compression and decompression transform content; they are not archive traversal or filesystem compression-attribute changes.
+
+No codec promise or mutation without admitted variant.
+
+### F26
+
+Owners BL-351. Storage field projection and compression/encryption controls separately
+
+> Use the supported storage fields to inspect actual state. Change storage compression or encryption only through the explicitly admitted attribute operation; verify the resulting state rather than treating a requested setting as proof.
+
+No encryption, compression mutation or specific storage field if unsupported.
+
+### F27
+
+Owners BL-349, BL-355. Windows Registry read/write and Linux sysctl read/write independently, exact backend and variants
+
+> Use the platform-specific allowlisted configuration read to inspect exact keys, values or settings. Mutate only through the admitted specific operation and verify the resulting value. Read access is not permission to change configuration.
+
+Do not advertise Registry on Linux, sysctl on Windows, or write in read-only view. No generic settings store.
+
+### F28
+
+Owners BL-356. Actual log source discovery, query filters and continuation
+
+> Select an authorized log source and bounded time range. Request needed severity, event and field filters; continue returned pages. Missing, redacted or limited data does not prove no event occurred.
+
+No unbounded log scan, unsupported source, or absence claim.
+
+### F29
+
+Owners BL-357. OS service observation and each control operation separately
+
+> Inspect the intended service through the admitted observation route. Use the specific supported start, stop or restart operation; distinguish an accepted transition from its verified terminal state.
+
+No service-control advice in observation-only views; no implied FlashGate host-management route.
+
+### F30
+
+Owners BL-358. Scheduled job inspection, definition mutation, enable/disable, immediate run independently
+
+> Distinguish inspecting a scheduled job, changing its definition, enabling it and running it now. Bind the exact job; check the resulting definition or run status. Scheduling success does not prove execution success.
+
+No persistence or immediate-run capability inferred from listing; omit denied actions individually.
+
+### F31
+
+Owners BL-359. Portable security metadata, security changes, Windows ADS and Linux xattr variants separately
+
+> Inspect only authorized security metadata. Treat security changes as separate high-risk operations and verify the exact affected object. Use the platform-specific stream or extended-attribute operation for its named value; metadata rights do not imply content rights.
+
+No unsupported ACL semantics, Windows ADS on Linux, xattr on Windows or mutation in read-only scope.
+
+### F32
+
+Owners BL-360. Each actual read-only Git query and scope
+
+> Use the admitted Git adapter for bounded repository status, diffs, history or blame. Bind the intended repository and revision; repository discovery does not grant Git mutation or remote access.
+
+No arbitrary Git command, write, network or unavailable query advertised.
+
+### F33
+
+Owners BL-361. Audit status/query/integrity routes separately
+
+> Query authorized audit fields with bounded time and result filters. Preserve event and correlation identities. Integrity verification describes the proved evidence, not a guarantee that every event was captured.
+
+No audit administration, raw protected fields or integrity claim without actual support.
+
+### F34
+
+Owners BL-362. Clipboard format/read/write/clear and notification variants under verified user-session backend
+
+> Use clipboard and notification operations only for the intended authorized user session. Reading, writing and clearing clipboard content are distinct rights; do not assume the active desktop belongs to the caller.
+
+No implicit system-service simulation, denied mutation or unrelated-session visibility.
+
+### F35
+
+Owners BL-373. Only actually activated configuration inspect/prepare/commit routes; exact accepted contract
+
+> Inspect the admitted configuration projection before preparing a change. Bind the expected configuration version and intended fields; a preparation result is not a commit. Re-evaluate the effective catalog after a confirmed change; never treat old instructions as current authority.
+
+No configuration mutation or automatic repair in read-only views. Do not expose protected config values.
+
+### F36
+
+Owners BL-181, BL-182, BL-183, BL-184, BL-185, BL-186, BL-187, BL-188, BL-169. Provider-specific public operations only after approved trust/support/rights contract; no generic provider activation text
+
+> Use only exposed provider operations and their current argument, result and lifecycle contracts; a provider name or distribution label is not a grant. Provider-specific usage guidance must describe the actual admitted operation and its limitations.
+
+No invented future provider APIs, private config, vendor claims or unapproved external calls. Add provider-owned clauses when actual surface is defined.
+
+### F37 · BL-388 passive MCP diagnostic
+
+> Use run_check for authorized passive runtime readiness observations when available. It does not activate a host or perform an active probe. Readiness is not authorization or proof of a later operation's success.
+
+Eligibility: future exact admitted passive diagnostic representation only. No active probe or host activation claim. Preserve current CLI/MCP separation and redaction, verify the actual passive contract before use.
+
+### F38 · BL-389 active MCP diagnostic
+
+> Use run_active_check only for an explicitly intended and authorized probe of the admitted target. Check the actual effect, verification and cleanup results. A missing or uncertain receipt is not a successful check; reconcile the state before another action.
+
+Eligibility: future exact admitted active diagnostic operation and actual supported receipt semantics. No exposure merely because passive checks exist. Bind exact target selection, cleanup and partial/unknown semantics at implementation; omit unavailable variants and protected operands. BL-390/391/392/393 must reconcile only the actual routes they own; no speculative public names or CLI flags in server instructions.
+
 ## Related authority
 
 - [Backlog](../../BACKLOG.md)

@@ -41,6 +41,11 @@ The MCP protocol is JSON-RPC based and small enough to implement directly in Go.
 
 ## Consequences
 
+The [entry adapter](../protocol.md#server-instructions) uses the already
+activated catalog and its admitted representations when it projects
+profile guidance. The domain and dispatch layers continue to own
+authorization and tool behavior.
+
 ### Positive
 
 - The server behavior is fully controlled by this project.

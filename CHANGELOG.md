@@ -12,6 +12,10 @@ the intended release date. Publication evidence is separate.
 
 ### Added
 
+- Return profile-specific server instructions in MCP `2025-11-25` initialization.
+  The instructions follow the effective catalog and its operation exclusions.
+  The stateless discovery equivalent is covered by the existing candidate tests.
+
 - Add optional profile exclusions for whole tools and special operations
   such as overwrite and recursive deletion. Discovery and execution use
   the same restrictions.

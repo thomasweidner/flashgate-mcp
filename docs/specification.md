@@ -120,7 +120,8 @@ Version 1.0 shall provide:
 Version 1.0 shall:
 
 - expose only profile-authorized tools;
-- budget tool count, catalog bytes/tokens, and initialization instructions;
+- budget tool count and catalog costs separately from
+  [profile-specific entry instructions](protocol.md#server-instructions);
 - keep tool ordering and fingerprints deterministic;
 - use ranges, pages, batches, field selection, cursors, compact expected-state verification, and jobs to avoid repeated/unbounded transfer;
 - transmit payload-heavy content once;

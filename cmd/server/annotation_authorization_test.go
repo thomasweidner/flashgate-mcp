@@ -99,7 +99,7 @@ func observeAuthorizationWireCall(t *testing.T, ctx context.Context, registry *t
 		maps.Copy(params, metadata.requestFields())
 	}
 	version := string(route.Protocol)
-	router := mcpRouter(registry, version == revision.Stateless)
+	router := mcpDispatchFixtureRouter("flashgate", "conformance-fixture", registry, authorizationWirePolicy(route.Protocol))
 	request := mcpRequest("tools/call", string(canonicalMCP(t, params)), version)
 	if metadata == nil {
 		return mcpOperationWire(t, ctx, router, strings.NewReader(request), version), ""

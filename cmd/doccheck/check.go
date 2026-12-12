@@ -208,6 +208,7 @@ func checkRepository(root string) (r report) {
 	}
 	if strings.Contains(backlog, "## Canonical task catalog") {
 		r.Findings = append(r.Findings, checkWorkflowAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
+		r.Findings = append(r.Findings, checkInstructionAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
 		var benchmarkEvidence benchmarkAcceptanceEvidence
 		r.benchmarkInventory, benchmarkEvidence, err = benchmarkInventory(resolved, inventory)
 		benchmarkEvidence.admitted = &r.BenchmarkOwnerProofs

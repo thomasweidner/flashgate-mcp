@@ -110,6 +110,7 @@ type WireFixture struct {
 type WireCounts struct {
 	ResponseBytes, ResultBytes, FramingBytes, EnvelopeBytes uint64
 	UsefulBytes, RawPayloadBytes, EncodedPayloadBytes       uint64
+	InstructionBytes                                        uint64 `json:",omitempty"`
 	EscapingBytes, Base64Bytes, PayloadFormattingBytes      uint64
 	DomainBytes, CompatibilityBytes, MetadataBytes          uint64
 	RevisionMetaBytes, ResultTypeBytes, CacheBytes          uint64
@@ -164,8 +165,9 @@ func MeasureWire(fixture WireFixture) (WireMeasurement, error) {
 	if len(fixture.Reference) == 0 {
 		measurement.PayloadClasses = []WireClass{WireMetadata}
 	}
+	entry := (id.Route == "initialize" || id.Route == "server/discover") && id.Outcome == "success"
 	for index, frame := range fixture.Frames {
-		counts, err := measureWireFrame(frame, &reference)
+		counts, err := measureWireFrame(frame, &reference, entry)
 		if err != nil {
 			return WireMeasurement{}, fmt.Errorf("frame %d: %w", index+1, err)
 		}
@@ -194,7 +196,7 @@ func MeasureWire(fixture WireFixture) (WireMeasurement, error) {
 	return measurement, nil
 }
 
-func measureWireFrame(frame WireFrame, reference *wireReference) (WireCounts, error) {
+func measureWireFrame(frame WireFrame, reference *wireReference, entry bool) (WireCounts, error) {
 	if frame.Delivery == "" || len(frame.Prefix) >= len(frame.Wire) ||
 		len(frame.Suffix) >= len(frame.Wire)-len(frame.Prefix) ||
 		!bytes.HasPrefix(frame.Wire, frame.Prefix) || !bytes.HasSuffix(frame.Wire, frame.Suffix) {
@@ -235,6 +237,11 @@ func measureWireFrame(frame WireFrame, reference *wireReference) (WireCounts, er
 	}
 	if frame.Body == "result" {
 		counts.ResultBytes = uint64(len(body))
+		if entry {
+			result, _ := actual.(map[string]any)[frame.Body].(map[string]any)
+			instructions, _ := result["instructions"].(string)
+			counts.InstructionBytes = uint64(len(instructions))
+		}
 	}
 	if err := measureWireFields(body, frame.Fields, reference, &counts); err != nil {
 		return WireCounts{}, err

@@ -64,9 +64,11 @@ var requiredNativeFamilies = []string{
 	"TestNamedRootDiscoveryWire", "TestNamedRootDiscoveryEmptyAndFullPagination",
 	"TestNamedRootTitleValidation", "TestNamedRootDiscoveryAudit", "TestCatalogBudgetClasses",
 	"TestStatelessCandidateWire", "TestStatelessMetadataAndProductionGate",
+	"TestBL216Coverage", "TestBL216Budget", "TestBL216RestrictiveInstructions",
+	"TestBL216UnboundEntry", "TestBL216EntryWireLimits",
 }
 
-const nativeTestPattern = "Test(MCPConformance|Stateless|ProtocolRevision|Filesystem.*Wire|ToolsListWire|NamedRoot|CatalogBudgetClasses)"
+const nativeTestPattern = "Test(MCPConformance|Stateless|ProtocolRevision|Filesystem.*Wire|ToolsListWire|NamedRoot|CatalogBudgetClasses|BL216)"
 const serverPackage = "github.com/thomasweidner/flashgate-mcp/cmd/server"
 
 var nativeSelection = regexp.MustCompile(nativeTestPattern)
@@ -154,6 +156,10 @@ func sourcePaths(raw []byte) ([]string, error) {
 // This is the reviewed subtest inventory for the active server test sources.
 // Keep the names used by Go's JSON events, including normalized whitespace.
 var nativeSubtests = map[string]string{
+	"TestBL216Coverage":                                 "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
+	"TestBL216Budget":                                   "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
+	"TestBL216RestrictiveInstructions":                  "global variant no-root-discovery empty",
+	"TestBL216EntryWireLimits":                          "escaped_result stricter_runtime oversize_escaped_ID oversize_ID_on_invalid_params",
 	"TestFilesystemCallToolWireErrorsRemainSafe":        "gated_write_tool legacy_tool unknown_tool",
 	"TestFilesystemCancellationWireBeforeAuthorization": "cancelled timed_out",
 	"TestFilesystemCallToolWireSuccesses": `
@@ -203,7 +209,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "1b2c3a1abd84da0b7befdfb66520c54d43ca0d8ceb9826662738ed20714149c6"
+const nativeSubtestSourceSHA256 = "5d3f26b3f9ba8e08603ff77253602702358fa940d7d1f4509be8931dd87baada"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.
