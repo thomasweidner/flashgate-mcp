@@ -548,7 +548,7 @@ reads, disclosure and mutation.
 Contents remain protected under ordinary root read grants, including when
 the selected file is used as a copy source. Ordinary listing and stat can
 still return allowed content-independent metadata. BL-373 owns future
-server-authorized redacted configuration views. The snapshot stays effective
+administratively authorized redacted views. The snapshot stays effective
 after independent file changes until a validated restart or a later
 authorized configuration mechanism. See the [security contract](security.md#configuration-trust-and-protection).
 
@@ -735,6 +735,34 @@ flush_timeout = "2 s"
 required_intent_timeout = "2 s"
 required_operations = []
 ```
+
+## Planned first-run configuration and administration
+
+[BL-395 first-run setup](planning/implementation-contract.md#bl-395-safe-first-run-provisioning-and-configuration)
+will explicitly create one validated configuration using the version-matched
+template. The planned default is a verified temporary directory dedicated
+to the executing user, with initial root `work`, profile `write`,
+risk ceiling `mutation` and explicit `files.read` and `files.write` for
+that root. Setup will also support the explicit selection of another
+valid data directory. Temporary contents can disappear when the operating
+system cleans up. Startup fails safely if the root is missing.
+
+The current manual configuration continues to use the documented
+[`read` profile fallback](#profiles) when no profile is specified.
+Future setup preserves existing configuration on repeat and update.
+New root grants default to read-only, and changing the default root
+does not change grants. The binary, config and audit store stay outside
+the initial data root.
+
+[BL-373 administration](planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management)
+will use separate authority for native CLI and supported MCP callers.
+It will provide protected effective views, typed previews and authorized
+updates. [BL-396 reporting](planning/implementation-contract.md#bl-396-effective-configuration-and-tool-availability-reporting)
+will extend the existing check model with bounded configuration, effective
+access and tool availability explanations. [BL-397 registration](planning/implementation-contract.md#bl-397-opt-in-mcp-client-registration)
+will opt in the selected client and preserve unrelated settings. It consumes
+a valid FlashGate configuration. Follow [client setup](client-setup.md)
+for the current shipped workflow.
 
 ## Managed runtime contract
 

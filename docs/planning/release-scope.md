@@ -270,7 +270,7 @@ Version 1.0 defaults to:
 
 - no root: startup failure;
 - root configured but no explicit profile: safe read-only profile;
-- write, process-management, command, and other higher-risk capabilities: explicit activation only;
+- write, process management, command, and other higher-risk capabilities: explicit activation only. The BL-395 setup action explicitly configures filesystem write within its isolated initial root and mutation risk ceiling;
 - no unrestricted shell;
 - no external PID control;
 - no interactive process input;
@@ -423,7 +423,8 @@ The following remain outside the accepted local Version 1.0 architecture and req
 - unrestricted plugin loading.
 
 [BL-373](implementation-contract.md#bl-373-authorized-mcp-configuration-management)
-owns authorized configuration management through MCP clients. Version 1.0
+owns authorized configuration management through native CLI and supported
+MCP clients. Version 1.0
 configuration uses the [role-selected file contract](../adr/runtime-modes.md#configuration-contract),
 BL-374 protection, and explicit CLI and installation paths. BL-373 adds no
 Version 1.0 prerequisite.
@@ -455,6 +456,14 @@ alter existing activation or release prerequisites. Registry metadata and
 MCPB preparation preserve BL-364's five-asset distribution contract. A
 packaging decision or Registry publication has its own authorization.
 
+BL-383 evaluates MCPB as client-specific packaging with a native binary and
+shared BL-395 provisioning. MCP Registry metadata describes verifiable
+distribution identity. Conventional archives retain their BL-364 layout and
+verification. Require complete manifest, version, platform, artifact and
+client compatibility evidence for evaluated bundles before making a
+support claim. Publishing an MCPB, changing the public asset count, or
+publishing to the Registry requires a separate product and release decision.
+
 `BL-263` must verify at minimum:
 
 Verify the [BL-387 public identifier contract](implementation-contract.md#bl-387-public-identifier-contract)
@@ -474,7 +483,15 @@ status and separate evidence contracts.
 
 1. the retained Version 1.0 product and compatibility target in this document is delivered. Record the tasks required to meet that target and require `Completed` or an explicit approved waiver for each. [Architecture traceability](architecture-traceability.md) must have no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved waiver. A sprint assignment alone does not determine milestone acceptance;
 2. release-unassigned owners have no Version 1.0 release-blocking obligation unless an explicit scope decision adds them to the target;
-3. direct STDIO remains functional without administrative installation;
+3. direct STDIO remains functional without administrative installation.
+   Verify clean installation under isolated native user contexts from each
+   actually built supported archive. Check the versioned template, valid initial
+   configuration, isolated default root, effective filesystem read and write
+   rights, real MCP initialize and admitted tools, and representative allowed
+   and denied calls. Reject implicit access to protected and foreign resources.
+   Bind acceptance to the BL-395 contract, exact archive identities and each
+   setup route that is delivered or documented as supported. BL-373/383/388/396/397
+   do not become general Version 1.0 prerequisites;
 4. system service mode implements Variant A only and rejects unsupported Variant B configuration safely;
 5. in-process impersonation does not exist;
 6. supported MCP revisions and extensions are explicitly documented and tested;

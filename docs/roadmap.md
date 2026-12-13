@@ -117,7 +117,10 @@ Accepted release-unassigned work includes:
 
 - per-user worker execution backend;
 - Linux user service and Windows per-user persistent host;
-- authorized configuration management through MCP clients (BL-373);
+- authorized configuration management through native CLI and MCP clients (BL-373);
+- safe native first-run provisioning, detailed effective reporting and
+  opt-in client registration (BL-395–BL-397), with their
+  [operational acceptance](planning/release-scope.md#version-10-release-gate);
 - conditional read/not-modified optimization;
 - optional ripgrep adapter and search index;
 - deprecated MCP Roots compatibility only for a demonstrated supported `2025-11-25` client need;

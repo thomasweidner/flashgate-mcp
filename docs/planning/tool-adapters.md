@@ -1462,6 +1462,25 @@ native root exclusions in force before query filtering. A transport applies
 its own frame, queue and output bounds separately from job deadlines and
 work quotas, using the same operation authority and result projection.
 
+### Native onboarding adapters
+
+BL-395 owns the explicit local setup entry and shared provisioning core.
+BL-223 owns common CLI routing and lifecycle. BL-397 owns detection,
+preview and registration for qualified local clients and verifies the actual
+client's STDIO workflow. Client settings changes use the supported client
+mechanism where suitable and run only under explicit local authority.
+Neither operation is a startup side effect or an MCP tool. BL-383 may
+reuse provisioning from a later qualified MCPB setup path.
+
+BL-373's local CLI and authorized MCP management adapters call the same
+typed administration core. Expose MCP management only through independently
+admitted callers, catalog, schemas and transport. BL-396 adds local
+effective-state reporting to BL-380. BL-388 reuses its passive projection
+behind its own catalog, disclosure and wire gates. Keep registration,
+administration and diagnosis interfaces distinct. Validate their applicable
+native and wire workflows under the
+[operational readiness contract](implementation-contract.md#operational-readiness-for-new-capabilities).
+
 ## Planned server instruction coverage
 
 These drafts describe the guidance future owners must verify against their
@@ -1762,7 +1781,7 @@ No invented future provider APIs, private config, vendor claims or unapproved ex
 
 > Use run_check for authorized passive runtime readiness observations when available. It does not activate a host or perform an active probe. Readiness is not authorization or proof of a later operation's success.
 
-Eligibility: future exact admitted passive diagnostic representation only. No active probe or host activation claim. Preserve current CLI/MCP separation and redaction, verify the actual passive contract before use.
+Eligibility: future exact admitted passive diagnostic representation only. Reuse the BL-396 report model and qualify BL-388's own filtered disclosure, no-effect and wire behavior for the actual caller and revision. Preserve current CLI/MCP separation and redaction.
 
 ### F38 · BL-389 active MCP diagnostic
 
