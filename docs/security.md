@@ -87,6 +87,33 @@ internal/security/PathGuard
 
 All tool paths and the data root use these PathGuard checks.
 
+## Local skill management
+
+The optional embedded skill has no access to the negotiated MCP session or
+authorized roots on its own. Its guidance and identity metadata do not change
+server admission. Skill management runs only from the separate explicit
+local CLI.
+
+The management CLI checks the selected user or project scope and the native
+directory chain. It rejects links and reparse points, foreign ownership,
+shared write access and modified installations. The portable manifest binds
+each managed file's declared path, byte length and digest. Installation
+publishes a separate owner-controlled receipt outside the skill tree. The
+receipt binds the selected path, native volume, identities of the directory
+and manifest, and the bundle digest. Update and uninstall require this
+receipt and matching content. A copied tree, a replaced manifest or a missing
+receipt cannot establish managed provenance. The receipt is local state under
+the operating account's access controls. An actor who can rewrite that state as the same
+account is within that trust boundary.
+
+The manager holds the verified source directory, checks its identity and
+content around no-replace moves, and retains original trees and receipts
+outside client discovery. Native sharing denials and uncertain transitions
+retain the operation state. The operation lock coordinates FlashGate commands.
+Other same-account writers may still alter an open tree. The manager preserves
+the affected bytes and fails closed on observed disagreement. No success
+result guarantees that another process will leave the tree unchanged later.
+
 ## PathGuard
 
 ![A root-relative operand passes lexical and effective checks. Native validation binds actual parents and object identity before a bounded operating system effect.](../assets/diagrams/path-containment.svg)

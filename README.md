@@ -10,6 +10,9 @@ require a writable profile and permission on the configured roots.
 Profiles can [exclude specific tools or operations](docs/configuration.md#restrict-tools-and-operations).
 In the development build, [server instructions](docs/protocol.md#server-instructions)
 guide clients through the operations available to their effective profile.
+The development build also embeds the optional
+[FlashGate agent skill](docs/client-setup.md#optional-flashgate-agent-skill)
+for explicit offline installation.
 
 ## Engineering & Quality Goals
 

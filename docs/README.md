@@ -15,6 +15,7 @@ a public binary and use the documentation for that release.
 ## Client integration
 
 - [Local client setup](client-setup.md#connect-your-mcp-client) includes launch examples, acceptance checks, troubleshooting and rollback.
+- [Optional FlashGate agent skill](client-setup.md#optional-flashgate-agent-skill) covers offline installation and export.
 - [Protocol](protocol.md) explains STDIO, initialization, framing and tool calls.
 - [MCP conformance](mcp-conformance.md) describes the native checks and their proof scope.
 

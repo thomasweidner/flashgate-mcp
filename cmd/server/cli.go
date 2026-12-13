@@ -22,6 +22,9 @@ func runCLIWithDiagnostics(ctx context.Context, args []string, stdout, stderr io
 	if len(args) > 0 && args[0] == "check" {
 		return runCheckCLI(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "skill" {
+		return runSkillCLI(args[1:], stdout, stderr)
+	}
 	switch len(args) {
 	case 0:
 		return runServerCLI(ctx, "", runServer)
@@ -71,6 +74,7 @@ Usage:
   flashgate-mcp --version --verbose
   flashgate-mcp --help
   flashgate-mcp check --help
+  flashgate-mcp skill --help
 
 Configuration:
   The executing user's .flashgate/flashgate_config.toml is the default.

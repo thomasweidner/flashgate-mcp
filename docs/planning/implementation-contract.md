@@ -403,6 +403,55 @@ and incomplete results. Qualify BL-317/323 evidence independently of output size
 Later wire consumers prove the actual revision and frame under BL-377. Update
 version-matched CLI, configuration and troubleshooting guidance at delivery.
 
+### BL-350 agent skill and offline management
+
+Ship one canonical Agent Skills directory and embed those same files in the
+existing native binary. The strategy and references consume the active
+BL-110 catalog, BL-382 restrictions, BL-216 instructions when available and
+BL-387 public identifiers. Examples use an actual installed release and
+negotiated revision. The current passive BL-380 CLI and its explicit active
+probe have separate selection and effect boundaries. Suppress batch, job and
+resource examples where the current session does not provide those routes.
+
+The CLI selects one documented client and an explicit project or the
+executing account's user scope. Keep explicit status, install, update,
+uninstall and export outside normal server startup. For managed targets,
+verify the selected scope, native identity, unchanged manifest contents and
+independent local installation receipt. Stage complete bytes before
+publication. Refuse links, unproven ownership, modified installations and
+ambiguous transitions. Confirm the held native identity and expected bytes
+after a move. Retain the previous tree and receipt outside skill discovery
+for the operator to recover or reconcile.
+
+Validate one canonical entry with relative references. Use the existing
+approximate token method for the 150-token discovery and 1,500-token document
+budgets. Verify manifest and export parity, compare binary sizes, and exercise
+allowed and denied current examples and isolated management cases on native
+Windows and Linux. Preserve the existing release asset contract.
+
+Public owner changes that affect skill guidance update the applicable
+reference and examples in the same delivery. Each affected backlog owner
+binds its positive case, denial or unavailable case, and executable gate in
+its own BL-350 acceptance. Internal owners record a concrete reason for
+inapplicability. BL-306 and BL-315 enforce structural and semantic parity at
+closure. The future Skills over MCP owner binds a separate extension revision,
+authorization, conformance and activation to the same embedded source.
+
+### Skills over MCP
+
+The future BL-398 owner consumes the same canonical source through the
+io.modelcontextprotocol/skills extension. Before activation, pin the released
+extension revision and compatible MCP base revision, then verify the actual
+client negotiation and eligible catalog. Reuse bounded Resources for
+authorized file retrieval. Bind manifest file sizes and digests, cache
+validation and invalidation to current authorization and the selected server
+identity. Keep direct document retrieval under BL-381 and generated result
+handoff under BL-218.
+
+Conformance must exercise discovery and complete admitted retrieval, inactive
+extensions, denied resources, stale manifests, path confinement and clients
+without extension support. Client activation remains client-controlled.
+
 ### BL-216 server instructions
 
 BL-216 owns the typed text projection from the already activated catalog

@@ -128,7 +128,9 @@ Accepted release-unassigned work includes:
 - restricted network information;
 - external FlashGate provider/community ecosystem;
 - local cloud/placeholder semantics, filesystem watch, and archives (`BL-345`, `BL-347`–`BL-348`);
-- allowlisted OS-settings reads, a portable public agent skill, and scoped path compression (`BL-349`–`BL-351`).
+- allowlisted OS-settings reads and scoped path compression (`BL-349` and `BL-351`);
+- optional portable agent guidance with offline local management (`BL-350`)
+  and separately qualified Skills over MCP delivery (`BL-398`).
 
 The [future tool and adapter plan](planning/tool-adapters.md) records planned
 names, ownership, risk, execution form, platform and milestone. Each

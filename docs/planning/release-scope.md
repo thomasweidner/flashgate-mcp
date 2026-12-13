@@ -399,7 +399,10 @@ any release when priority, prerequisites and applicable decisions allow it.
 - interactive shell support;
 - privacy-sensitive network information;
 - vendor-neutral local cloud/placeholder semantics, filesystem watch, and bounded archives (`BL-345`, `BL-347`–`BL-348`);
-- allowlisted OS-settings reads, a portable FlashGate agent skill, and scoped path compression (`BL-349`–`BL-351`).
+- allowlisted OS-settings reads and scoped path compression (`BL-349` and `BL-351`);
+- optional portable skill content and explicit native management (`BL-350`),
+  embedded in the existing binary distribution, with any Skills over MCP
+  activation owned separately by `BL-398`.
 
 Candidate tool names and core/adapter boundaries are recorded in the [future tool and adapter plan](tool-adapters.md).
 

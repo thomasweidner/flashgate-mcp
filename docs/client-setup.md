@@ -31,6 +31,54 @@ Back up the client's existing configuration without exposing credentials in
 reports. Record the intended change and rollback, leave unrelated MCP entries
 unchanged, and apply the configuration only with the operator's authorization.
 
+## Optional FlashGate agent skill
+
+The [portable FlashGate skill](../internal/agentskill/flashgate/SKILL.md) helps an
+agent choose and use operations from its effective FlashGate catalog. The
+binary embeds the skill for offline installation. It grants no permissions and
+the normal MCP startup path performs no skill management.
+
+Check `flashgate-mcp --version` and `flashgate-mcp skill --help` on the installed
+binary. If that release provides skill management, select one client and an
+existing project directory explicitly.
+
+```text
+flashgate-mcp skill status --client codex --project <absolute-project-directory>
+flashgate-mcp skill install --client codex --project <absolute-project-directory>
+flashgate-mcp skill update --client codex --project <absolute-project-directory>
+flashgate-mcp skill uninstall --client codex --project <absolute-project-directory>
+```
+
+Omit `--project` to select the executing account's user scope. The skill is
+placed in a directory named `flashgate` below the selected client's skills
+directory. A client may require a new session or user approval to load it.
+Clients sharing a skills directory see the same installation.
+
+| Client selector | Skills directory relative to the selected scope |
+|---|---|
+| `codex`, `vscode`, `cline` | `.agents/skills` |
+| `claude-code` | `.claude/skills` |
+| `cursor` | `.cursor/skills` |
+
+Use `flashgate-mcp skill export` to write a ZIP to standard output for a client
+that imports skill archives, such as Claude's chat interface. Redirect the
+bytes using a binary-safe shell or process API. An export includes the skill
+directory and references. There is no separate release download for the skill.
+
+Status distinguishes an absent, current and older managed installation.
+Install leaves matching managed files untouched. The installer records a local
+receipt beside the `skills` directory. Keep that receipt with the existing
+installation. A manual copy, an import, or a relocated installation requires
+manual management. A matching manifest alone cannot establish its origin.
+
+Update and uninstall verify the receipt, the installed directory's native
+identity and every declared file. They remove the old tree from client
+discovery by moving it into a recovery directory beside `skills`. The JSON
+result includes `recovery_path`. Previous bytes and their receipt are retained
+for recovery. Close editors and stop concurrent changes before managing a
+skill. If a command reports an unresolved transition, inspect the selected
+installation and retained operation directory before taking another action.
+
 ## Verify and extract
 
 Open your shell in the download directory containing the archive and
