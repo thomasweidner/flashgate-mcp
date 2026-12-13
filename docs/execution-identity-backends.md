@@ -105,24 +105,13 @@ proof and an independently supported native enforcement boundary.
 
 Each system-service root has an administratively controlled execution backend.
 
-Illustrative configuration:
+Illustrative service policies associate an administrator-selected shared root
+with the dedicated service account and a caller-specific profile. A future
+worker design may authorize a root under the verified user's scope. These
+are planned policy relationships. The [current configuration reference](configuration.md#named-roots)
+defines the implemented named-root fields.
 
-```toml
-[[roots]]
-id = "shared-projects"
-path = "D:\\SharedProjects"
-execution_backend = "service-account"
-profile = "filesystem-write"
-
-[[roots]]
-id = "future-user-home"
-path_template = "${USER_HOME}"
-execution_backend = "user-worker"
-profile = "safe-read"
-enabled = false
-```
-
-Version 1.0 behavior:
+Planned Version 1.0 behavior:
 
 - `service-account` is supported;
 - `user-worker` is a reserved planned value and must be rejected as unsupported if enabled;
@@ -251,7 +240,7 @@ No future implementation may add shared-process impersonation without replacing 
 
 ## State and cache binding
 
-![Version 1.0 target. A later action rechecks current authority and context before reusing a handle, resource, cursor or other bound state.](../assets/diagrams/retained-state.svg)
+![The current retained-state foundation binds origin and authority. Each planned public handle or cursor requires current admission at later use.](../assets/diagrams/retained-state.svg)
 
 The following objects must be bound to the full execution context:
 

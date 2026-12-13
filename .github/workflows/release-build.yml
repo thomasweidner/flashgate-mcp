@@ -301,6 +301,17 @@ jobs:
           done
           go "${arguments[@]}"
 
+      - name: Verify the original archive scan evidence before upload
+        shell: bash
+        env:
+          ARCHIVE_BASENAME: flashgate-mcp_${{ needs.prepare.outputs.version }}_${{ matrix.platform }}_${{ matrix.public_arch }}.${{ matrix.archive_extension }}
+          TARGET: ${{ matrix.platform }}-${{ matrix.public_arch }}
+        run: |
+          set -Eeuo pipefail
+          python -I -B scripts/verify-release-leak-evidence.py archive \
+            "build/release-1/$ARCHIVE_BASENAME" "build/release-1/$ARCHIVE_BASENAME.sha256" \
+            "build/audit/leak-$TARGET.json"
+
       - name: Upload validated release artifact
         uses: actions/upload-artifact@v7
         with:

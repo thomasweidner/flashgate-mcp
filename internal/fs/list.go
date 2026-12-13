@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 	"github.com/thomasweidner/flashgate-mcp/internal/security"
@@ -70,6 +71,7 @@ func (f *LocalFileSystem) List(path string, admission ...func() error) ([]Entry,
 	}
 	scanRemaining := f.limits.MaxListEntries
 	resultRemaining := maxListResultCost
+	var invalidNameEncoding bool
 	for {
 		// Once the budget is exhausted, read one entry only to distinguish
 		// an exact fit from overflow. Never inspect that entry's policy.
@@ -131,10 +133,16 @@ func (f *LocalFileSystem) List(path string, admission ...func() error) ([]Entry,
 			if cost > resultRemaining {
 				return nil, ErrLimitExceeded
 			}
+			resultRemaining -= cost
+			// Keep scanning under the existing limits. Report an encoding error
+			// only after all policy checks and the final directory recheck.
+			if !utf8.ValidString(name) {
+				invalidNameEncoding = true
+				continue
+			}
 			// Use the identity-bound metadata already checked above. A deferred
 			// DirEntry.Info call could reopen a directory name after an exchange.
 			result = append(result, Entry{Name: name, IsDir: entryOperand.info.IsDir(), Size: entryOperand.info.Size()})
-			resultRemaining -= cost
 		}
 		if readErr == io.EOF {
 			break
@@ -143,6 +151,9 @@ func (f *LocalFileSystem) List(path string, admission ...func() error) ([]Entry,
 
 	if err := f.recheckPath(operand); err != nil {
 		return nil, err
+	}
+	if invalidNameEncoding {
+		return nil, ErrInvalidNameEncoding
 	}
 	slices.SortFunc(result, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return result, nil

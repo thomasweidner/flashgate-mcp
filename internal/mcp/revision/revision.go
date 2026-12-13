@@ -208,7 +208,13 @@ func CompleteContext(ctx context.Context, value any, method, serverName, serverV
 	if err != nil {
 		return nil, &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
 	}
-	result, err := wiretrace.ProjectObject(ctx, encoded, strictjson.Limits{Bytes: limit})
+	// Each structural token in a bounded encoded result consumes at least
+	// one byte. Keep strict validation without applying the ingress token cap
+	// to results that have already passed the output byte budget.
+	result, err := wiretrace.ProjectObject(ctx, encoded, strictjson.Limits{
+		Bytes:  limit,
+		Tokens: len(encoded),
+	})
 	if err != nil {
 		return nil, &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
 	}

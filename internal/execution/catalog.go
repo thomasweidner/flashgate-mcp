@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"crypto/rand"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -133,10 +134,13 @@ func (b *dispatchBinding) operationAdmission(declaration Declaration) error {
 // CatalogRoutes is built once at trusted composition and reused for each
 // request assigned to its policy. Route IDs are local to the composition.
 type CatalogRoutes struct {
-	policy *PolicyBinding
-	routes map[CatalogRouteID]CatalogRoute
+	policy      *PolicyBinding
+	routes      map[CatalogRouteID]CatalogRoute
+	denialAudit ingressAudit
 }
 
+// BindCatalogRoutes requires a single policy and a common recorder across routes.
+// The recorder may be absent on all routes when audit is disabled.
 func BindCatalogRoutes(routes map[CatalogRouteID]CatalogRoute) (*CatalogRoutes, error) {
 	if len(routes) == 0 {
 		return nil, ErrMismatch
@@ -144,10 +148,16 @@ func BindCatalogRoutes(routes map[CatalogRouteID]CatalogRoute) (*CatalogRoutes, 
 	bound := &CatalogRoutes{routes: make(map[CatalogRouteID]CatalogRoute, len(routes))}
 	seen := make(map[CatalogRoute]bool, len(routes))
 	for id, route := range routes {
-		if route.binding == nil || (bound.policy != nil && route.binding.policy != bound.policy) {
+		if route.binding == nil || route.binding.policy == nil {
 			return nil, ErrMismatch
 		}
-		bound.policy = route.binding.policy
+		recorder := route.binding.ingressAudit().recorder
+		if bound.policy == nil {
+			bound.policy = route.binding.policy
+			bound.denialAudit.recorder = recorder
+		} else if route.binding.policy != bound.policy || recorder != bound.denialAudit.recorder {
+			return nil, ErrMismatch
+		}
 		bound.routes[id] = route
 		seen[route] = true
 	}
@@ -158,6 +168,15 @@ func BindCatalogRoutes(routes map[CatalogRouteID]CatalogRoute) (*CatalogRoutes, 
 					return nil, ErrMismatch
 				}
 			}
+		}
+	}
+	if bound.denialAudit.recorder != nil {
+		if defaultRoute, ok := bound.routes[""]; ok {
+			// Preserve the existing direct composition's policy label.
+			bound.denialAudit.policyID = defaultRoute.binding.id
+		} else {
+			// A catalog denial occurs before a route is selected.
+			bound.denialAudit.policyID = PolicyID(rand.Text())
 		}
 	}
 	return bound, nil

@@ -122,8 +122,16 @@ func TestV2ArtifactRequiresQualifiedWorkWithoutBudgets(t *testing.T) {
 					last := r.SemanticEvidence.Samples[len(r.SemanticEvidence.Samples)-1]
 					last.Operations[1].Value.Audit[2].Parent = "foreign:9"
 				},
-				"incorrect lifecycle": func(r *Result) { r.SemanticEvidence.Samples[0].ExitStatus = 9 },
-				"forged aggregate":    func(r *Result) { r.Workflows[len(r.Workflows)-1].ReadBytes.Max-- },
+				"incorrect lifecycle":        func(r *Result) { r.SemanticEvidence.Samples[0].ExitStatus = 9 },
+				"missing measurements":       func(r *Result) { r.SemanticEvidence.Samples[0].Measurements = nil },
+				"missing shutdown":           func(r *Result) { r.SemanticEvidence.Samples[0].Measurements.ShutdownNS = 0 },
+				"forged startup timing":      func(r *Result) { r.StartMeasurements.FirstProcessStart.DurationNS.Max++ },
+				"impossible timing order":    func(r *Result) { r.Workflows[0].DurationNS.P95 = r.Workflows[0].DurationNS.Max + 1 },
+				"resource sample undercount": func(r *Result) { r.Resources.IdleWorkingSetBytes.Samples-- },
+				"contradictory status":       func(r *Result) { r.Resources.Status = "not_supported" },
+				"lost raw CPU measurement":   func(r *Result) { r.SemanticEvidence.Samples[0].Measurements.Resources.UserCPUNS = nil },
+				"disguised diagnostic":       func(r *Result) { r.MeasurementQualification = "diagnostic" },
+				"forged aggregate":           func(r *Result) { r.Workflows[len(r.Workflows)-1].ReadBytes.Max-- },
 				"forged budget report": func(r *Result) {
 					r.BudgetEvaluation.SoftWarnings++
 				},
@@ -198,19 +206,22 @@ func validV2Artifact(t *testing.T, contract v2Contract) Result {
 		Project: "flashgate-mcp", Commit: "unknown", GeneratedAtUTC: time.Unix(1, 0).UTC(), GoVersion: "fixture",
 		OS: "linux", Architecture: "amd64", RuntimeMode: "direct_stdio", Transport: "stdio",
 		ExecutionBackend: "current_process", Profile: "read_only", Parallelism: 1, Repetitions: 1,
-		Resources:        ResourceSummary{Status: "not_supported"},
 		BudgetEvaluation: BudgetEvaluation{SchemaVersion: BudgetSchemaV2, Messages: []string{}},
 		SemanticEvidence: &SemanticEvidence{
 			Version: SemanticEvidenceV2, ContractSHA256: contract.identity, NativeCorpusSHA256: corpusIdentity(contract.files),
 		},
 	}
+	var samples []processSample
 	observe := func(name, profile string) processSample {
 		scenario := contract.scenarios[scenarioKey{name, profile}]
 		notification, _ := marshalNotification(initializedNotificationSpec())
 		counts, _ := scenario.fixtureSummary()
 		sample := processSample{
-			startupNS: 1, durationNS: 10, counters: counts,
-			resources: sampleResources{status: "not_supported"},
+			startupNS: 1, durationNS: uint64(len(scenario.steps)), shutdownNS: 3, counters: counts,
+			resources: sampleResources{
+				IdleWorkingSetBytes: metricPointer(4096), PeakWorkingSetBytes: metricPointer(8192),
+				UserCPUNS: metricPointer(0), SystemCPUNS: metricPointer(0),
+			},
 			semantic: semanticSampleEvidence{
 				Scenario: name, Profile: profile, Repetition: 1, InitializedSHA256: digestBytes(notification),
 			},
@@ -237,7 +248,9 @@ func validV2Artifact(t *testing.T, contract v2Contract) Result {
 				responseBytes: observation.Value.ResponseBytes, resultBytes: observation.Value.ResultBytes,
 			})
 		}
+		sample.semantic.Measurements = sample.measurements()
 		result.SemanticEvidence.Samples = append(result.SemanticEvidence.Samples, sample.semantic)
+		samples = append(samples, sample)
 		return sample
 	}
 	result.StartMeasurements.FirstProcessStart = startMeasurement([]processSample{observe("first_process_start", "read_only")})
@@ -252,7 +265,29 @@ func validV2Artifact(t *testing.T, contract v2Contract) Result {
 	for _, workflow := range contract.workflows {
 		result.Workflows = append(result.Workflows, workflowMeasurement(workflow.name, []processSample{observe(workflow.name, "read_only")}))
 	}
+	result.Resources = summarizeResources(samples)
+	result.UnsupportedMetrics, result.MeasurementQualification = qualifyMeasurements(result.Resources, len(samples))
 	return result
+}
+
+func TestV2ArtifactRetainsPartialResourceMeasurementsAsDiagnostic(t *testing.T) {
+	contract, err := loadV2Contract(filepath.Join("..", "..", "benchmarks", "v2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := validV2Artifact(t, contract)
+	result.SemanticEvidence.Samples[0].Measurements.Resources.SystemCPUNS = nil
+	result.StartMeasurements.FirstProcessStart.Resources.SystemCPUNS = nil
+	result.Resources.SystemCPUNS.Samples--
+	result.UnsupportedMetrics = []string{"system_cpu_ns"}
+	result.MeasurementQualification = "diagnostic"
+	if err := contract.validateArtifact(result); err != nil {
+		t.Fatalf("diagnostic measurements rejected: %v", err)
+	}
+	result.StartMeasurements.FirstProcessStart.Resources.SystemCPUNS = &MetricSummary{Samples: 1}
+	if err := contract.validateArtifact(result); err == nil {
+		t.Fatal("accepted a zero placeholder for the missing measurement")
+	}
 }
 
 // BenchmarkV2Qualification isolates the controller-side check from server

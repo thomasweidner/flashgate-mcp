@@ -7,6 +7,12 @@ Use these operator checks alongside the
 Record visual inspection, static metadata inspection and native CLI results
 as separate checks.
 
+The automated standalone binary leak result uses the v1 report contract.
+For archive and checksum verification, use the v2 archive evidence and retain
+the native handoff identities from `native-summary.env`. The
+[Windows-to-WSL validation procedure](testing.md#windows-to-wsl-metadata-and-leak-validation)
+defines those outputs.
+
 ## Windows Explorer property sheet
 
 Use an x64 validation or release binary produced by the controlled build path.

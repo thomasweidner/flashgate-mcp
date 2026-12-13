@@ -36,12 +36,15 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '42c00befc86a9ceb40260f8eea77a0ec35cf03e155086f8e5e0e31dd1b615dd1'
+CI_WORKFLOW_SHA256 = '0e474fd203e70025b783e007ab1e6ec4c1d52d30c39bbd7ab717d80cb2762061'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint')
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
 SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
 LOCAL_EVIDENCE_SCHEMA = 4
+NATIVE_DIRECTORY_GATE = 'native-directory'
+NATIVE_DIRECTORY_REPORT = 'native-directory.md'
+NATIVE_DIRECTORY_TIMEOUT = 2400
 COVERAGE_INVENTORY_DIRECTORY = r'inventory-[0-9a-f]{32}'
 RELEASE_HEADING = re.compile(rb'^## \[[0-9][^\]\r\n]*\] - [0-9-]+[ \t]*\r?$', re.MULTILINE)
 NATIVE_SHELL_FIXED = ('cut', 'grep', 'iconv', 'od', 'sha256sum', 'sort', 'tail', 'timeout', 'tr')
@@ -943,7 +946,8 @@ def path_scope(name):
         return 'development-tool'
     if re.fullmatch(r'cmd/releaseaudit/[^/]+\.go', name):
         return 'release-tool'
-    if name.startswith('.github/workflows/') or name in (
+    if name.startswith(('.github/workflows/', 'cmd/mcpcheck/')) or name in (
+            'cmd/server/native_directory_acceptance_test.go', 'cmd/server/resource_wire_test.go',
             'scripts/validation.py', 'scripts/test-validation.py', 'scripts/test.ps1',
             'scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py', 'scripts/coverage-baseline.json',
             'scripts/test_coverage_baseline.py'):
@@ -1215,6 +1219,8 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
         add('race', [go, 'test', '-race', '-json', './...'], True)
     add('mcp', [go, 'run', '-mod=vendor', './cmd/mcpcheck', '-report', str(work / 'mcp.md'),
                 '-coverage-evidence', str(work / coverage_log(host))], True)
+    add(NATIVE_DIRECTORY_GATE, [go, 'run', '-mod=vendor', './cmd/mcpcheck', '-native-directory',
+                                '-report', str(work / NATIVE_DIRECTORY_REPORT)], True)
     binary = work / 'smoke-checkout' / (SMOKE_BUILD_WINDOWS if os.name == 'nt' else SMOKE_BUILD_LINUX)
     add('build', [go, 'build', '-o', str(binary), './cmd/server'], True)
     if os.name == 'nt':
@@ -1303,6 +1309,7 @@ def resume_step(step, run):
     # Normalize only declared run-local paths. The MCP input has its own
     # independently checked producer binding.
     output_args = {'coverage': ('-OutputRoot', 'coverage'), 'mcp': ('-report', 'mcp.md'),
+                   NATIVE_DIRECTORY_GATE: ('-report', NATIVE_DIRECTORY_REPORT),
                    'shell-fixtures': ('-WorkingPath', ''), 'snapshot-fixtures': ('-WorkingPath', '')}
     argv = list(step['argv'])
     paths = [output_args[step['name']]] if step['name'] in output_args else []
@@ -1404,6 +1411,8 @@ def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
         files.update((gate + '.request.json', gate + '.process.json'))
     if gate == 'mcp':
         files.update(('mcp.md', 'mcp.md.tests.jsonl'))
+    if gate == NATIVE_DIRECTORY_GATE:
+        files.update((NATIVE_DIRECTORY_REPORT, NATIVE_DIRECTORY_REPORT + '.tests.jsonl'))
     if gate == 'coverage':
         files.update('coverage/' + system.lower() + '/' + name for name in (
             'coverage.html', 'coverage.out', 'coverage.txt', 'product-packages.txt', 'summary.json', 'test.log'))
@@ -2195,7 +2204,8 @@ def integration_requirements(current):
                 'reason': 'Hosted workflow differs from the verified integration contract; run locally'}
     return {'state': 'PENDING_HOSTED_CI', 'workflow': CI_WORKFLOW, 'workflow_sha256': observed,
             'repository': CI_REPOSITORY,
-            'event': 'pull_request', 'base_ref': 'main', 'jobs': list(HOSTED_JOBS),
+            'event': 'pull_request', 'base_ref_pattern': r'main|maintenance/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)',
+            'jobs': list(HOSTED_JOBS),
             'checkout': 'exact PR head for project quality; current two-parent PR merge for Test and Lint'}
 
 
@@ -2207,8 +2217,10 @@ def verify_hosted_readback(contract, readback, head, *, pr_base, pr_number, expe
     if not isinstance(fresh, dict) or not isinstance(run, dict) or not isinstance(jobs, list):
         raise Hold('Hosted integration needs a fresh target and one workflow run attempt')
     merge = fresh.get('merge')
+    base_ref = fresh.get('base_ref')
     if (head == pr_base or fresh.get('head') != head or fresh.get('base') != pr_base
-            or fresh.get('base_ref') != contract['base_ref'] or fresh.get('state') != 'open'
+            or not isinstance(base_ref, str) or not re.fullmatch(contract['base_ref_pattern'], base_ref)
+            or fresh.get('state') != 'open'
             or fresh.get('draft') is not False
             or type(fresh.get('number')) is not int or fresh['number'] != pr_number
             or fresh.get('repository') != contract['repository']
@@ -2234,7 +2246,7 @@ def verify_hosted_readback(contract, readback, head, *, pr_base, pr_number, expe
                    for row in selected)):
         raise Hold('Hosted CI jobs are missing, ambiguous, skipped or unsuccessful')
     return {'state': 'PASS', 'run_id': run['id'], 'run_attempt': run['attempt'], 'pr': pr_number,
-            'head': head, 'base': pr_base, 'merge': merge, 'merge_tree': expected_tree,
+            'head': head, 'base': pr_base, 'base_ref': base_ref, 'merge': merge, 'merge_tree': expected_tree,
             'jobs': list(contract['jobs'])}
 
 
@@ -2247,7 +2259,7 @@ def gate_dispositions(steps, scopes, results=(), invalidated=None, *, status=Non
     invalidated = invalidated or {}
     required = {step['name'] for step in steps}
     known = ({'runner-regressions', 'shell', 'shell-fixtures', 'release-audit',
-              'focused-tests', 'format', 'vet', 'lint', 'coverage', 'mcp', *BUILD_SMOKE_GATES}
+              'focused-tests', 'format', 'vet', 'lint', 'coverage', 'mcp', NATIVE_DIRECTORY_GATE, *BUILD_SMOKE_GATES}
              | ({'documentation-wrapper', 'snapshot-fixtures', 'native-linux'} if os.name == 'nt'
                 else {'documentation', 'race'}))
     rows = {row['name']: row for row in results}
@@ -2443,8 +2455,8 @@ def main(argv=None):
                     coverage = next((row for row in results if row['name'] == 'coverage'), None)
                     admitted = admit_coverage(run, coverage, platform.system())
                     command = [*command, *coverage_arguments(admitted)]
-                result = run_process(root, run, step['name'], command, env,
-                                     timeout=10800 if step['name'] == 'native-linux' else 1800)
+                timeout = {'native-linux': 10800, NATIVE_DIRECTORY_GATE: NATIVE_DIRECTORY_TIMEOUT}.get(name, 1800)
+                result = run_process(root, run, name, command, env, timeout=timeout)
                 if name == 'mcp':
                     result['coverage_input'] = admitted
                 if step['name'] == 'native-linux' and result.get('timed_out'):

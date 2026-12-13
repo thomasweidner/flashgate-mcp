@@ -29,8 +29,19 @@ func validatePathMetadata(path string, policy Policy) error {
 	return nil
 }
 
+func readPolicyComponent(path string, policy Policy) (os.FileInfo, error) {
+	if err := validatePathMetadata(path, policy); err != nil {
+		return nil, err
+	}
+	return os.Lstat(path)
+}
+
 func evalEffectivePath(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
+}
+
+func prepareRootResolver(path string) func() (string, error) {
+	return func() (string, error) { return evalEffectivePath(path) }
 }
 
 func nativeLinkTarget(path string) (string, error) { return os.Readlink(path) }

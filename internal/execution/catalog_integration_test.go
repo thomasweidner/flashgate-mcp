@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
@@ -174,6 +175,7 @@ func (syntheticStatFilesystem) LimitsForRoot(config.RootID) (resource.Limits, er
 }
 
 func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
+	const generation = "shared-generation"
 	catalog, err := capability.NewCatalog(capability.BaseDefinitions()...)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +202,12 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := execution.NewRuntime("shared-generation")
+	owner, err := execution.NewRuntime(generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder, auditRecords := execution.NewCatalogFixtureRecorder(t, "multi-route-fixture")
+	auditing, err := execution.BindAuditing(recorder, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,6 +249,7 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 			Shared:  definitions,
 			Key:     func(key execution.OperationKey) execution.OperationKey { return key },
 			Resolve: func(context.Context, execution.OperationKey) ([]execution.Resource, error) { return nil, nil },
+			Audit:   auditing,
 		}
 		registeredRead := execution.Registration[execution.OperationKey, struct{}]{
 			ID: execution.CurrentProcess, Identity: execution.Identity{Account: "fixture-operator", Binding: "shared"},
@@ -255,6 +263,7 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 			Shared:  definitions,
 			Key:     func(command changeCommand) execution.OperationKey { return command.key },
 			Resolve: func(context.Context, changeCommand) ([]execution.Resource, error) { return nil, nil },
+			Audit:   auditing,
 		}, execution.Registration[changeCommand, string]{
 			ID: execution.CurrentProcess, Identity: registeredRead.Identity, Operations: changeVariants,
 			Representation: changeRepresentation,
@@ -282,6 +291,7 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 		subjects[id] = subject{session: session, policy: policy, dispatcher: dispatcher, change: change, decoy: decoy, catalog: composition}
 	}
 	type principalKey struct{}
+	type correlationObserverKey struct{}
 	request := func(subject execution.PrincipalID) handlers.Context {
 		return handlers.Context{
 			Context: context.WithValue(t.Context(), principalKey{}, subject), ProtocolVersion: string(execution.MCP20251125),
@@ -296,6 +306,9 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 		request, err := subject.session.Request(execution.Protocol(ctx.ProtocolVersion), 4096)
 		if err != nil {
 			return execution.CatalogContext{}, err
+		}
+		if observe, ok := ctx.Context.Value(correlationObserverKey{}).(func(uint64)); ok {
+			observe(request.Correlation())
 		}
 		return subject.catalog.Context(request)
 	}
@@ -581,6 +594,93 @@ func TestBL110IndependentPrincipalsUseOneEffectiveMaster(t *testing.T) {
 		if err := mcptest.ValidateAuthorizationMatrixWithRequirements(routes, fixtures[:len(fixtures)-1], requirements); err == nil ||
 			!strings.Contains(err.Error(), "missing executable authorization fixture") {
 			t.Fatalf("coverage gate missed omission of the alternate change fixture: %v", err)
+		}
+	})
+
+	t.Run("catalog-denial-audit", func(t *testing.T) {
+		type observation struct {
+			Phase  audit.Phase
+			Reason audit.Reason
+		}
+		cases := []struct {
+			name string
+			want []observation
+		}{
+			{"fixture_unknown_tool", []observation{{audit.Decision, audit.Denied}}},
+			{"write_file", []observation{{audit.Decision, audit.Denied}}},
+			{"get_path_info", []observation{{audit.Decision, audit.Allowed}, {audit.Outcome, audit.Completed}}},
+		}
+		wants := make(map[uint64][]observation)
+		before := calls.Load()
+		for _, tc := range cases {
+			var correlation uint64
+			ctx := reader
+			ctx.Context = context.WithValue(ctx.Context, correlationObserverKey{}, func(request uint64) { correlation = request })
+			params := fmt.Sprintf(`{"name":%q,"arguments":{"root_id":"work","path":"fixture-private-audit-argument"}}`, tc.name)
+			result, reply := call.Handle(ctx, json.RawMessage(params))
+			if tc.want[0].Reason == audit.Denied {
+				if result != nil || reply == nil || reply.Code != protocol.ErrInvalidParams ||
+					reply.Message != "invalid params" || len(reply.Data) != 0 || reply.Unrepresentable || calls.Load() != before {
+					t.Fatalf("catalog refusal disclosed a result or reached the handler: %v", reply)
+				}
+			} else if result == nil || reply != nil || calls.Load() != before+1 {
+				t.Fatalf("allowed control did not reach its handler: %v", reply)
+			}
+			if correlation == 0 || wants[correlation] != nil {
+				t.Fatalf("expected a fresh assigned correlation for %s", tc.name)
+			}
+			wants[correlation] = tc.want
+		}
+		seen := make(map[uint64][]observation)
+		var denialPolicy, dispatchPolicy string
+		for _, line := range auditRecords(t) {
+			var event struct {
+				observation
+				Request                         audit.Reference `json:"correlation"`
+				Policy, Profile, Caller, Origin string
+			}
+			if err := json.Unmarshal(line, &event); err != nil {
+				t.Fatal(err)
+			}
+			want := wants[event.Request.Request]
+			if len(want) == 0 {
+				continue
+			}
+			if event.Request.Runtime != generation || event.Profile != "same" || event.Policy == "" ||
+				event.Origin != string(execution.InheritedSTDIO) || event.Caller == "" || event.Caller == "fixture-reader" {
+				t.Fatalf("unexpected bound audit metadata for request %d", event.Request.Request)
+			}
+			if want[0].Reason == audit.Denied {
+				if denialPolicy != "" && denialPolicy != event.Policy {
+					t.Fatal("opaque refusals did not share the composition policy label")
+				}
+				denialPolicy = event.Policy
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(line, &fields); err != nil {
+					t.Fatal(err)
+				}
+				for key := range fields {
+					if !slices.Contains([]string{"v", "id", "at", "correlation", "phase", "reason", "caller", "origin", "policy", "profile"}, key) {
+						t.Errorf("opaque refusal exposed audit field %q", key)
+					}
+				}
+				for _, value := range []string{"fixture_unknown_tool", "write_file", "fixture-private-audit-argument"} {
+					if bytes.Contains(line, []byte(value)) {
+						t.Error("opaque refusal exposed fixture request data")
+					}
+				}
+			} else {
+				dispatchPolicy = event.Policy
+			}
+			seen[event.Request.Request] = append(seen[event.Request.Request], event.observation)
+		}
+		for request, want := range wants {
+			if !slices.Equal(seen[request], want) {
+				t.Errorf("unexpected audit phases or reasons for request %d: %v, want %v", request, seen[request], want)
+			}
+		}
+		if denialPolicy == dispatchPolicy {
+			t.Error("catalog refusal used an operation route's policy label")
 		}
 	})
 }

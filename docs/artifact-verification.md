@@ -80,7 +80,7 @@ and the [platform promotion policy](adr/product-metadata.md#stable-promotion).
 | Windows binary | `scripts/Test-WindowsMetadata.ps1`, `scripts/VerifierProcess.ps1`, `cmd/versionmanifest`, `cmd/iconverify` | PE x64/ARM64 machine type, `VERSIONINFO`, canonical product fields, embedded build manifest, icon identity, Go target, and bounded compact/verbose/help execution only after all static checks pass and the target matches the actual Windows OS architecture |
 | Linux binary | `scripts/Test-LinuxMetadata.sh`, `scripts/verifier-process.sh`, `scripts/bounded-process-runner.py`, `cmd/versionmanifest` | ELF x64/ARM64 machine type, static linkage, Go build ID, Go/VCS provenance, canonical build manifest, and bounded compact/verbose/help execution only after all static checks pass and the target matches the intrinsic `uname -m` host architecture |
 | Release package | `scripts/Test-ReleaseArtifact.ps1`, `scripts/test-release-artifact.sh`, `cmd/releaseaudit` | exact ZIP/TAR.GZ names and inventory, regular-file entry types, checksum match, controlled extraction, and rejection of traversal, links, special entries, duplicates, missing files, or unexpected files |
-| Reproducibility and leaks | `cmd/releaseaudit compare`, `scan`, and `scan-file` | two-build binary/archive/checksum/inventory identity plus machine-readable host-path, credential-pattern, private-key, and caller-supplied forbidden-value findings |
+| Reproducibility and leaks | `cmd/releaseaudit compare`, `scan`, and `scan-file` | two-build binary/archive/checksum/inventory identity, v2 leak reports bound to the exact archive and checksum bytes, and v1 standalone leak reports |
 | Orchestration | [Build and workflow coverage](build-metadata.md#continuous-validation) and the controlled native Linux validation driver | deterministic evidence and aggregated nonzero failure status, with metadata regression focused on standalone binaries and the candidate and release paths verifying archives |
 
 Both binary verifiers check the common version and help usage lines. For
@@ -112,8 +112,8 @@ launch and records `StaticValidationFailed`; a nonnative target records
 ## Portable host leak scans
 
 `releaseaudit scan-file` checks a standalone file. `releaseaudit scan` checks
-supported ZIP and TAR.GZ members and the accompanying checksum file. Both
-commands accept `--host-context <private-json>` and retain the existing
+supported ZIP and TAR.GZ members and requires the accompanying checksum file.
+Both commands accept `--host-context <private-json>` and retain the existing
 repeatable `--forbidden` option for callers such as hosted workflows. Legacy
 forbidden strings use literal substring matching with the existing
 three-byte minimum. The structured context applies separate path and
@@ -147,11 +147,29 @@ On Windows a structured scan requires Windows context. Native Linux
 requires Linux context, and WSL requires both. The Windows-only transport
 file is an acquisition input on WSL. The combined file is the scan input.
 
-The v1 report retains the rule and artifact or archive-member identity while
-redacting private source labels. Context failure, unreadable input, findings
+Both formats retain rule and artifact or archive-member identity while
+redacting private source labels. Context failure, unreadable input, findings,
 or report creation failure prevent a successful scan. See the
 [local Windows-to-WSL invocation](testing.md#windows-to-wsl-metadata-and-leak-validation)
 for private context creation and optional roots.
+
+### Leak report versions
+
+| Evidence | Schema | Byte binding and use |
+|---|---|---|
+| Standalone binary | `flashgate-release-leak-scan/v1` | `scan-file` records the standalone artifact identity and scan result. Hosted metadata and native binary validation use this format without archive or checksum hash fields. |
+| Release archive and checksum | `flashgate-release-leak-scan/v2` | `scan` records `archiveSha256` for the exact ZIP or TAR.GZ container and `checksumSha256` for the exact accompanying checksum file. Each digest is a lowercase hexadecimal SHA-256 of the bytes used by the scan. |
+| Historical archive evidence | Original v1 schema | The historical v0.3.0 normalization adapter checks these bytes against the original anchored publication plan and complete inventory. Current Candidate and Publication acceptance require v2 archive evidence. |
+
+The archive scanner opens bounded regular files with native identity checks.
+It parses the same archive snapshot it hashes and scans the same checksum bytes
+it hashes. The report's own SHA-256 identifies the report document. Consumers
+also check both digests inside that document against the original inputs.
+
+~~~text
+releaseaudit scan-file --file <binary> --report <standalone-report.json>
+releaseaudit scan --artifact <archive> --checksum <archive>.sha256 --report <archive-report.json>
+~~~
 
 ## Structured evidence
 
@@ -226,8 +244,11 @@ fails closed; remote readback verifies the published identity and bytes.
 Stable Version 1.0 remains a separate BL-263 gate and publication.
 
 The [publication consumer](prerelease-publication.md) reruns the existing
-supply-chain verifier with external manifest/index anchors. All original bundle
-files remain required internal verification inputs. Only the four original
+supply-chain verifier with external manifest/index anchors. It independently
+checks the archive, canonical checksum and exact v2 report bytes for each target.
+The publisher checks the byte count and hash consumed by each draft transfer
+before publication. All original bundle files remain required internal
+verification inputs. Only the four original
 archives and generated SHA256SUMS become public assets. The internal publication
 plan maps archive paths to names, sizes and hashes but is not uploaded. A
 consumer uses publication-verify with only its selected archive and SHA256SUMS;
@@ -259,6 +280,15 @@ checksum, reproducibility and leak reports otherwise pass. Report and artifact
 hashes are checked again when assembling the manifest and during local
 promotion; evidence from another archive with the same version, source commit
 and architecture cannot authorize the candidate bytes.
+
+The Candidate record binds the archive, sibling checksum and original v2 report
+through `artifactSha256`, `checksumSha256` and `leakSha256`. It independently
+hashes the original archive and checksum, checks the checksum's canonical
+GNU-style LF record for that archive, and parses the same v2 report bytes used
+to check `leakSha256`. Both report digests must match the independently computed
+values. Each per-target Actions upload retains those originals alongside the
+verification and reproducibility reports and the record. The final job validates
+all four records before binding the manifest.
 
 `releaseaudit candidate-promote` takes a local bundle, that manifest, expected
 version and full source commit, and a local destination. It rehashes all source
@@ -337,9 +367,11 @@ Reports are never redacted or rewritten after their hashes have been bound.
 
 Generation requires an exact source commit checkout, source input parity with
 that commit, expected VERSION/commit and an externally bound candidate manifest
-SHA-256. Text checkout EOL conversion is permitted, but carried source inputs use
-committed bytes. A new output directory is required; an existing output is a
-collision even for identical content. A private sibling stage is re-read and
+SHA-256. Generation carries the exact manifest bytes that match the specified
+anchor through staging and final verification. Text checkout EOL conversion is
+permitted for source inputs. The bundle carries their committed bytes.
+Generation requires a new output directory even for identical content. A
+private sibling stage is re-read and
 verified before directory publication, then verified again. Failure never grants
 consumer readiness. Caller-controlled roots must not be modified concurrently. Candidate archives
 are copied through bounded streams and are not loaded into memory for bundle
@@ -358,8 +390,9 @@ releaseaudit supply-chain-verify --dir <evidence-directory> --version <VERSION> 
 Both commands accept repeated --forbidden values for host-specific leak checks.
 The verifier requires external index and manifest digest anchors; reading a hash
 from an untrusted bundle and trusting it is not authenticity verification. It
-reuses BL-255 candidate semantics and rechecks archive, checksum, record,
-verification, reproduction and leak bindings. It regenerates the expected six
+independently hashes the carried archive, checksum and v2 report and matches
+them to the anchored manifest. It also reruns the Candidate semantic checks,
+including the digest claims inside the report. It regenerates the expected six
 canonical documents from carried inputs and independently reads and compares
 their exact bytes, then rejects extra/missing files or directories, duplicates,
 links, traversal, alternate file types, swapped subjects and identity drift.
@@ -414,6 +447,8 @@ duplicate keys and trailing JSON. The unpublished initial evidence contract
 remains version 1; no accepted external consumer uses the superseded draft.
 The four provenance-*.json filenames and index provenance fields remain the
 transport names for these Candidate-Verification statements.
+The unchanged predicate and index carry the archive leak bindings transitively
+through the SHA-256 of the original Candidate manifest.
 
 This is verification evidence, with no SLSA level, build-attestation, builder
 identity, invocation timestamp or signature claim. An evidence reconstruction

@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,6 +142,66 @@ func TestReleaseAuditCommands(t *testing.T) {
 		"--forbidden", "not-present",
 	}); err != nil {
 		t.Fatal(err)
+	}
+	var fileScan map[string]json.RawMessage
+	readJSONFixture(t, fileScanPath, &fileScan)
+	if string(fileScan["schema"]) != `"flashgate-release-leak-scan/v1"` ||
+		string(fileScan["status"]) != `"PASS"` ||
+		fileScan["archiveSha256"] != nil || fileScan["checksumSha256"] != nil {
+		t.Fatal("standalone scan report contract changed")
+	}
+}
+
+func TestReleaseLeakScanOriginalDigests(t *testing.T) {
+	t.Parallel()
+	for _, format := range []string{"zip", "tar.gz"} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "release."+format)
+			if format == "zip" {
+				writeZIPFixture(t, archive, []byte("release fixture"))
+			} else {
+				writeTarFixture(t, archive, tar.TypeReg, "", 0)
+			}
+			original, err := os.ReadFile(archive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			archiveDigest := fmt.Sprintf("%x", sha256.Sum256(original))
+			checksum := filepath.Join(dir, "release.sha256")
+			checksumBytes := []byte(fmt.Sprintf("%s  %s\n", archiveDigest, filepath.Base(archive)))
+			if err := os.WriteFile(checksum, checksumBytes, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report := filepath.Join(dir, "scan.json")
+			if err := runScan([]string{"--artifact", archive, "--checksum", checksum, "--report", report}); err != nil {
+				t.Fatal(err)
+			}
+			var scan leakReport
+			readJSONFixture(t, report, &scan)
+			if scan.Schema != "flashgate-release-leak-scan/v2" || scan.Status != "PASS" ||
+				scan.ArchiveSHA256 != archiveDigest || scan.ChecksumSHA256 != fmt.Sprintf("%x", sha256.Sum256(checksumBytes)) {
+				t.Fatal("archive scan did not bind the archive and checksum originals")
+			}
+		})
+	}
+}
+
+func TestReleaseLeakScanRequiresChecksumOriginal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "release.zip")
+	writeZIPFixture(t, archive, []byte("release fixture"))
+	report := filepath.Join(dir, "scan.json")
+	missingChecksum := filepath.Join(dir, "missing.sha256")
+	if err := runScan([]string{"--artifact", archive, "--checksum", missingChecksum, "--report", report}); err == nil {
+		t.Fatal("archive scan accepted a missing checksum original")
+	}
+	var scan leakReport
+	readJSONFixture(t, report, &scan)
+	if scan.Schema != "flashgate-release-leak-scan/v2" || scan.Status != "FAIL" ||
+		scan.ArchiveSHA256 == "" || scan.ChecksumSHA256 != "" || len(scan.Errors) == 0 {
+		t.Fatal("archive scan reported evidence for an unobserved checksum")
 	}
 }
 

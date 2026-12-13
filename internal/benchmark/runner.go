@@ -32,24 +32,15 @@ type Options struct {
 }
 
 type processSample struct {
-	startupNS   uint64
-	durationNS  uint64
-	shutdownNS  uint64
-	counters    Counters
-	records     []responseRecord
-	resources   sampleResources
-	exitStatus  int
-	warnings    []string
-	unsupported []string
-	semantic    semanticSampleEvidence
-}
-
-type sampleResources struct {
-	status              string
-	idleWorkingSetBytes *uint64
-	peakWorkingSetBytes *uint64
-	userCPUNS           *uint64
-	systemCPUNS         *uint64
+	startupNS  uint64
+	durationNS uint64
+	shutdownNS uint64
+	counters   Counters
+	records    []responseRecord
+	resources  sampleResources
+	exitStatus int
+	warnings   []string
+	semantic   semanticSampleEvidence
 }
 
 // Run measures the real FlashGate server process and evaluates optional budgets.
@@ -154,6 +145,7 @@ func Run(ctx context.Context, options Options) (Result, error) {
 			return processSample{}, fmt.Errorf("qualify native audit for %s: %w", name, err)
 		}
 		sample.semantic.Scenario, sample.semantic.Profile, sample.semantic.Repetition = name, profile, repetition
+		sample.semantic.Measurements = sample.measurements()
 		result.SemanticEvidence.Samples = append(result.SemanticEvidence.Samples, sample.semantic)
 		return sample, nil
 	}
@@ -209,7 +201,7 @@ func Run(ctx context.Context, options Options) (Result, error) {
 
 	result.Resources = summarizeResources(allSamples)
 	result.Warnings = collectWarnings(allSamples)
-	result.UnsupportedMetrics = collectUnsupported(allSamples)
+	result.UnsupportedMetrics, result.MeasurementQualification = qualifyMeasurements(result.Resources, len(allSamples))
 	result.SemanticEvidence.NativeCorpusSHA256, err = fixtures.verifyReadOnly(contract.files)
 	if err != nil {
 		return Result{}, fmt.Errorf("verify native read-only workload fixture: %w", err)
@@ -283,7 +275,6 @@ func executeScenarioBound(ctx context.Context, binaryPath, root, configPath stri
 	sample = processSample{exitStatus: -1}
 	if metricsErr != nil {
 		sample.warnings = append(sample.warnings, "process metrics unavailable on "+runtime.GOOS)
-		sample.unsupported = append(sample.unsupported, unsupportedSnapshot().unsupported...)
 	} else {
 		defer func() {
 			if closeErr := metrics.Close(); closeErr != nil {
@@ -353,17 +344,7 @@ func executeScenarioBound(ctx context.Context, binaryPath, root, configPath stri
 			sample.counters.Calls++
 		}
 
-		if index == 0 {
-			sample.startupNS = uint64(time.Since(startedAt).Nanoseconds())
-		}
-		sample.durationNS = uint64(time.Since(startedAt).Nanoseconds())
-		if index != 0 {
-			// Remove work done by our result oracles before the observed last response.
-			// The handshake remains measured because the initialized notification depends on it.
-			if duration := arrival.Sub(startedAt) - priorQualificationTime; duration > 0 {
-				sample.durationNS = uint64(duration.Nanoseconds())
-			}
-		}
+		sample.recordResponseTime(startedAt, arrival, priorQualificationTime, index == 0)
 
 		if spec.Method == "initialize" {
 			notificationBytes, err := writeNotification(stdin, initializedNotificationSpec())
@@ -383,9 +364,7 @@ func executeScenarioBound(ctx context.Context, binaryPath, root, configPath stri
 				idleSnapshot, err = metrics.Snapshot()
 				if err != nil {
 					sample.warnings = append(sample.warnings, "idle process metrics unavailable on "+runtime.GOOS)
-					sample.unsupported = append(sample.unsupported, unsupportedSnapshot().unsupported...)
-				} else {
-					sample.unsupported = append(sample.unsupported, idleSnapshot.unsupported...)
+					idleSnapshot = processSnapshot{}
 				}
 			}
 		}
@@ -396,15 +375,10 @@ func executeScenarioBound(ctx context.Context, binaryPath, root, configPath stri
 		finalSnapshot, err = metrics.Snapshot()
 		if err != nil {
 			sample.warnings = append(sample.warnings, "final process metrics unavailable on "+runtime.GOOS)
-			sample.unsupported = append(sample.unsupported, unsupportedSnapshot().unsupported...)
-		} else {
-			sample.unsupported = append(sample.unsupported, finalSnapshot.unsupported...)
+			finalSnapshot = processSnapshot{}
 		}
 	}
 	sample.resources = combineResourceSnapshots(idleSnapshot, finalSnapshot)
-	if sample.resources.status == "" {
-		sample.resources.status = "not_supported"
-	}
 
 	if observe != nil {
 		if err := observe(command.Process.Pid); err != nil {
@@ -494,16 +468,27 @@ func benchmarkEnvironment() []string {
 }
 
 func combineResourceSnapshots(idle processSnapshot, final processSnapshot) sampleResources {
-	status := final.status
-	if status == "" {
-		status = idle.status
-	}
 	return sampleResources{
-		status:              status,
-		idleWorkingSetBytes: idle.workingSetBytes,
-		peakWorkingSetBytes: final.peakWorkingSetBytes,
-		userCPUNS:           final.userCPUNS,
-		systemCPUNS:         final.systemCPUNS,
+		IdleWorkingSetBytes: idle.workingSetBytes,
+		PeakWorkingSetBytes: final.peakWorkingSetBytes,
+		UserCPUNS:           final.userCPUNS,
+		SystemCPUNS:         final.systemCPUNS,
+	}
+}
+
+// Record timestamps captured before qualification. Client handling of initialize
+// remains part of workflow time because it precedes the initialized notification.
+func (sample *processSample) recordResponseTime(start, arrival time.Time, priorOracle time.Duration, first bool) {
+	sample.durationNS = uint64((arrival.Sub(start) - priorOracle).Nanoseconds())
+	if first {
+		sample.startupNS = sample.durationNS
+	}
+}
+
+func (sample processSample) measurements() *sampleMeasurements {
+	return &sampleMeasurements{
+		StartupNS: sample.startupNS, DurationNS: sample.durationNS, ShutdownNS: sample.shutdownNS,
+		Resources: &sample.resources,
 	}
 }
 
@@ -577,10 +562,10 @@ func sampleValues(samples []processSample, selectValue func(processSample) uint6
 }
 
 func summarizeResources(samples []processSample) ResourceSummary {
-	idle := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.idleWorkingSetBytes })
-	peak := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.peakWorkingSetBytes })
-	userCPU := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.userCPUNS })
-	systemCPU := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.systemCPUNS })
+	idle := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.IdleWorkingSetBytes })
+	peak := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.PeakWorkingSetBytes })
+	userCPU := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.UserCPUNS })
+	systemCPU := optionalSampleValues(samples, func(sample processSample) *uint64 { return sample.resources.SystemCPUNS })
 	result := ResourceSummary{Status: "not_supported"}
 	if len(idle)+len(peak)+len(userCPU)+len(systemCPU) > 0 {
 		result.Status = "supported"
@@ -630,12 +615,25 @@ func collectWarnings(samples []processSample) []string {
 	return uniqueSorted(warnings)
 }
 
-func collectUnsupported(samples []processSample) []string {
-	values := []string{}
-	for _, sample := range samples {
-		values = append(values, sample.unsupported...)
+func qualifyMeasurements(resources ResourceSummary, sampleCount int) ([]string, string) {
+	missing := []string{}
+	for _, metric := range []struct {
+		name    string
+		summary *MetricSummary
+	}{
+		{"idle_working_set_bytes", resources.IdleWorkingSetBytes},
+		{"peak_working_set_bytes", resources.PeakWorkingSetBytes},
+		{"system_cpu_ns", resources.SystemCPUNS},
+		{"user_cpu_ns", resources.UserCPUNS},
+	} {
+		if metric.summary == nil || metric.summary.Samples != sampleCount {
+			missing = append(missing, metric.name)
+		}
 	}
-	return uniqueSorted(values)
+	if len(missing) != 0 {
+		return missing, "diagnostic"
+	}
+	return missing, "complete"
 }
 
 func uniqueSorted(values []string) []string {

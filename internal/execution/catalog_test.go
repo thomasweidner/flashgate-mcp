@@ -2,10 +2,13 @@ package execution
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 )
@@ -14,6 +17,142 @@ type catalogDomainBackend[C any] struct{}
 
 func (catalogDomainBackend[C]) Execute(_ context.Context, invocation Invocation[C]) (Completion[string], error) {
 	return Complete(invocation.Binding(), "allowed"), nil
+}
+
+func TestCatalogAuditRecorderBinding(t *testing.T) {
+	if (CatalogComposition{}).RootSourcesCovered(nil) {
+		t.Fatal("an unbound composition claimed root source coverage")
+	}
+	profile := profileFixture(t, "base_profile_id='read'\n")
+	_, session, _ := sessionFixture(t, nil)
+	policy, request := fixturePolicy(t, session, profile)
+	foreignPolicy, foreignRequest := fixturePolicy(t, session, profile)
+	_, otherSession, _ := sessionFixture(t, nil)
+	_, foreignRuntimeRequest := fixturePolicy(t, otherSession, profile)
+	declaration := fixtureDeclaration(t, profile, capability.RiskRead, capability.FilesRead)
+	recorder, records := newCatalogFixtureRecorder(t, "catalog-policy-fixture")
+	otherRecorder, otherRecords := newCatalogFixtureRecorder(t, "catalog-other-fixture")
+	dispatcher := func(policy *PolicyBinding, sink *audit.Recorder, selected ...string) *Dispatcher[probe, string] {
+		t.Helper()
+		routes := fixtureRoutes(declaration)
+		var err error
+		routes.Audit, err = BindAuditing(sink, selected, routes.Declarations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := NewDispatcher(policy, CurrentProcess, routes, Registration[probe, string]{
+			ID: CurrentProcess, Identity: Identity{Account: "fixture", Binding: "operator"},
+			Backend: catalogDomainBackend[probe]{}, Operations: routes.OperationKeys(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Backend() != CurrentProcess {
+			t.Fatalf("audit binding changed the selected backend: %v", d.Backend())
+		}
+		return d
+	}
+	first := dispatcher(policy, recorder)
+	second := dispatcher(policy, recorder, "risk:read")
+	other := dispatcher(policy, otherRecorder)
+	disabled := dispatcher(policy, nil)
+	foreign := dispatcher(foreignPolicy, recorder)
+	bind := func(routes map[CatalogRouteID]CatalogRoute) *CatalogRoutes {
+		t.Helper()
+		catalog, err := BindCatalogRoutes(routes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return catalog
+	}
+	named := bind(map[CatalogRouteID]CatalogRoute{"inspect": first.CatalogRoute(), "other": second.CatalogRoute()})
+	direct := bind(map[CatalogRouteID]CatalogRoute{"": first.CatalogRoute(), "other": second.CatalogRoute()})
+	off := bind(map[CatalogRouteID]CatalogRoute{"inspect": disabled.CatalogRoute(), "other": dispatcher(policy, nil).CatalogRoute()})
+	for _, invalid := range []struct {
+		name  string
+		route CatalogRoute
+	}{
+		{"different recorder", other.CatalogRoute()},
+		{"mixed audit state", disabled.CatalogRoute()},
+		{"different policy", foreign.CatalogRoute()},
+	} {
+		if catalog, err := BindCatalogRoutes(map[CatalogRouteID]CatalogRoute{"inspect": first.CatalogRoute(), "other": invalid.route}); catalog != nil || !errors.Is(err, ErrMismatch) {
+			t.Fatalf("%s composition returned %v, %v", invalid.name, catalog, err)
+		}
+	}
+	for _, foreign := range []Request{foreignRequest, foreignRuntimeRequest} {
+		scope, err := named.Context(foreign)
+		if scope.Valid() || !errors.Is(err, ErrMismatch) {
+			t.Fatalf("foreign request returned a usable catalog scope: %v", err)
+		}
+		scope.RecordCatalogDenial()
+	}
+
+	type expectedAudit struct {
+		policy  PolicyID
+		reasons []audit.Reason
+	}
+	expected := make(map[uint64]expectedAudit)
+	fresh := func(catalog *CatalogRoutes) (CatalogContext, uint64) {
+		t.Helper()
+		r, err := request.session.Request(MCP20251125, 4096)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope, err := catalog.Context(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return scope, r.Correlation()
+	}
+	for _, catalog := range []*CatalogRoutes{direct, &first.catalog} {
+		scope, correlation := fresh(catalog)
+		scope.RecordCatalogDenial()
+		expected[correlation] = expectedAudit{first.binding.id, []audit.Reason{audit.Denied}}
+	}
+	scope, _ := fresh(off)
+	scope.RecordCatalogDenial()
+	for _, afterDispatch := range []bool{false, true} {
+		scope, correlation := fresh(named)
+		invocation, err := scope.BindInvocation("inspect", []OperationKey{declaration.Key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reasons := []audit.Reason{audit.Invalid}
+		if afterDispatch {
+			if _, err := first.Dispatch(invocation.Context(t.Context()), invocation.Request(), probe{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			reasons = []audit.Reason{audit.Allowed, audit.Completed}
+		}
+		invocation.RecordInvalidArguments()
+		expected[correlation] = expectedAudit{first.binding.id, reasons}
+	}
+
+	observed := make(map[uint64][]audit.Reason)
+	for _, line := range records(t) {
+		var event struct {
+			Request audit.Reference `json:"correlation"`
+			Policy  PolicyID
+			Reason  audit.Reason
+		}
+		if err := json.Unmarshal(line, &event); err != nil {
+			t.Fatal(err)
+		}
+		want, ok := expected[event.Request.Request]
+		if !ok || event.Policy != want.policy || event.Request.Runtime != request.session.runtime.generation {
+			t.Fatalf("unexpected audit scope or policy: %+v", event)
+		}
+		observed[event.Request.Request] = append(observed[event.Request.Request], event.Reason)
+	}
+	for request, want := range expected {
+		if !slices.Equal(observed[request], want.reasons) {
+			t.Errorf("request %d recorded %v, want %v", request, observed[request], want.reasons)
+		}
+	}
+	if got := otherRecords(t); len(got) != 0 {
+		t.Fatalf("unbound recorder got %d audit events", len(got))
+	}
 }
 
 func TestSharedCatalogDeclarationsAcrossDomainDispatchers(t *testing.T) {

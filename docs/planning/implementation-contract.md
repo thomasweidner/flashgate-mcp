@@ -462,6 +462,52 @@ execution and parity. Editorial review still checks open prose, charts and
 examples against these sources. The consumer must execute its appropriate
 gate before making a coverage claim or closing its own acceptance.
 
+### Shared controls for planned consumers
+
+The [consumer traceability rows](architecture-traceability.md#planned-consumer-retrofits)
+name the existing controls each owner extends. The canonical backlog defines
+the owner's concrete scope and evidence. These bindings preserve the existing
+implementation order and activation owners.
+
+Rooted listing, search and directory work reuse native directory enumeration,
+PathGuard, native object identity and the BL-105 meter. The operation retains
+its remaining allowance across items, pages and permitted handoffs. Account
+for visited or filtered entries, actual native bytes, complete returned
+results and temporary reservations in the dimensions each operation uses.
+Report a native traversal or read failure through the operation's existing
+result class. Intentional paging and depth limits have their own bounded
+semantics. A native failure cannot claim complete enumeration or retrieval.
+Preserve the existing same-volume directory rename route. BL-060 adds the
+directory-copy work and qualifies its own conflict, job and partial outcomes.
+
+Retained work carries its original operation and native identity. Release
+live admission while waiting and reacquire it before the next effect or
+disclosure. If a native action succeeds and registry or result adoption
+fails, preserve its observed effect and disposition the proved owned object
+through its domain. The effect and its delivery are separate observations.
+Shared host composition supplies one current principal, policy, catalog,
+audit and lifecycle binding to filesystem, process, operations and system
+domains. IPC and service adapters bind trusted peer, caller, effective
+backend, host and connection separately before entering the same admission.
+
+The MCP revision owner binds actual startup, router, parameter validation and
+capability advertisement together with activation and conformance. Result
+and delivery owners extend the existing domain completion, transfer and
+protocol projections under BL-205/214/215. Measure useful content, result
+bytes and complete frames for admitted, partial and denied cases when the
+route can produce them. Bind exact revision entry in process benchmarks and
+keep native execution, cross-builds, executable test proof and qualified
+performance measurements distinct in candidate reporting.
+
+Public definitions consume BL-386 and BL-387 on the actual admitted
+composition. Provider owners carry the same reviewed identifier across
+configuration, definitions, operation keys, audit and state. Global rights,
+root and other operand permissions, risk and backend support remain distinct
+in the shared capability catalog and BL-352 derivation. Use BL-166 bounds for
+ordered operands, requirements and events. Keep reviewed dependency graphs
+and scoped security assessments tied to the exact candidate under the
+existing SBOM and provenance contracts.
+
 ## BL-166 structured audit and correlation
 
 **Role and prerequisites.** BL-166 owns the transport-neutral audit lifecycle
@@ -858,6 +904,52 @@ owns the client input change. Record it under Unreleased with the product
 version assigned through release preparation. BL-103–BL-110, BL-159, BL-236,
 BL-239 and BL-352 retain their respective policy, execution, state and
 discovery scope. Independent terminal review is required before closure.
+
+## BL-394 lossless native filesystem references
+
+BL-394 owns lossless native object identity and typed rooted operands in
+the filesystem domain and application layers. The existing MCP adapter
+owns the public representation. The
+[filesystem abstraction ADR](../adr/filesystem-abstraction.md), the
+[rooted operand contract](#bl-102-filesystem-resource-contract), and the
+[adapter acceptance](tool-adapters.md#planned-lossless-native-name-references)
+govern design and implementation.
+
+The hard prerequisites are the completed BL-102, BL-106/107, BL-159,
+BL-236, BL-374/375 and BL-377 contracts. Reuse typed filesystem commands in
+`internal/fsapp`, the shared PathGuard and native operand acquisition in
+`internal/fs`, and the existing MCP schema and result projections.
+Use BL-239 reauthorization and retained-scope rules when comparing
+state-bound references with an explicitly encoded native relative path.
+Any required retention or large-result dependency depends on that design
+decision. BL-090 and BL-218 remain the existing store and delivery owners.
+
+The owner decides public field names, encoding, lifecycle, interoperability
+and migration after comparing both designs. Preserve valid Unicode inputs
+and ordinary tool calls. Keep native names intact and distinguish display
+from object addressing. A returned reference is directly reusable and
+confers no rights. Apply current native identity, explicit root and per-operand
+admission, capability, risk, file-type, exclusion, configuration and audit-store
+protections. Use the existing link, mount and reparse controls and resource
+limits. Keep one authorization path and one native identity model.
+
+Retrofit listing, stat, read, write, copy, move and delete. Verify actual
+readback and observed effects independently of the projected result.
+Test complete allowed results and bounded denials for malformed, ambiguous,
+out-of-scope or stale references. Verify actual replacement-character
+names and ordinary valid Unicode under native Linux and applicable Windows
+rules. Reuse BL-160/161/166/171 and BL-378 for authorization, correlation
+and completion. Search, batch, pagination, archive, watch and resource
+owners reapply the relevant identity and release checks on their own paths.
+
+Run native round-trip tests, strict schema/conformance and both implemented
+MCP revision test policies. Bind complete definitions, exposed variants,
+names and migrations to BL-386/387 and the authorized catalog. BL-205/214/215
+cover complete result, frame, catalog and entry limits. BL-317/323 evidence
+compares the independently verified work and result with the ordinary Unicode
+baseline, including CPU, RAM, wire size and token cost. Update the tool
+reference, security and migration documentation for the selected contract.
+Retire the interim behavior after the full owner acceptance passes.
 
 ## BL-104 named policies and root access
 

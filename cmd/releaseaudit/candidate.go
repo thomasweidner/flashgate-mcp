@@ -235,6 +235,24 @@ func validateVerificationEvidence(contents []byte, record candidateRecord) error
 	return nil
 }
 
+func verifyCandidateLeakReport(data []byte, archive, archiveHash, checksumHash string) error {
+	var scan leakReport
+	if err := strictCandidateBytes(data, &scan); err != nil {
+		return err
+	}
+	if scan.Schema != archiveLeakSchema || scan.Status != "PASS" || scan.Artifact != archive ||
+		scan.ScannedEntries < 1 || len(scan.Errors) != 0 || len(scan.Findings) != 0 {
+		return errors.New("BL-248 leak evidence mismatch")
+	}
+	if scan.ArchiveSHA256 != archiveHash {
+		return errors.New("BL-248 leak evidence archive SHA-256 mismatch")
+	}
+	if scan.ChecksumSHA256 != checksumHash {
+		return errors.New("BL-248 leak evidence checksum SHA-256 mismatch")
+	}
+	return nil
+}
+
 func verifyCandidateRecord(dir string, record candidateRecord) error {
 	if record.Schema != recordSchema {
 		return errors.New("candidate record schema mismatch")
@@ -251,20 +269,47 @@ func verifyCandidateRecord(dir string, record candidateRecord) error {
 		record.CompareReport != compare || record.LeakReport != leak {
 		return errors.New("candidate record has noncanonical filenames")
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	archiveFile, err := supplyRegularOpen(root, archive, maximumSupplyArchiveSize)
+	if err != nil {
+		return err
+	}
+	hasher := sha256.New()
+	n, readErr := io.Copy(hasher, io.LimitReader(archiveFile, maximumSupplyArchiveSize+1))
+	if err := errors.Join(readErr, archiveFile.Close()); err != nil {
+		return err
+	}
+	if n > maximumSupplyArchiveSize {
+		return errors.New("candidate archive exceeds size bound")
+	}
+	archiveHash := hex.EncodeToString(hasher.Sum(nil))
+	if archiveHash != record.ArtifactSHA256 {
+		return fmt.Errorf("SHA-256 mismatch for %s", archive)
+	}
+
+	checksumBytes, err := supplyRead(root, checksum)
+	if err != nil {
+		return err
+	}
+	checksumHash := supplyDigest(checksumBytes)
+	if checksumHash != record.ChecksumSHA256 {
+		return fmt.Errorf("SHA-256 mismatch for %s", checksum)
+	}
+	if string(checksumBytes) != archiveHash+"  "+archive+"\n" {
+		return errors.New("candidate checksum content mismatch")
+	}
+
 	for _, item := range []struct{ name, hash string }{
-		{archive, record.ArtifactSHA256}, {checksum, record.ChecksumSHA256},
-		{evidence, record.VerificationSHA256}, {compare, record.CompareSHA256}, {leak, record.LeakSHA256},
+		{evidence, record.VerificationSHA256}, {compare, record.CompareSHA256},
 	} {
 		if err := candidateHash(dir, item.name, item.hash); err != nil {
 			return err
 		}
-	}
-	checksumBytes, err := os.ReadFile(filepath.Join(dir, checksum))
-	if err != nil {
-		return err
-	}
-	if string(checksumBytes) != record.ArtifactSHA256+"  "+archive+"\n" {
-		return errors.New("candidate checksum content mismatch")
 	}
 	evidenceBytes, err := os.ReadFile(filepath.Join(dir, evidence))
 	if err != nil {
@@ -282,15 +327,14 @@ func verifyCandidateRecord(dir string, record candidateRecord) error {
 		repro.BinarySHA256 == "" || repro.InventoryCount < 1 || len(repro.Errors) != 0 {
 		return errors.New("BL-248 reproducibility evidence mismatch")
 	}
-	var scan leakReport
-	if err := strictCandidateJSON(filepath.Join(dir, leak), &scan); err != nil {
+	leakBytes, err := supplyRead(root, leak)
+	if err != nil {
 		return err
 	}
-	if scan.Schema != "flashgate-release-leak-scan/v1" || scan.Status != "PASS" || scan.Artifact != archive ||
-		scan.ScannedEntries < 1 || len(scan.Errors) != 0 || len(scan.Findings) != 0 {
-		return errors.New("BL-248 leak evidence mismatch")
+	if supplyDigest(leakBytes) != record.LeakSHA256 {
+		return fmt.Errorf("SHA-256 mismatch for %s", leak)
 	}
-	return nil
+	return verifyCandidateLeakReport(leakBytes, archive, archiveHash, checksumHash)
 }
 
 func runCandidateRecord(arguments []string) error {

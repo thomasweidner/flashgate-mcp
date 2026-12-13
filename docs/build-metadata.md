@@ -40,6 +40,33 @@ Release builds fail closed unless `v<VERSION>` tags the built commit, the workin
 tree is clean, and `CHANGELOG.md` has dated, nonempty notes for `VERSION`.
 Local validation builds may be dirty and report `Modified: true`.
 
+## Pre-release consistency audit
+
+Perform a project-wide consistency audit before each new regular release or
+prerelease. The audit may also run during normal development.
+
+- **Backlog:** Review all items regardless of status, sprint or release
+  placement. Derive applicable obligations from completed work and verify
+  concrete acceptance in every affected open item.
+- **Implementation:** Check the actual code, shared components, security
+  boundaries, completeness, efficiency and reuse for accepted future work.
+- **Validation:** Verify that tests and CI cover required behavior, relevant
+  variants, negative cases and native platform boundaries.
+- **Documentation:** Compare maintained documentation, configuration,
+  schemas, tables and diagrams with the implementation, evidence and
+  accepted future scope.
+
+Correct confirmed inconsistencies and assign remaining work to its canonical
+owner. Apply shared requirements through task-specific acceptance. Preserve
+completed work and historical evidence. Resolve release-relevant findings
+before the freeze. Future work outside the intended release scope keeps its
+existing acceptance and release placement.
+
+Reuse existing validation and recheck affected areas after material changes.
+An unchanged candidate or publication retry can reuse the existing audit.
+Version assignment, artifact preparation and publication have their own
+authorization and evidence contracts.
+
 ## Product versioning policy
 
 Root `VERSION` is the only editable source of an assigned product version.
@@ -297,9 +324,9 @@ exercise the bounded CLI checks under the
 | Workflow | Current work and evidence |
 |---|---|
 | [Product CI](../.github/workflows/ci.yml) | Native Windows and Linux x64 product validation including unit tests, coverage and JSON-RPC smokes, plus workflow, formatting, vet and lint checks. See [testing](testing.md#native-platform-validation). |
-| [Metadata regression](../.github/workflows/metadata-regression.yml) | Builds standalone binaries twice, verifies metadata, compares binary bytes and leak-scans them. Uploads standalone binaries and JSON audit reports as temporary Actions evidence. |
-| [Current-version candidate](../.github/workflows/current-version-candidate.yml) | An unchanged VERSION on a PR uses the development changelog path. A valid release freeze enables the four-target matrix, archive and binary verification, independent second builds, reproducibility and leak checks, and an assembled candidate manifest and supply-chain evidence. See [candidate evidence](artifact-verification.md#current-validation-evidence). |
-| [Tagged release build](../.github/workflows/release-build.yml) | Validates the exact tag and source, then builds and validates the archives. Each target compares binary, archive, checksum and inventory reproducibility across two builds and leak-scans release content. It uploads validated archives, checksums and audit reports as temporary Actions artifacts. |
+| [Metadata regression](../.github/workflows/metadata-regression.yml) | On pushes and PRs for `main` or a canonical `maintenance/<major>.<minor>` branch, builds standalone binaries twice, verifies metadata and compares binary bytes. Checks the standalone v1 leak reports before uploading them with the binaries as temporary Actions evidence. |
+| [Current-version candidate](../.github/workflows/current-version-candidate.yml) | An unchanged VERSION on a PR uses the development changelog path. A valid release freeze enables the four-target matrix, archive and binary verification, independent second builds and reproducibility checks. Each target carries its original archive, checksum and v2 report into the verified Candidate manifest and Supply Chain bundle. See [candidate evidence](artifact-verification.md#current-validation-evidence). |
+| [Tagged release build](../.github/workflows/release-build.yml) | Validates the exact tag and source, then builds and validates the archives. Each target compares binary, archive, checksum and inventory reproducibility across two builds. It checks each v2 report against the exact archive and checksum before uploading them with the reproducibility report as temporary Actions artifacts. |
 
 Archive verification belongs to the candidate and tagged release build
 paths. The tagged build uses `contents: read`. Persistent public releases

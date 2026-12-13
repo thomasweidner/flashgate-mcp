@@ -307,6 +307,53 @@ func verifyReadFileEncoding(t *testing.T) {
 	}
 }
 
+func TestMCPConformanceFilesystemNameRoundTrip(t *testing.T) {
+	const name = "Gr\u00fc\u00dfe-\ufffd.txt"
+	for _, version := range mcpConformanceVersions {
+		t.Run(version, func(t *testing.T) {
+			registry, _, root := mcpEffectiveRegistry(t, true, wireFileLimit, fs.DefaultLimits(), version)
+			if err := os.Rename(filepath.Join(root, "seed.txt"), filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+			router := mcpRouter(registry, version == revision.Stateless)
+			list := mcpResult(t, router, "tools/call", `{"name":"list_directory","arguments":{"root_id":"work","path":"."}}`, version)
+			mcpCheckRevisionResult(t, list, version, false)
+			listReceipt, err := mcptest.DecodeSplitCallToolResult(mcpResultEnvelope(t, list))
+			if err != nil || listReceipt.IsError || !listReceipt.HasStructuredContent {
+				t.Fatalf("invalid listing envelope: %v", err)
+			}
+			var listing struct {
+				Entries []fs.Entry `json:"entries"`
+			}
+			if err := json.Unmarshal(list["structuredContent"], &listing); err != nil ||
+				len(listing.Entries) != 1 || listing.Entries[0] != (fs.Entry{Name: name, Size: 4}) {
+				t.Fatalf("listing did not preserve the exact Unicode name: %v, %v", listing, err)
+			}
+
+			encodedName, err := json.Marshal(listing.Entries[0].Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stat := mcpResult(t, router, "tools/call",
+				`{"name":"get_path_info","arguments":{"root_id":"work","path":`+string(encodedName)+`}}`, version)
+			mcpCheckRevisionResult(t, stat, version, false)
+			statReceipt, err := mcptest.DecodeCallToolResult(mcpResultEnvelope(t, stat))
+			if err != nil || statReceipt.IsError || !statReceipt.HasStructuredContent {
+				t.Fatalf("invalid metadata envelope: %v", err)
+			}
+			var metadata struct {
+				Path   string `json:"path"`
+				Exists bool   `json:"exists"`
+				fs.Metadata
+			}
+			if err := json.Unmarshal(stat["structuredContent"], &metadata); err != nil ||
+				!metadata.Exists || metadata.Path != name || metadata.Metadata != (fs.Metadata{Name: name, Size: 4}) {
+				t.Fatalf("metadata did not preserve the listed Unicode identity: %v, %v", metadata, err)
+			}
+		})
+	}
+}
+
 func TestMCPConformanceLegacyNegotiation(t *testing.T) {
 	registry, _, _ := mcpEffectiveRegistry(t, false, wireFileLimit, fs.DefaultLimits(), protocol.ProtocolVersion)
 	r := mcpRouter(registry, false)

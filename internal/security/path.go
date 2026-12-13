@@ -82,6 +82,7 @@ func (p SafePath) Dir() string {
 type PathGuard struct {
 	root          string
 	effectiveRoot string
+	resolveRoot   func() (string, error)
 	rootInfo      os.FileInfo
 	rootLinks     []LinkIdentity
 	policy        Policy
@@ -118,7 +119,8 @@ func NewPathGuardWithPolicy(root string, policy Policy) (*PathGuard, error) {
 		return nil, err
 	}
 
-	effectiveRoot, err := evalEffectivePath(absoluteRoot)
+	resolveRoot := prepareRootResolver(absoluteRoot)
+	effectiveRoot, err := resolveRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +144,7 @@ func NewPathGuardWithPolicy(root string, policy Policy) (*PathGuard, error) {
 	return &PathGuard{
 		root:          absoluteRoot,
 		effectiveRoot: effectiveRoot,
+		resolveRoot:   resolveRoot,
 		rootInfo:      effectiveInfo,
 		rootLinks:     rootLinks,
 		policy:        policy,
@@ -388,7 +391,7 @@ func (g *PathGuard) validatePathChain(path string, depth int) error {
 		return validatePathMetadata(g.root, g.policy)
 	}
 
-	_, err = walkLinkComponents(g.effectiveRoot, relative, path, &g.policy, depth, false, nil)
+	_, err = walkLinkComponents(g.effectiveRoot, relative, path, &g.policy, depth, nil)
 	return err
 }
 

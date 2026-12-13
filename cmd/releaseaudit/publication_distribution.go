@@ -12,40 +12,71 @@ import (
 )
 
 const publicationChecksumsName = "SHA256SUMS"
+const publicationCandidateManifest = "candidate/candidate-manifest.json"
 
-// The complete supply-chain bundle is verified by the caller before projection.
-// This function rechecks the original manifest and archive hashes; the generated
-// checksum asset is virtual, so the immutable evidence inventory never changes.
-func publicationAssets(dir string) ([]publicationAsset, error) {
+func readPublicationCandidate(root *os.Root, anchor string) (candidateManifest, error) {
+	var manifest candidateManifest
+	data, err := supplyRead(root, publicationCandidateManifest)
+	if err != nil {
+		return manifest, err
+	}
+	if !hashPattern.MatchString(anchor) || supplyDigest(data) != anchor {
+		return manifest, errors.New("publication candidate manifest digest mismatch")
+	}
+	if err := strictCandidateBytes(data, &manifest); err != nil {
+		return manifest, err
+	}
+	if manifest.Schema != candidateSchema || validateCandidateIdentity(manifest.Version, manifest.SourceCommitSHA) != nil || len(manifest.Records) != len(candidateTargets) {
+		return manifest, errors.New("complete canonical candidate identity required for distribution")
+	}
+	for i, target := range candidateTargets {
+		record := manifest.Records[i]
+		archive, checksum, verifier, compare, leak := candidateNames(manifest.Version, target)
+		if record.Schema != recordSchema || record.Version != manifest.Version || record.SourceCommitSHA != manifest.SourceCommitSHA ||
+			record.Platform != target.Platform || record.Architecture != target.Architecture ||
+			record.Archive != archive || record.Checksum != checksum || record.VerificationEvidence != verifier ||
+			record.CompareReport != compare || record.LeakReport != leak {
+			return manifest, errors.New("invalid original candidate record identity")
+		}
+	}
+	return manifest, nil
+}
+
+func verifyPublicationArchiveEvidence(root *os.Root, record candidateRecord, archiveHash string, verifyReport func([]byte, string, string, string) error) error {
+	checksum, err := supplyRead(root, "candidate/"+record.Checksum)
+	if err != nil {
+		return err
+	}
+	checksumHash := supplyDigest(checksum)
+	if checksumHash != record.ChecksumSHA256 || string(checksum) != archiveHash+"  "+record.Archive+"\n" {
+		return errors.New("publication original checksum binding mismatch")
+	}
+	report, err := supplyRead(root, "candidate/"+record.LeakReport)
+	if err != nil {
+		return err
+	}
+	if supplyDigest(report) != record.LeakSHA256 {
+		return errors.New("publication original leak report digest mismatch")
+	}
+	return verifyReport(report, record.Archive, archiveHash, checksumHash)
+}
+
+// Project only byte-bound v2 evidence. The public checksum asset is virtual.
+func publicationAssets(dir, manifestHash string) ([]publicationAsset, error) {
 	root, err := supplyOpen(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	data, err := supplyRead(root, "candidate/candidate-manifest.json")
+	manifest, err := readPublicationCandidate(root, manifestHash)
 	if err != nil {
 		return nil, err
 	}
-	var manifest candidateManifest
-	if err := strictCandidateBytes(data, &manifest); err != nil {
-		return nil, err
-	}
-	if manifest.Schema != candidateSchema || validateCandidateIdentity(manifest.Version, manifest.SourceCommitSHA) != nil || len(manifest.Records) != len(candidateTargets) {
-		return nil, errors.New("complete canonical candidate identity required for distribution")
-	}
-	seen := map[string]bool{}
-	assets := make([]publicationAsset, 0, 5)
+	archives := make([]publicationAsset, 0, len(candidateTargets))
 	for _, record := range manifest.Records {
-		target, err := targetFor(record.Platform, record.Architecture)
-		if err != nil {
-			return nil, err
-		}
-		name, _, _, _, _ := candidateNames(manifest.Version, target)
-		if record.Schema != recordSchema || record.Version != manifest.Version || record.SourceCommitSHA != manifest.SourceCommitSHA || record.Archive != name || seen[name] || !hashPattern.MatchString(record.ArtifactSHA256) {
-			return nil, errors.New("invalid or duplicate original archive identity")
-		}
-		seen[name] = true
-		file, err := supplyRegularOpen(root, "candidate/"+name, maximumSupplyArchiveSize)
+		name := record.Archive
+		path := "candidate/" + name
+		file, err := supplyRegularOpen(root, path, maximumSupplyArchiveSize)
 		if err != nil {
 			return nil, err
 		}
@@ -53,14 +84,21 @@ func publicationAssets(dir string) ([]publicationAsset, error) {
 		if err != nil || size < 1 || digest != record.ArtifactSHA256 {
 			return nil, errors.New("original archive hash mismatch")
 		}
-		assets = append(assets, publicationAsset{name, "candidate/" + name, size, record.ArtifactSHA256})
+		if err := verifyPublicationArchiveEvidence(root, record, digest, verifyCandidateLeakReport); err != nil {
+			return nil, err
+		}
+		archives = append(archives, publicationAsset{name, path, size, digest})
 	}
-	sort.Slice(assets, func(i, j int) bool { return assets[i].Name < assets[j].Name })
-	sums, err := publicationChecksumBytes(assets)
+	return publicationDistributionAssets(archives)
+}
+
+func publicationDistributionAssets(archives []publicationAsset) ([]publicationAsset, error) {
+	sort.Slice(archives, func(i, j int) bool { return archives[i].Name < archives[j].Name })
+	sums, err := publicationChecksumBytes(archives)
 	if err != nil {
 		return nil, err
 	}
-	assets = append(assets, publicationAsset{publicationChecksumsName, "", int64(len(sums)), supplyDigest(sums)})
+	assets := append(archives, publicationAsset{publicationChecksumsName, "", int64(len(sums)), supplyDigest(sums)})
 	sort.Slice(assets, func(i, j int) bool { return assets[i].Name < assets[j].Name })
 	return assets, nil
 }
@@ -92,20 +130,32 @@ func publicationGeneratedChecksums(assets []publicationAsset) ([]byte, error) {
 	return publicationChecksumBytes(archives)
 }
 
-// Only SHA256SUMS may have no evidence path. Its actual generated bytes must
-// match the same size/hash included in the externally approved asset inventory.
+func publicationChecksumReader(asset publicationAsset, assets []publicationAsset) (io.ReadCloser, error) {
+	data, err := publicationGeneratedChecksums(assets)
+	if err != nil || asset.Name != publicationChecksumsName || asset.Path != "" || int64(len(data)) != asset.Size || supplyDigest(data) != asset.SHA256 {
+		return nil, errors.New("generated checksum asset binding mismatch")
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+// Only SHA256SUMS may have no evidence path. Its generated bytes must match
+// the same size and hash included in the approved asset inventory.
 func publicationAssetReader(root *os.Root, asset publicationAsset, assets []publicationAsset) (io.ReadCloser, error) {
 	if asset.Name == publicationChecksumsName {
-		data, err := publicationGeneratedChecksums(assets)
-		if err != nil || asset.Path != "" || int64(len(data)) != asset.Size || supplyDigest(data) != asset.SHA256 {
-			return nil, errors.New("generated checksum asset binding mismatch")
-		}
-		return io.NopCloser(bytes.NewReader(data)), nil
+		return publicationChecksumReader(asset, assets)
 	}
-	if asset.Path != "candidate/"+asset.Name {
+	if asset.Path != "candidate/"+asset.Name || asset.Size <= 0 || asset.Size > maximumSupplyArchiveSize {
 		return nil, errors.New("archive source path mismatch")
 	}
-	return supplyRegularOpen(root, asset.Path, asset.Size)
+	file, err := supplyRegularOpen(root, asset.Path, asset.Size)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || info.Size() != asset.Size {
+		return nil, errors.Join(errors.New("archive source size mismatch"), err, file.Close())
+	}
+	return file, nil
 }
 
 // A consumer validates every checksum record's canonical shape and identity,

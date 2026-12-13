@@ -88,23 +88,26 @@ FlashGate-owned fields follow the
 [public naming contract](../tool-conventions.md#naming-and-exposure).
 The MCP and JSON-RPC envelope names follow the selected protocol revision.
 
-The implemented adapter uses MCP `2025-11-25` with explicit content blocks
-and a `CallToolResult` envelope. All eight tools expose a runtime
-`outputSchema` for their successful `structuredContent` object. The
+Production uses MCP `2025-11-25` with explicit content blocks and a
+`CallToolResult` envelope. The implemented stateless `2026-07-28` route
+is testable under the candidate policy. All ten current tool definitions
+expose a runtime `outputSchema` for their successful `structuredContent`
+object. The
 [tool result contract](../protocol.md#tool-result-classes) defines placement
 and limits independently of protocol and extension negotiation.
 ## Version 1.0 adapter requirements
 
-Version 1.0 must publish a concrete protocol matrix. Support for the accepted `2026-07-28` target is conditional on completed implementation and tests; the date alone does not change the advertised revision.
+Version 1.0 must publish a concrete protocol matrix. Product activation of
+the `2026-07-28` candidate remains with BL-219 and its acceptance gates.
 
 The adapter supports server-side principal-owned operations, processes,
 cursors and results across compatible same-host reconnects. A
 connection-owned stream or subscription follows its negotiated lease.
 Every later operation uses current admission and its exact revision
-contract. Deterministic `tools/list` ordering and public fingerprints describe
-the resulting view. Private cache reuse depends on view compatibility and
-current disclosure authority. A material change to the effective view or
-revision triggers the cache owner's recomputation contract.
+contract. The current effective catalog has deterministic `tools/list`
+ordering. BL-219 owns planned public fingerprints and cache invalidation.
+The cache owner must bind view compatibility and current disclosure authority
+to every allowed reuse and recompute after a relevant view or revision change.
 
 ## Accepted protocol revision target
 

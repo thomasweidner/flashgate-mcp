@@ -9,11 +9,11 @@
     "project", "commit", "working_tree_dirty", "generated_at_utc", "go_version", "os", "architecture",
     "runtime_mode", "transport", "execution_backend", "profile", "parallelism", "repetitions",
     "start_measurements", "resource_measurements", "tools_list_measurements", "workflow_measurements",
-    "budget_evaluation", "warnings", "unsupported_metrics", "semantic_evidence"
+    "budget_evaluation", "warnings", "unsupported_metrics", "measurement_qualification", "semantic_evidence"
   ],
   "properties": {
     "schema_version": {"const": "flashgate-benchmark/v2"},
-    "benchmark_suite_version": {"const": "flashgate-benchmark-suite/v2"},
+    "benchmark_suite_version": {"const": "flashgate-benchmark-suite/v2.1"},
     "workflow_catalog_version": {"const": "flashgate-benchmark-workflows/v2"},
     "corpus_version": {"const": "flashgate-benchmark-corpus/v2"},
     "project": {"const": "flashgate-mcp"},
@@ -54,6 +54,7 @@
     },
     "warnings": {"type": "array", "items": {"type": "string"}},
     "unsupported_metrics": {"type": "array", "items": {"type": "string"}},
+    "measurement_qualification": {"enum": ["complete", "diagnostic"]},
     "semantic_evidence": {"$ref": "benchmark-semantic-evidence-v2.json"}
   }
 }

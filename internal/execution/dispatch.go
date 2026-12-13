@@ -137,7 +137,11 @@ func NewDispatcher[C, R any](policy *PolicyBinding, selected BackendID, routes R
 	}
 	return &Dispatcher[C, R]{
 		authorizer: authorizer, selected: backend, binding: binding,
-		catalog:  CatalogRoutes{policy: policy, routes: map[CatalogRouteID]CatalogRoute{"": {binding}}},
+		catalog: CatalogRoutes{
+			policy:      policy,
+			routes:      map[CatalogRouteID]CatalogRoute{"": {binding}},
+			denialAudit: binding.ingressAudit(),
+		},
 		auditing: routes.Audit, counters: backend.Counters,
 	}, nil
 }

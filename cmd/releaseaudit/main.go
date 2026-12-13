@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 )
 
 const maximumEntrySize = 64 << 20
+const archiveLeakSchema = "flashgate-release-leak-scan/v2"
 
 type archiveEntry struct {
 	Path   string `json:"path"`
@@ -63,6 +65,8 @@ type leakReport struct {
 	Schema         string          `json:"schema"`
 	Status         string          `json:"status"`
 	Artifact       string          `json:"artifact"`
+	ArchiveSHA256  string          `json:"archiveSha256,omitempty"`
+	ChecksumSHA256 string          `json:"checksumSha256,omitempty"`
 	ScannedEntries int             `json:"scannedEntries"`
 	Findings       []leakFinding   `json:"findings"`
 	AllowedMarkers []allowedMarker `json:"allowedMarkers"`
@@ -345,24 +349,25 @@ func runScan(arguments []string) error {
 	}
 
 	report := leakReport{
-		Schema:         "flashgate-release-leak-scan/v1",
+		Schema:         archiveLeakSchema,
 		Status:         "PASS",
 		Artifact:       markers.sourceName(filepath.Base(*artifact)),
 		Findings:       []leakFinding{},
 		AllowedMarkers: []allowedMarker{},
 		Errors:         []string{},
 	}
-	artifactInfo, err := os.Lstat(*artifact)
+	// Parse and hash the same bounded archive snapshot. The checksum scan
+	// below also consumes the exact bytes used for its digest.
+	archiveBytes, err := readScanInput(*artifact, maximumSupplyArchiveSize)
 	var entries []archiveEntry
-	if err == nil && artifactInfo.Mode().IsRegular() {
-		entries, err = readArchive(*artifact)
-	} else {
-		err = errors.New("release archive is not a regular file")
+	if err == nil {
+		entries, err = scanArchiveBytes(*artifact, archiveBytes)
 	}
 	if err != nil {
 		report.Status = "FAIL"
 		report.Errors = append(report.Errors, "cannot read release archive")
 	} else {
+		report.ArchiveSHA256 = supplyDigest(archiveBytes)
 		report.ScannedEntries = len(entries)
 		for _, entry := range entries {
 			if entry.Type != "file" && len(markers) == 0 {
@@ -375,6 +380,7 @@ func runScan(arguments []string) error {
 			report.Status = "FAIL"
 			report.Errors = append(report.Errors, readErr.Error())
 		} else {
+			report.ChecksumSHA256 = supplyDigest(checksumBytes)
 			scanBytesWithContext(filepath.Base(*checksum), checksumBytes, forbidden, markers, &report)
 		}
 	}
@@ -440,7 +446,10 @@ func readZIP(archivePath string) ([]archiveEntry, error) {
 		return nil, err
 	}
 	defer archive.Close()
+	return zipEntries(&archive.Reader)
+}
 
+func zipEntries(archive *zip.Reader) ([]archiveEntry, error) {
 	seen := make(map[string]struct{}, len(archive.File))
 	entries := make([]archiveEntry, 0, len(archive.File))
 	for _, file := range archive.File {
@@ -494,7 +503,11 @@ func readTarGZ(archivePath string) ([]archiveEntry, error) {
 		return nil, err
 	}
 	defer file.Close()
-	gzipReader, err := gzip.NewReader(file)
+	return tarGZEntries(file)
+}
+
+func tarGZEntries(input io.Reader) ([]archiveEntry, error) {
+	gzipReader, err := gzip.NewReader(input)
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +556,22 @@ func readTarGZ(archivePath string) ([]archiveEntry, error) {
 	}
 	sortEntries(entries)
 	return entries, nil
+}
+
+func scanArchiveBytes(name string, snapshot []byte) ([]archiveEntry, error) {
+	reader := bytes.NewReader(snapshot)
+	switch {
+	case strings.HasSuffix(name, ".zip"):
+		archive, err := zip.NewReader(reader, int64(len(snapshot)))
+		if err != nil {
+			return nil, err
+		}
+		return zipEntries(archive)
+	case strings.HasSuffix(name, ".tar.gz"):
+		return tarGZEntries(reader)
+	default:
+		return nil, errors.New("unsupported scan archive type")
+	}
 }
 
 func fileEntry(name string, data []byte) archiveEntry {

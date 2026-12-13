@@ -320,11 +320,11 @@ func measureAudit(b *testing.B, binary string, scenario auditScenario, workers i
 			readIO = append(readIO, counters[i][0])
 			writeIO = append(writeIO, counters[i][1])
 			totalRequests += int(sample.counters.Calls)
-			if sample.resources.peakWorkingSetBytes != nil {
-				peak = append(peak, *sample.resources.peakWorkingSetBytes)
+			if sample.resources.PeakWorkingSetBytes != nil {
+				peak = append(peak, *sample.resources.PeakWorkingSetBytes)
 			}
-			if sample.resources.userCPUNS != nil && sample.resources.systemCPUNS != nil {
-				cpu = append(cpu, *sample.resources.userCPUNS+*sample.resources.systemCPUNS)
+			if sample.resources.UserCPUNS != nil && sample.resources.SystemCPUNS != nil {
+				cpu = append(cpu, *sample.resources.UserCPUNS+*sample.resources.SystemCPUNS)
 			}
 			for j, record := range sample.records[1:] {
 				switch sample.semantic.Operations[j+1].Value.Outcome {

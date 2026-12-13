@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -55,9 +56,47 @@ func (m *normalizationMock) DeleteAsset(_ context.Context, id int64) error {
 	return errors.New("asset absent")
 }
 
-func normalizationFixture(t *testing.T) (string, normalizationPlan, *normalizationMock) {
+func normalizationEvidenceFixture(t *testing.T) (string, publicationPlan) {
 	t.Helper()
 	dir, original := publicationFixture(t)
+	put := func(path string, value any) string {
+		t.Helper()
+		data, err := supplyJSON(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return writeCandidateFixture(t, dir, path, string(data))
+	}
+	var manifest candidateManifest
+	if err := strictCandidateJSON(filepath.Join(dir, publicationCandidateManifest), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	// Historical reports carry their v1 observations and no v2 digest claims.
+	for i := range manifest.Records {
+		record := &manifest.Records[i]
+		record.LeakSHA256 = put("candidate/"+record.LeakReport, leakReport{
+			Schema: "flashgate-release-leak-scan/v1", Status: "PASS", Artifact: record.Archive, ScannedEntries: 5,
+			Findings: []leakFinding{}, AllowedMarkers: []allowedMarker{}, Errors: []string{},
+		})
+		put("candidate/record-"+record.Platform+"-"+record.Architecture+".json", *record)
+	}
+	original.Authorization.ManifestSHA256 = put(publicationCandidateManifest, manifest)
+	inputs := make(map[string][]byte, len(supplySourceNames))
+	for _, name := range supplySourceNames {
+		data, err := os.ReadFile(filepath.Join(dir, "source", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs[name] = data
+	}
+	documents, _, err := supplyDocuments(manifest, original.Authorization.ManifestSHA256, supplyTestTime, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range documents {
+		writeCandidateFixture(t, dir, name, string(data))
+	}
+	original.Authorization.IndexSHA256 = supplyDigest(documents[supplyIndexName])
 	legacy, err := publicationEvidenceAssets(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -67,11 +106,17 @@ func normalizationFixture(t *testing.T) (string, normalizationPlan, *normalizati
 	original.Authorization.AssetsSHA256 = supplyDigest(assets)
 	auth, _ := supplyJSON(original.Authorization)
 	original.AuthorizationSHA256 = supplyDigest(auth)
+	return dir, original
+}
+
+func normalizationFixture(t *testing.T) (string, normalizationPlan, *normalizationMock) {
+	t.Helper()
+	dir, original := normalizationEvidenceFixture(t)
 	manifest, _ := supplyJSON(original)
 	m := &normalizationMock{publicationMock: newPublicationMock(original)}
 	ctx := context.Background()
 	_, _ = m.CreateDraft(ctx, original)
-	for _, a := range legacy {
+	for _, a := range original.Assets {
 		b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(a.Path)))
 		if err != nil {
 			t.Fatal(err)
@@ -93,6 +138,40 @@ func normalizationFixture(t *testing.T) (string, normalizationPlan, *normalizati
 		t.Fatal(err)
 	}
 	return dir, plan, m
+}
+
+func TestNormalizationAnchoredHistoricalEvidence(t *testing.T) {
+	dir, original := normalizationEvidenceFixture(t)
+	data, err := supplyJSON(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := supplyDigest(data)
+	before := snapshotSupplyFixture(t, dir)
+	legacy, projected, err := normalizationOriginal(dir, original, anchor)
+	if err != nil || len(legacy) != 40 || len(projected) != 5 {
+		t.Fatalf("historical projection failed: %v", err)
+	}
+	if _, err := publicationAssets(dir, original.Authorization.ManifestSHA256); err == nil || err.Error() != "BL-248 leak evidence mismatch" {
+		t.Fatalf("current publication did not reject the historical report contract: %v", err)
+	}
+	if !reflect.DeepEqual(before, snapshotSupplyFixture(t, dir)) {
+		t.Fatal("historical evidence bytes changed during verification")
+	}
+	if _, _, err := normalizationOriginal(dir, original, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("historical evidence accepted without its original plan anchor")
+	}
+	report := filepath.Join(dir, "candidate", "leak-windows-x64.json")
+	contents, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(report, append(contents, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := normalizationOriginal(dir, original, anchor); err == nil {
+		t.Fatal("historical report byte drift accepted")
+	}
 }
 
 func normalizationApproval(t *testing.T, m publicationProvider, p normalizationPlan, action string) normalizationAuthorization {

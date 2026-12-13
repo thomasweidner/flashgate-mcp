@@ -91,7 +91,7 @@ func configParents(source string) ([]boundDirectory, error) {
 // alias assumptions for this operation.
 func (r *RootProtection) ValidateRoot() error {
 	g := r.guard
-	resolved, err := evalEffectivePath(g.root)
+	resolved, err := g.resolveRoot()
 	if err != nil || !configPathEqual(resolved, g.effectiveRoot) {
 		return ErrConfigurationAccess
 	}

@@ -29,6 +29,14 @@ Apply the [public naming rules](../tool-conventions.md#naming-and-exposure)
 to public schemas, configuration and references under the activating
 owner's [acceptance](implementation-contract.md#bl-387-public-identifier-contract).
 
+Before activation, the owner verifies complete public definitions with the
+[pinned definition-quality gate](implementation-contract.md#bl-386-tool-definition-quality).
+Bind an independently expected ordered catalog for the actual profile,
+revision, backend and authorized variants. Check names, argument keys, result
+fields and runtime admission together. A missing, unsupported or denied
+variant cannot enter the advertised view through descriptive metadata or fall
+outside the owner's budget and conformance checks.
+
 `verb_object` is preferred over `object_verb` because the verb makes the requested action immediately unambiguous to an agent. Domain grouping is provided by deterministic catalog ordering and profile-specific exposure rather than by reversing public names.
 
 ### 2.1 Canonical verb semantics
@@ -305,6 +313,19 @@ Backlog applicability: BL-037–BL-040, BL-049.
 Recursive output should prefer flat root-relative entries that can be paged deterministically instead of an unbounded deeply nested JSON tree.
 
 <a id="54-file-write-modes--bl-050bl-055-bl-063"></a>
+
+### Planned lossless native name references
+
+[BL-394](implementation-contract.md#bl-394-lossless-native-filesystem-references)
+owns the future reference representation for existing rooted filesystem
+operations. Listing and stat can provide a reusable reference once the
+selected design passes admission and conformance. The typed read, write,
+copy, move and delete paths bind each supplied reference back to its
+authorized native operand. Ordinary Unicode paths and calls retain their
+current contract. Search, batch, pagination, archive, watch and resource
+owners verify their own lookup, retention and delivery before using the
+representation. Activation requires exact schemas, effective definitions
+and complete frame coverage for the enabled revisions and profiles.
 
 ### 5.4 File write modes
 

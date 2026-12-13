@@ -12,6 +12,153 @@ import (
 	"testing"
 )
 
+func TestWindowsPolicyComponentMetadata(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "directory")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "ordinary.txt")
+	writeSecurityTestFile(t, file, "content")
+	guard := mustNewPathGuard(t, root)
+	for _, path := range []string{dir, file} {
+		metadata, err := readPolicyComponent(path, Policy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if metadata.IsDir() != (path == dir) {
+			t.Fatalf("unexpected component type for %s: %v", filepath.Base(path), metadata.Mode())
+		}
+		if err := guard.validatePathChain(path, 0); err != nil {
+			t.Fatalf("ordinary component was not traversable: %v", err)
+		}
+	}
+	if err := guard.validatePathChain(filepath.Join(file, "child"), 0); !errors.Is(err, ErrRootNotDirectory) {
+		t.Fatalf("regular file was accepted as an ancestor: %v", err)
+	}
+	missing := filepath.Join(dir, "absent.txt")
+	if err := guard.validatePathChain(missing, 0); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing component did not preserve the absence error: %v", err)
+	}
+	if metadata, err := readPolicyComponent(missing, Policy{}); metadata != nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("metadata for an absent component = %v, %v", metadata, err)
+	}
+
+	name, err := syscall.UTF16PtrFromString(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attributes, err := syscall.GetFileAttributes(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.SetFileAttributes(name, attributes|syscall.FILE_ATTRIBUTE_HIDDEN); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := syscall.SetFileAttributes(name, attributes); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := guard.validatePathChain(file, 0); !errors.Is(err, ErrHiddenPathDenied) {
+		t.Fatalf("fresh component check missed the hidden-attribute change: %v", err)
+	}
+	if _, err := readPolicyComponent(file, Policy{AllowHiddenFiles: true}); err != nil {
+		t.Fatalf("explicit hidden-file policy could not inspect the same file: %v", err)
+	}
+}
+
+func BenchmarkWindowsPolicyComponentMetadata(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "ordinary.txt")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	policy := Policy{}
+	b.Run("separate-observations", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := validatePathMetadata(path, policy); err != nil {
+				b.Fatal(err)
+			}
+			if _, err := os.Lstat(path); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("one-observation", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := readPolicyComponent(path, policy); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestWindowsCapturedLinkComponentObservesCurrentType(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "entry")
+	writeSecurityTestFile(t, path, "content")
+	check := func(wantDirectory bool) {
+		t.Helper()
+		expected, err := PathEntryIdentity(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		component, err := captureLinkComponent(path)
+		if err != nil || component.link != nil || component.isDir != wantDirectory ||
+			component.isDir != expected.IsDir() {
+			t.Fatalf("capture did not match current ordinary type: %+v, %v", component, err)
+		}
+	}
+	check(false)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureLinkComponent(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing component did not preserve the absence error: %v", err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
+func TestWindowsPreparedRootResolutionReobservesPath(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	path := filepath.Join(parent, "Directory")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	guard := mustNewPathGuard(t, path)
+	resolvers := []struct {
+		name    string
+		resolve func() (string, error)
+	}{
+		{"prepared", guard.resolveRoot},
+		{"normalized by resolver", prepareRootResolver(path + string(filepath.Separator) + ".")},
+	}
+	for _, resolver := range resolvers {
+		resolved, err := resolver.resolve()
+		if err != nil || resolved != guard.EffectiveRoot() {
+			t.Fatalf("%s resolution did not match the root: %q, %v", resolver.name, resolved, err)
+		}
+	}
+	if err := os.Rename(path, filepath.Join(parent, "Moved")); err != nil {
+		t.Fatal(err)
+	}
+	for _, resolver := range resolvers {
+		if _, err := resolver.resolve(); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s resolution lost track of the missing root: %v", resolver.name, err)
+		}
+	}
+}
+
 func TestResolveExistingRejectsWindowsHiddenAttributeByDefault(t *testing.T) {
 	t.Parallel()
 

@@ -5,7 +5,7 @@
   "additionalProperties": false,
   "required": ["version", "contract_sha256", "native_corpus_sha256", "budgets_applied", "samples"],
   "properties": {
-    "version": {"const": "flashgate-benchmark-semantic-evidence/v2"},
+    "version": {"const": "flashgate-benchmark-semantic-evidence/v2.1"},
     "contract_sha256": {"$ref": "#/$defs/digest"},
     "native_corpus_sha256": {"$ref": "#/$defs/digest"},
     "budgets_applied": {"type": "boolean"},
@@ -64,14 +64,35 @@
     "sample": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["scenario", "profile", "repetition", "initialized_sha256", "exit_status", "operations"],
+      "required": ["scenario", "profile", "repetition", "initialized_sha256", "exit_status", "measurements", "operations"],
       "properties": {
         "scenario": {"type": "string", "minLength": 1},
         "profile": {"enum": ["read_only", "default"]},
         "repetition": {"type": "integer", "minimum": 1},
         "initialized_sha256": {"$ref": "#/$defs/digest"},
         "exit_status": {"const": 0},
+        "measurements": {"$ref": "#/$defs/measurements"},
         "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}}
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startup_ns", "duration_ns", "shutdown_ns", "resources"],
+      "properties": {
+        "startup_ns": {"type": "integer", "minimum": 1},
+        "duration_ns": {"type": "integer", "minimum": 1},
+        "shutdown_ns": {"type": "integer", "minimum": 1},
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "idle_working_set_bytes": {"$ref": "#/$defs/count"},
+            "peak_working_set_bytes": {"$ref": "#/$defs/count"},
+            "user_cpu_ns": {"$ref": "#/$defs/count"},
+            "system_cpu_ns": {"$ref": "#/$defs/count"}
+          }
+        }
       }
     },
     "operation": {

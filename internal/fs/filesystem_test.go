@@ -878,6 +878,15 @@ func TestLocalFileSystemStatReturnsMetadata(t *testing.T) {
 	if metadata.Size != int64(len("hello")) {
 		t.Fatalf("expected size %d, got %d", len("hello"), metadata.Size)
 	}
+
+	calls := 0
+	refuse := func() error {
+		calls++
+		return ErrLimitExceeded
+	}
+	if metadata, err := filesystem.Stat("file.txt", refuse); metadata != (Metadata{}) || !errors.Is(err, ErrLimitExceeded) || calls != 1 {
+		t.Fatalf("denied stat result = %v, %v, admission calls = %d", metadata, err, calls)
+	}
 }
 
 func TestLocalFileSystemStatReturnsDirectoryMetadata(t *testing.T) {
@@ -1944,7 +1953,8 @@ func TestLocalFileSystemListCountsFilteredEntriesAgainstScanLimit(t *testing.T) 
 			t.Parallel()
 
 			root := t.TempDir()
-			target := filepath.Join(root, "visible.txt")
+			const name = "visible-\u00fc-\ufffd.txt"
+			target := filepath.Join(root, name)
 			writeTestFile(t, target, "visible")
 			addFiltered := func(index int) {
 				name := fmt.Sprintf("entry-%03d", index)
@@ -1960,8 +1970,14 @@ func TestLocalFileSystemListCountsFilteredEntriesAgainstScanLimit(t *testing.T) 
 			filesystem := mustNewLocalFileSystemWithLimits(t, root, limits)
 			addFiltered(0)
 			entries, err := filesystem.List(".")
-			if err != nil || len(entries) != 1 || entries[0].Name != "visible.txt" {
+			if err != nil || len(entries) != 1 || entries[0] != (Entry{Name: name, Size: 7}) {
 				t.Fatalf("expected one visible entry at the scan limit, got %v, %v", entries, err)
+			}
+			if metadata, err := filesystem.Stat(name); err != nil || metadata != (Metadata{Name: name, Size: 7}) {
+				t.Fatalf("visible name did not retain its exact metadata identity: %v, %v", metadata, err)
+			}
+			if metadata, err := filesystem.Stat("missing-\ufffd.txt"); !errors.Is(err, ErrNotFound) || metadata != (Metadata{}) {
+				t.Fatalf("missing-path contract changed: %v, %v", metadata, err)
 			}
 
 			for index := 1; index <= listBatchSize; index++ {

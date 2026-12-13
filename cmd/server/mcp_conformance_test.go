@@ -135,6 +135,7 @@ func mcpToolCases() map[string]mcpToolCase {
 			"not_found":             {arguments: `{"root_id":"work","path":"missing.txt"}`},
 			"already_exists":        {reason: "Listing does not create or replace a path."},
 			"unsupported_path_type": {reason: "Listing uses native directory enumeration. A non-directory enumeration error has no portable BL-203 path-type mapping here."},
+			"invalid_text_encoding": {arguments: `{"root_id":"work","path":"."}`, backendError: fs.ErrInvalidNameEncoding},
 			"limit_exceeded":        {arguments: `{"root_id":"work","path":"."}`, setup: wireSecondFile, tightLimits: true},
 		})},
 		"read_file": {operations: []mcpOperationCase{
@@ -156,6 +157,7 @@ func mcpToolCases() map[string]mcpToolCase {
 			"not_found":             {reason: "A missing path is the existing successful missing variant."},
 			"already_exists":        {reason: "Stat does not create or replace a path."},
 			"unsupported_path_type": {reason: "Stat supports files and directories. PathGuard denials use invalid_path."},
+			"invalid_text_encoding": {arguments: `{"root_id":"work","path":"seed.txt"}`, backendError: fs.ErrInvalidNameEncoding},
 			"limit_exceeded":        {reason: "Stat does not read content, traverse a collection or accept a variable-size result projection."},
 		})},
 		"write_file": mcpCompleteCase(fsapp.WriteOperation, `{"root_id":"work","path":"written.txt","content":"new"}`, `{"root_id":"work","path":"../outside","content":"new"}`, "written",

@@ -43,8 +43,7 @@ typed declaration, ordered operands, identity references and counters. An
 allowed decision records authorized logical IDs. Only a positively bound native
 intent or outcome can include an eligible normalized relative path. Caller and
 effective execution references have distinct fields. Decisions made before
-effective execution omit the effective identity. A denied catalog request
-carries an opaque denial.
+effective execution omit the effective identity.
 
 Sensitive fields are excluded before encoding and queue admission. Native
 paths, raw requests or errors, credentials, arguments and file contents stay
@@ -67,6 +66,27 @@ The `release_reason` can record a release failure after a confirmed
 `COMPLETE` effect in the same bounded outcome.
 The recorder aggregates these observations within the existing request
 correlation without storing data blocks or payload contents.
+
+### Catalog denial auditing
+
+The trusted catalog composition binds one audit recorder to its exact
+execution policy. All routes must share that policy and recorder. A mismatch
+prevents the composition from binding. Auditing remains disabled when every
+route in the composition has auditing disabled.
+
+When an authenticated request reaches an admitted catalog and the requested
+tool is unavailable there, the catalog submits one opaque denial decision
+through its bound recorder. The decision uses the server-assigned request
+correlation, pseudonymous caller, ingress origin, effective profile, and
+opaque policy label. It omits the requested name, operation, variant,
+arguments, operands, backend, and effective identity. Unknown and unavailable
+tool names use the same generic Invalid params response.
+
+Direct STDIO retains the policy label associated with its default route.
+An audited composition containing only named routes uses a server-generated
+label for the lifetime of that composition. The existing recorder bounds and
+loss policy apply. An admitted invocation and any durable intent continue
+to use the selected route's audit contract.
 
 ## Availability and lifecycle
 

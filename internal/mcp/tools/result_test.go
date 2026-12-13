@@ -238,6 +238,29 @@ func TestResultObjectLimitsMatchEncodedSize(t *testing.T) {
 	}
 }
 
+func TestResultObjectRejectsUnrepresentableNames(t *testing.T) {
+	const incompleteText = "\xc2"
+	for _, test := range []struct {
+		name   string
+		object resultObject
+		kind   PayloadKind
+	}{
+		{"directory", listDirectoryResult{Entries: []fs.Entry{{Name: "admitted.txt"}, {Name: incompleteText}}}, StructuredPayload},
+		{"metadata", getPathInfoExistingResult{Path: ".", Exists: true, Name: incompleteText}, MetadataPayload},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			wire, err := encodeResultObject(t.Context(), test.object, test.kind, 1024)
+			if wire != nil || errorCategory(err) != categoryInvalidTextEncoding {
+				t.Fatalf("result did not report only an encoding failure: %v", err)
+			}
+			wire, err = encodeResultObject(t.Context(), test.object, test.kind, 1)
+			if wire != nil || err != errToolResultLimit {
+				t.Fatalf("result object limit did not retain precedence: %v", err)
+			}
+		})
+	}
+}
+
 func TestOversizeObjectsAndDerivedMetadataFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		kind   PayloadKind

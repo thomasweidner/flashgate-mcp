@@ -56,6 +56,21 @@ pushes and pull requests to `main`. Each runner writes the report and log
 under `RUNNER_TEMP` and retains available evidence for 14 days. CI compares
 snapshot bytes and never supplies the explicit update flag.
 
+The regular conformance proof includes small native directory budget tests and
+a large in-memory directory result through the product MCP output path. The
+[large native directory gate](testing.md#directory-checks-by-purpose) separately
+requires the two revision results from a 33,000-file native fixture on each
+supported AMD64 platform. CANDIDATE and hosted CI invoke it through the same
+command:
+
+```bash
+go run -mod=vendor ./cmd/mcpcheck -native-directory -report /absolute/output-directory/native-directory.md
+```
+
+Its source-bound report and original `.tests.jsonl` sidecar are separate
+from the regular Coverage-producer and MCP evidence. A successful regular
+conformance report cannot satisfy the large native gate.
+
 The report binds HEAD, a deterministic hash of tracked and nonignored source
 bytes, snapshot hashes, individual tests and official requirement mappings.
 It does not replace repository-wide gates, native Linux validation or

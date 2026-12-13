@@ -120,6 +120,22 @@ func supplyRead(root *os.Root, name string) ([]byte, error) {
 	return data, err
 }
 
+func supplyArchiveDigest(root *os.Root, name string) (string, error) {
+	file, err := supplyRegularOpen(root, name, maximumSupplyArchiveSize)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.New()
+	length, readErr := io.Copy(digest, io.LimitReader(file, maximumSupplyArchiveSize+1))
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return "", err
+	}
+	if length > maximumSupplyArchiveSize {
+		return "", errors.New("supply-chain archive grew past size bound")
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
 func supplyCopy(root *os.Root, name, target string, maximum int64) error {
 	source, err := supplyRegularOpen(root, name, maximum)
 	if err != nil {
@@ -472,43 +488,58 @@ func verifySupply(dir, value, commit, manifestHash, indexHash string, forbidden 
 	if stored.Version != value || stored.SourceCommitSHA != commit || stored.Candidate.SHA256 != manifestHash {
 		return errors.New("external candidate identity mismatch")
 	}
-	data, err = supplyRead(root, "candidate/candidate-manifest.json")
+	const manifestPath = "candidate/candidate-manifest.json"
+	manifestBytes, err := supplyRead(root, manifestPath)
 	if err != nil {
 		return err
 	}
-	if supplyDigest(data) != manifestHash {
+	if supplyDigest(manifestBytes) != manifestHash {
 		return errors.New("candidate manifest digest mismatch")
 	}
 	var manifest candidateManifest
-	if err := strictCandidateBytes(data, &manifest); err != nil {
+	if err := strictCandidateBytes(manifestBytes, &manifest); err != nil {
 		return err
 	}
 	if manifest.Version != value || manifest.SourceCommitSHA != commit {
 		return errors.New("candidate identity mismatch")
 	}
-	// Check every candidate input through the confined reader before reuse of
-	// the BL-255 semantic verifier. Caller controls this read-only bundle.
+	if len(manifest.Records) != len(candidateTargets) {
+		return errors.New("candidate matrix must have exactly four targets")
+	}
+	// Bind the originals read through the supply root before reusing the
+	// Candidate semantic checks, which also validate the v2 report's claims.
+	originals := make(map[string]string, 3*len(manifest.Records))
+	for _, record := range manifest.Records {
+		originals["candidate/"+record.Archive] = record.ArtifactSHA256
+		originals["candidate/"+record.Checksum] = record.ChecksumSHA256
+		originals["candidate/"+record.LeakReport] = record.LeakSHA256
+	}
 	allowed := map[string]bool{}
 	for _, name := range promotedNames(manifest) {
 		name = "candidate/" + name
+		var actualHash string
 		if strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") {
-			file, err := supplyRegularOpen(root, name, maximumSupplyArchiveSize)
+			actualHash, err = supplyArchiveDigest(root, name)
 			if err != nil {
-				return err
-			}
-			if err := file.Close(); err != nil {
 				return err
 			}
 		} else {
-			data, err := supplyRead(root, name)
-			if err != nil {
-				return err
+			data := manifestBytes
+			if name != manifestPath {
+				data, err = supplyRead(root, name)
+				if err != nil {
+					return err
+				}
 			}
 			report := leakReport{}
 			scanBytes(name, data, forbidden, &report)
 			if len(report.Findings) > 0 {
 				return errors.New("carried candidate evidence leak detected")
 			}
+			actualHash = supplyDigest(data)
+		}
+		if expected, ok := originals[name]; ok && actualHash != expected {
+			return errors.New("carried candidate original digest mismatch")
 		}
 		allowed[name] = true
 	}
@@ -560,7 +591,7 @@ func verifySupply(dir, value, commit, manifestHash, indexHash string, forbidden 
 	return nil
 }
 
-func generateSupply(source, candidate, destination, commitTime string, manifest candidateManifest, canonical map[string][]byte, forbidden []string) (result error) {
+func generateSupply(source, candidate, destination, commitTime string, manifest candidateManifest, manifestHash string, canonical map[string][]byte, forbidden []string) (result error) {
 	// New set only: no in-place update, including an identical regeneration.
 	abs, err := filepath.Abs(destination)
 	if err != nil {
@@ -605,8 +636,26 @@ func generateSupply(source, candidate, destination, commitTime string, manifest 
 		return err
 	}
 	defer candidateRoot.Close()
+	const manifestName = "candidate-manifest.json"
+	manifestBytes, err := supplyRead(candidateRoot, manifestName)
+	if err != nil {
+		return err
+	}
+	if supplyDigest(manifestBytes) != manifestHash {
+		return errors.New("candidate manifest anchor mismatch")
+	}
+	var bound candidateManifest
+	if err := strictCandidateBytes(manifestBytes, &bound); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(bound, manifest) {
+		return errors.New("candidate manifest changed")
+	}
 	// Enforce resource bounds before the retained BL-255 hash/semantic checks.
 	for _, name := range promotedNames(manifest) {
+		if name == manifestName {
+			continue
+		}
 		limit := int64(maximumSupplyMetadataSize)
 		if strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") {
 			limit = maximumSupplyArchiveSize
@@ -640,18 +689,7 @@ func generateSupply(source, candidate, destination, commitTime string, manifest 
 		}
 		inputs[name] = data
 	}
-	manifestBytes, err := supplyRead(candidateRoot, "candidate-manifest.json")
-	if err != nil {
-		return err
-	}
-	var bound candidateManifest
-	if err := strictCandidateBytes(manifestBytes, &bound); err != nil {
-		return err
-	}
-	if !reflect.DeepEqual(bound, manifest) {
-		return errors.New("candidate manifest changed")
-	}
-	files, _, err := supplyDocuments(manifest, supplyDigest(manifestBytes), commitTime, inputs)
+	files, _, err := supplyDocuments(manifest, manifestHash, commitTime, inputs)
 	if err != nil {
 		return err
 	}
@@ -687,7 +725,13 @@ func generateSupply(source, candidate, destination, commitTime string, manifest 
 			return err
 		}
 	}
+	if err := write("candidate/"+manifestName, manifestBytes); err != nil {
+		return err
+	}
 	for _, name := range promotedNames(manifest) {
+		if name == manifestName {
+			continue
+		}
 		limit := int64(maximumSupplyMetadataSize)
 		if strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") {
 			limit = maximumSupplyArchiveSize
@@ -700,15 +744,16 @@ func generateSupply(source, candidate, destination, commitTime string, manifest 
 			return err
 		}
 	}
-	if err := verifySupply(stage, manifest.Version, manifest.SourceCommitSHA, supplyDigest(manifestBytes), supplyDigest(files[supplyIndexName]), forbidden); err != nil {
+	indexHash := supplyDigest(files[supplyIndexName])
+	if err := verifySupply(stage, manifest.Version, manifest.SourceCommitSHA, manifestHash, indexHash, forbidden); err != nil {
 		return err
 	}
 	if err := promotion.rename(func(path string) error {
-		return verifySupply(path, manifest.Version, manifest.SourceCommitSHA, supplyDigest(manifestBytes), supplyDigest(files[supplyIndexName]), forbidden)
+		return verifySupply(path, manifest.Version, manifest.SourceCommitSHA, manifestHash, indexHash, forbidden)
 	}); err != nil {
 		return err
 	}
-	return verifySupply(abs, manifest.Version, manifest.SourceCommitSHA, supplyDigest(manifestBytes), supplyDigest(files[supplyIndexName]), forbidden)
+	return verifySupply(abs, manifest.Version, manifest.SourceCommitSHA, manifestHash, indexHash, forbidden)
 }
 
 func runSupply(arguments []string, verify bool) error {
@@ -806,5 +851,5 @@ func runSupply(arguments []string, verify bool) error {
 	if err != nil || seconds < 0 {
 		return errors.New("invalid source commit epoch")
 	}
-	return generateSupply(*root, *dir, *output, time.Unix(seconds, 0).UTC().Format(time.RFC3339), manifest, canonical, forbidden)
+	return generateSupply(*root, *dir, *output, time.Unix(seconds, 0).UTC().Format(time.RFC3339), manifest, *manifestHash, canonical, forbidden)
 }

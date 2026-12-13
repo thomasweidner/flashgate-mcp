@@ -118,6 +118,11 @@ func validatePublicationWorkflow(contents string) error {
 	if strings.Count(contents, "GITHUB_OUTPUT") != 1 || !strings.Contains(authorization, "output.write('commit=' + commit + '\\n')") || strings.Count(contents, "publication-download \\\n") != 1 || strings.Count(contents, "publication-preflight \\\n") != 1 || strings.Count(contents, "publication-publish \\\n") != 1 {
 		return errors.New("publication output/one-shot command drift")
 	}
+	if strings.Count(contents, `--dir "$FLASHGATE_WORK_ROOT/evidence"`) != 3 ||
+		strings.Count(contents, `--authorization "$FLASHGATE_WORK_ROOT/authorization.json"`) != 3 ||
+		strings.Count(contents, `--authorization-sha256 "$FLASHGATE_AUTHORIZATION_SHA256"`) != 3 {
+		return errors.New("publication download, preflight and publish must share the original evidence and authorization")
+	}
 	return nil
 }
 
@@ -142,6 +147,8 @@ func TestPublicationWorkflowPolicy(t *testing.T) {
 		{"assert len(assets) == 5 and {a['name'] for a in assets} == expected", "assert assets"},
 		{"assert all(a['size'] > 0 and len(a['sha256']) == 64", "assert all(a['size'] >= 0 and len(a['sha256']) == 64"},
 		{"publication-download", "new-release-artifact"},
+		{`--dir "$FLASHGATE_WORK_ROOT/evidence"`, `--dir "$FLASHGATE_WORK_ROOT/other-evidence"`},
+		{`--authorization "$FLASHGATE_WORK_ROOT/authorization.json"`, `--authorization "$FLASHGATE_WORK_ROOT/other-authorization.json"`},
 		{"./cmd/releaseaudit", "./cmd/server"},
 		{"--authorization-sha256", "--untrusted-sha256"},
 		{"if: always()", "if: success()"},

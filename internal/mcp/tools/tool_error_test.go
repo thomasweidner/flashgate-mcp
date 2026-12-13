@@ -215,6 +215,7 @@ func TestExpectedFilesystemErrorsAndRawFailures(t *testing.T) {
 		{fs.ErrDirectoryNotEmpty, categoryUnsupportedPathType},
 		{fs.ErrCrossVolumeMoveUnsupported, categoryUnsupportedOperation},
 		{fs.ErrFileTooLarge, categoryLimitExceeded}, {fs.ErrLimitExceeded, categoryLimitExceeded},
+		{fs.ErrInvalidNameEncoding, categoryInvalidTextEncoding},
 		{fs.ErrSamePath, categoryInvalidPath}, {fs.ErrMoveIntoSelf, categoryInvalidPath}, {fs.ErrMovePathChanged, categoryInvalidPath},
 	}
 	for _, tc := range cases {

@@ -15,39 +15,40 @@ const (
 	CorpusVersion      = "flashgate-benchmark-corpus/v1"
 	ResultSchemaV2     = "flashgate-benchmark/v2"
 	BudgetSchemaV2     = "flashgate-benchmark-budgets/v2"
-	BenchmarkSuiteV2   = "flashgate-benchmark-suite/v2"
+	BenchmarkSuiteV2   = "flashgate-benchmark-suite/v2.1"
 	WorkflowCatalogV2  = "flashgate-benchmark-workflows/v2"
 	CorpusVersionV2    = "flashgate-benchmark-corpus/v2"
-	SemanticEvidenceV2 = "flashgate-benchmark-semantic-evidence/v2"
+	SemanticEvidenceV2 = "flashgate-benchmark-semantic-evidence/v2.1"
 )
 
 // Result is the versioned, host-path-free benchmark result.
 type Result struct {
-	SchemaVersion          string                   `json:"schema_version"`
-	BenchmarkSuiteVersion  string                   `json:"benchmark_suite_version"`
-	WorkflowCatalogVersion string                   `json:"workflow_catalog_version"`
-	CorpusVersion          string                   `json:"corpus_version"`
-	Project                string                   `json:"project"`
-	Commit                 string                   `json:"commit"`
-	WorkingTreeDirty       bool                     `json:"working_tree_dirty"`
-	GeneratedAtUTC         time.Time                `json:"generated_at_utc"`
-	GoVersion              string                   `json:"go_version"`
-	OS                     string                   `json:"os"`
-	Architecture           string                   `json:"architecture"`
-	RuntimeMode            string                   `json:"runtime_mode"`
-	Transport              string                   `json:"transport"`
-	ExecutionBackend       string                   `json:"execution_backend"`
-	Profile                string                   `json:"profile"`
-	Parallelism            int                      `json:"parallelism"`
-	Repetitions            int                      `json:"repetitions"`
-	StartMeasurements      ProcessStartMeasurements `json:"start_measurements"`
-	Resources              ResourceSummary          `json:"resource_measurements"`
-	ToolsList              []ToolsListMeasurement   `json:"tools_list_measurements"`
-	Workflows              []WorkflowMeasurement    `json:"workflow_measurements"`
-	BudgetEvaluation       BudgetEvaluation         `json:"budget_evaluation"`
-	Warnings               []string                 `json:"warnings"`
-	UnsupportedMetrics     []string                 `json:"unsupported_metrics"`
-	SemanticEvidence       *SemanticEvidence        `json:"semantic_evidence,omitempty"`
+	SchemaVersion            string                   `json:"schema_version"`
+	BenchmarkSuiteVersion    string                   `json:"benchmark_suite_version"`
+	WorkflowCatalogVersion   string                   `json:"workflow_catalog_version"`
+	CorpusVersion            string                   `json:"corpus_version"`
+	Project                  string                   `json:"project"`
+	Commit                   string                   `json:"commit"`
+	WorkingTreeDirty         bool                     `json:"working_tree_dirty"`
+	GeneratedAtUTC           time.Time                `json:"generated_at_utc"`
+	GoVersion                string                   `json:"go_version"`
+	OS                       string                   `json:"os"`
+	Architecture             string                   `json:"architecture"`
+	RuntimeMode              string                   `json:"runtime_mode"`
+	Transport                string                   `json:"transport"`
+	ExecutionBackend         string                   `json:"execution_backend"`
+	Profile                  string                   `json:"profile"`
+	Parallelism              int                      `json:"parallelism"`
+	Repetitions              int                      `json:"repetitions"`
+	StartMeasurements        ProcessStartMeasurements `json:"start_measurements"`
+	Resources                ResourceSummary          `json:"resource_measurements"`
+	ToolsList                []ToolsListMeasurement   `json:"tools_list_measurements"`
+	Workflows                []WorkflowMeasurement    `json:"workflow_measurements"`
+	BudgetEvaluation         BudgetEvaluation         `json:"budget_evaluation"`
+	Warnings                 []string                 `json:"warnings"`
+	UnsupportedMetrics       []string                 `json:"unsupported_metrics"`
+	MeasurementQualification string                   `json:"measurement_qualification,omitempty"`
+	SemanticEvidence         *SemanticEvidence        `json:"semantic_evidence,omitempty"`
 }
 
 // SemanticEvidence retains an ordered compact observation for every qualified
@@ -66,7 +67,22 @@ type semanticSampleEvidence struct {
 	Repetition        int                   `json:"repetition"`
 	InitializedSHA256 string                `json:"initialized_sha256"`
 	ExitStatus        int                   `json:"exit_status"`
+	Measurements      *sampleMeasurements   `json:"measurements"`
 	Operations        []semanticObservation `json:"operations"`
+}
+
+type sampleMeasurements struct {
+	StartupNS  uint64           `json:"startup_ns"`
+	DurationNS uint64           `json:"duration_ns"`
+	ShutdownNS uint64           `json:"shutdown_ns"`
+	Resources  *sampleResources `json:"resources"`
+}
+
+type sampleResources struct {
+	IdleWorkingSetBytes *uint64 `json:"idle_working_set_bytes,omitempty"`
+	PeakWorkingSetBytes *uint64 `json:"peak_working_set_bytes,omitempty"`
+	UserCPUNS           *uint64 `json:"user_cpu_ns,omitempty"`
+	SystemCPUNS         *uint64 `json:"system_cpu_ns,omitempty"`
 }
 
 // ProcessStartMeasurements separates the first start after build from later new processes.

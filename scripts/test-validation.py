@@ -23,6 +23,70 @@ v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 
+class ReleaseLeakEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        helper = Path(__file__).with_name('verify-release-leak-evidence.py')
+        loader = importlib.util.spec_from_file_location('release_leak_evidence', helper)
+        self.evidence = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(self.evidence)
+        parent = os.environ.get('FLASHGATE_WORK_ROOT')
+        if not parent:
+            raise RuntimeError('Explicit FLASHGATE_WORK_ROOT required')
+        temp = tempfile.TemporaryDirectory(dir=parent, prefix='release-leak-evidence-')
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+
+    def report(self, schema, artifact):
+        return {'schema': schema, 'status': 'PASS', 'artifact': artifact.name,
+                'scannedEntries': 1, 'findings': [], 'allowedMarkers': [], 'errors': []}
+
+    def test_archive_report_binds_originals_and_report_bytes(self):
+        archive = self.work / 'fixture.tar.gz'
+        checksum = self.work / 'fixture.tar.gz.sha256'
+        report_path = self.work / 'archive-report.json'
+        archive.write_bytes(b'original archive bytes')
+        archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
+        checksum.write_bytes(f'{archive_hash}  {archive.name}\n'.encode('ascii'))
+        checksum_hash = hashlib.sha256(checksum.read_bytes()).hexdigest()
+        report = self.report(self.evidence.ARCHIVE_SCHEMA, archive)
+        report.update(archiveSha256=archive_hash, checksumSha256=checksum_hash)
+        report_path.write_bytes(json.dumps(report, indent=2).encode('utf-8') + b'\n')
+        report_hash = hashlib.sha256(report_path.read_bytes()).hexdigest()
+        self.assertEqual(self.evidence.verify_archive(archive, checksum, report_path),
+                         (archive_hash, checksum_hash, report_hash))
+
+        for key in ('archiveSha256', 'checksumSha256'):
+            for value in (None, 'malformed', '0' * 64):
+                with self.subTest(field=key, value=value):
+                    invalid = report.copy()
+                    if value is None:
+                        invalid.pop(key)
+                    else:
+                        invalid[key] = value
+                    report_path.write_text(json.dumps(invalid), encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        self.evidence.verify_archive(archive, checksum, report_path)
+        report_path.write_text(json.dumps(self.report(self.evidence.STANDALONE_SCHEMA, archive)), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.evidence.verify_archive(archive, checksum, report_path)
+        report_path.write_text(json.dumps(report), encoding='utf-8')
+        checksum.write_bytes(b'0' * 64 + b'  ' + archive.name.encode('ascii') + b'\n')
+        with self.assertRaises(ValueError):
+            self.evidence.verify_archive(archive, checksum, report_path)
+
+    def test_standalone_report_keeps_v1_schema(self):
+        binary = self.work / 'flashgate-mcp'
+        report_path = self.work / 'binary-report.json'
+        binary.write_bytes(b'fixture executable bytes')
+        report = self.report(self.evidence.STANDALONE_SCHEMA, binary)
+        report_path.write_text(json.dumps(report), encoding='utf-8')
+        self.evidence.verify_standalone(binary, report_path)
+        report['archiveSha256'] = '0' * 64
+        report_path.write_text(json.dumps(report), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.evidence.verify_standalone(binary, report_path)
+
+
 class ValidationTests(unittest.TestCase):
     def setUp(self):
         parent = os.environ.get('FLASHGATE_WORK_ROOT')
@@ -1460,6 +1524,20 @@ class ValidationTests(unittest.TestCase):
             self.assertEqual(set(gates(mode, readme)), {next(iter(gates(mode, docs))), 'release-doc-contract'})
         self.assertTrue({'coverage', 'mcp', 'build'} <= gates('CANDIDATE', product).keys())
         self.assertNotIn('shell-fixtures', gates('CANDIDATE', product))
+        for path in ('cmd/server/native_directory_acceptance_test.go', 'cmd/server/resource_wire_test.go',
+                     'cmd/mcpcheck/native_directory.go'):
+            self.assertEqual(v.path_scope(path), 'validation-infrastructure')
+            self.assertNotIn(v.NATIVE_DIRECTORY_GATE, gates('FAST', {path: v.path_scope(path)}))
+            self.assertIn(v.NATIVE_DIRECTORY_GATE, gates('CANDIDATE', {path: v.path_scope(path)}))
+        self.assertNotIn(v.NATIVE_DIRECTORY_GATE, gates('CANDIDATE', docs))
+        directory = next(row for row in v.plan('CANDIDATE', list(product), self.work, self.work, tools,
+                                               scopes=product) if row['name'] == v.NATIVE_DIRECTORY_GATE)
+        self.assertTrue(directory['heavy'])
+        self.assertEqual(directory['argv'], ['go', 'run', '-mod=vendor', './cmd/mcpcheck', '-native-directory',
+                                             '-report', str(self.work / v.NATIVE_DIRECTORY_REPORT)])
+        self.assertEqual(v.resume_step(directory, self.work)['argv'][-1], '<run>/' + v.NATIVE_DIRECTORY_REPORT)
+        files = v.required_gate_files(v.NATIVE_DIRECTORY_GATE, v.platform.system())
+        self.assertTrue({v.NATIVE_DIRECTORY_REPORT, v.NATIVE_DIRECTORY_REPORT + '.tests.jsonl'} <= files)
         for scope in ('unknown', 'release-freeze', 'platform-security', 'validation-infrastructure'):
             self.assertTrue({'coverage', 'mcp', 'shell', 'shell-fixtures', 'build'}
                             <= gates('CANDIDATE', {'fixture': scope}).keys())
@@ -1689,6 +1767,8 @@ func TestPublisherConsumer(t *testing.T) {
                      'name: Lint', 'go test -race -json ./...', 'python -B scripts/test-validation.py',
                      'scripts/check-coverage-baseline.py', '--base-revision "$COVERAGE_BASE"', '--revision "$GITHUB_SHA"',
                      'go run -mod=vendor ./cmd/mcpcheck',
+                     './cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"',
+                     '/native-directory.md.tests.jsonl',
                      'go vet ./...', 'golangci-lint run', 'smoke-startup-negative.ps1', 'smoke-startup-negative.sh'):
             self.assertIn(gate, source)
         self.assertEqual(source.count('git cat-file -p HEAD'), 2)
@@ -1755,6 +1835,26 @@ func TestPublisherConsumer(t *testing.T) {
         for job_set in ([*jobs, jobs[0]], jobs[1:], [{**jobs[0], 'run_attempt': 1}, *jobs[1:]]):
             with self.assertRaisesRegex(v.Hold, 'jobs'):
                 v.verify_hosted_readback(contract, {**readback, 'jobs': job_set}, head, **binding)
+
+    def test_hosted_readback_accepts_only_main_and_canonical_maintenance_targets(self):
+        head, base, tree = 'a' * 40, 'b' * 40, 'e' * 40
+        readback = self.hosted_fixture(head, base, tree)
+        contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]})
+        binding = dict(pr_base=base, pr_number=42, expected_tree=tree)
+        for ref in ('main', 'maintenance/0.0', 'maintenance/1.23', 'maintenance/42.0'):
+            with self.subTest(ref=ref):
+                readback['target']['base_ref'] = ref
+                result = v.verify_hosted_readback(contract, readback, head, **binding)
+                self.assertEqual(result['base_ref'], ref)
+        for ref in ('maintenance/01.2', 'maintenance/1.02', 'maintenance/1.2.3', 'maintenance/1',
+                    'maintenance/1.2/other', 'release/1.2', 'Main', 'refs/heads/main', None):
+            with self.subTest(ref=ref), self.assertRaisesRegex(v.Hold, 'Hosted integration target'):
+                readback['target']['base_ref'] = ref
+                v.verify_hosted_readback(contract, readback, head, **binding)
+        readback['target']['base_ref'] = 'maintenance/1.23'
+        readback['run']['event'] = 'push'
+        with self.assertRaisesRegex(v.Hold, 'Required CI run'):
+            v.verify_hosted_readback(contract, readback, head, **binding)
 
     def hosted_fixture(self, head, base, tree):
         contract = v.integration_requirements({'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]})

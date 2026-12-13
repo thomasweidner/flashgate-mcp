@@ -89,8 +89,9 @@ documentation retains its documentation and contract checks. Isolated doccheck
 or releaseaudit changes run their package checks, and publication changes
 exercise the release source audit, provider mocks, contract tests and security
 negatives on the required platforms. Product implementation changes retain repository-wide
-Coverage tests, MCP conformance, server build and smoke, and the Linux race
-suite. Release freezes, validation infrastructure changes and changes whose
+Coverage tests, MCP conformance, large native directory acceptance, server
+build and smoke, and the Linux race suite. Release freezes, validation
+infrastructure changes and changes whose
 reach cannot be bounded retain the full quality matrix, including the shell and
 snapshot fixtures applicable to each platform.
 
@@ -219,9 +220,14 @@ MCP conformance, Build, Smoke, and validation-runner regressions. The Linux
 test job also runs the full Race suite. The merge operator separately reads
 the effective provider rules and satisfies all other required checks and
 approvals, including the metadata and release-related checks where applicable.
+Product CI, Metadata Regression, and the Current-Version Candidate PR workflow
+accept `main` and `maintenance/<major>.<minor>`. Each maintenance version
+component is zero or a decimal integer without a leading zero. Product CI and
+Metadata Regression also run on pushes to these branches.
 
 Before merge, read the current PR head, base and merge commit, its two
-parents and tree in Git, and the reviewed workflow bytes on that merge commit. Read
+parents and tree in Git, and the reviewed workflow bytes on that merge commit.
+Record the exact base branch name from the current PR. Read
 the concrete pull_request workflow run and the jobs from its exact attempt
 through the provider. Refresh these facts if the PR, its base or the run
 changes. A push run, old attempt, incomplete or skipped job, or evidence
@@ -255,7 +261,9 @@ such as GOAMD64, GOARM64, GOROOT or CGO_LDFLAGS invalidate reuse.
 Coverage records unrounded platform totals and a Go JSON test log with per-test elapsed
 times. Timeout, missing exit state, output limits and unconfirmed cleanup do
 not become PASS. Process ownership remains with the existing Windows and Linux
-controllers. The runner does not increase Go's package timeout or retry gates.
+controllers. Regular packages use Go's default package watchdog. The dedicated
+large native directory phase has its own bounded watchdog and process
+controller. A timed-out gate cannot be reused as PASS.
 
 The [process working-directory contract](security.md#process-working-directory-and-delegated-effects)
 uses native Windows and Linux tests for typed policy inheritance, exact root
@@ -665,12 +673,58 @@ drive mounts. A missing, invalid or unresolvable required context fails the
 run. The context supplies scan values only. The caller independently binds
 the checkout, work and output directories.
 
-The driver produces redacted v1 leak reports for standalone x64 and ARM64
-binaries and both release archives, including their members and checksums.
-The archive comparisons separately establish parity with the second build.
-See [scan rules and supported encodings](artifact-verification.md#portable-host-leak-scans).
+The driver produces redacted v1 reports for standalone x64 and ARM64 binaries
+and v2 reports for the two release archives and their sibling checksums. Before
+writing `STATUS=PASS`, it verifies the output copies against the original
+archive identities and report bytes. The archive comparison independently
+establishes parity with the second build. Reports remain under `logs/`.
+
+| Suffix in `native-summary.env` for `LINUX_X64_` and `LINUX_ARM64_` | SHA-256 identity |
+|---|---|
+| `ARCHIVE_SHA256` | Original release archive |
+| `CHECKSUM_SHA256` | Copied sibling checksum file verified against the v2 report |
+| `ARCHIVE_LEAK_REPORT_SHA256` | Copied v2 report verified against the producer report |
+
+The PowerShell result identifies the complete native summary through
+`SummaryPath`. See [leak report versions](artifact-verification.md#leak-report-versions).
 
 ## Test Strategy
+
+Select tests by what they must prove. Use unit tests for local behavior,
+contract and security tests for exact boundaries and denials, and native
+integration for product composition and OS semantics. Keep large
+native acceptance and performance benchmarks as separate phases with
+independently bound inputs and evidence. Size fixtures to exercise their
+required boundaries. Test watchdogs define execution limits. A product
+deadline, resource limit or performance objective has its own product contract.
+
+FAST uses the existing package and test-import reach. A change to a shared
+product boundary or unknown dependency reach needs the conservative
+applicable matrix. Candidate gates reuse original results only with matching
+source, tests, dependencies, toolchain, environment and gate plan. The
+Coverage and MCP gates share admitted JSONL without a second local test run.
+This reuse does not replace native acceptance, release, or independent review.
+
+### Directory checks by purpose
+
+| Phase | Checks |
+| --- | --- |
+| Regular native and MCP | Both revisions, 8-file exact entry, scan, result and frame boundaries, one-below denials with no partial result, and a 129-file complete multi-batch listing |
+| MCP output contract | A test filesystem supplies a complete in-memory list above the incoming JSON token budget. The registered product adapter, revision envelopes and STDIO transport emit the complete result for both revisions. |
+| Large native directory acceptance | Both revisions list one fixture of 33,000 real files on Windows AMD64 and native Linux AMD64. The full catalog, authorization, filesystem and result path verifies all records, ordering, envelopes, exact bounds and LF framing. |
+| Performance | A separate benchmark binds the workload and records time and resources. A native acceptance PASS carries no performance target. |
+
+The existing CANDIDATE runner and hosted CI execute the large fixture
+through `cmd/mcpcheck -native-directory`. The test-only build tag excludes
+that fixture from ordinary `go test ./...`, FAST, Coverage and the ordinary
+race suite. The regular tests still exercise the same native listing and
+protocol paths under Coverage and race. The dedicated gate permits 35 minutes
+inside the Go package, 39 minutes inside the command, and 40 minutes in the
+outer controller. These limits are derived from the native test workload and
+do not change any product limit. The report and original JSONL are mandatory
+Candidate artifacts. A missing, skipped, cached or failing revision blocks PASS.
+See [MCP conformance](mcp-conformance.md#run-and-report) for the corresponding
+standalone commands and evidence.
 
 The BL-378 completion matrix runs on Windows and native Linux. Transfer
 fixtures cover empty, exact and multi-block extents, early EOF, no
@@ -684,16 +738,19 @@ schemas. Inspect the error and audit projections independently of the
 filesystem outcome. The documentation gate checks that applicable future
 owners carry explicit BL-378 acceptance in the backlog.
 
-`TestNativeIOFaultReceipts` sends real JSON-RPC calls through the filesystem
-application, dispatch, audit store and MCP server on both platforms. It
-checks the destination independently of the receipt. Native test seams
+`TestNativeIOFaultReceipts` binds a focused catalog to the production
+filesystem dispatch, audit store and MCP server on both platforms. The same
+cases qualify legacy session requests and stateless
+requests under their respective test revision policies. The test checks
+source and destination bytes independently of the receipt. Native test seams
 cover early EOF, short write, a write error with bytes, uncertain create and
 truncate results, close failure, cancellation and release failure. Denied
-source access and insufficient receipt space exercise the same wire and
+source or destination access and insufficient receipt space exercise the same wire and
 audit path before mutation. The production catalog cancellation tests
 check preauthorization cancellation and deadline expiry. The dispatcher
 test independently checks cancellation between authorization and backend
-dispatch.
+dispatch. The production composition separately verifies audit-required
+intent and native poststate on both revision paths.
 
 ### Unit Tests
 
@@ -737,6 +794,43 @@ Security tests must cover:
 - JSON-RPC message and tool argument limits
 - filesystem read, write, list, copy, and recursive delete limits
 - diagnostics redaction
+
+On native Windows, `TestWindowsPolicyComponentMetadata` checks directory
+and regular-file classification, missing and non-directory ancestors, and
+fresh hidden-attribute enforcement. Run it with the existing Windows link,
+short-name, configuration protection, and native list revalidation cases.
+Use `BenchmarkWindowsPolicyComponentMetadata` to compare the cost of the
+two ordinary-component query sequences on the same host. Record fixture
+creation separately from the benchmark and from the native MCP request
+comparison. Retain the full native directory-budget test on both MCP
+revisions for acceptance.
+
+`TestWindowsCapturedLinkComponentObservesCurrentType` verifies that the
+ordinary link observation follows the current entry type and handles absence.
+`TestWindowsPreparedRootResolutionReobservesPath` checks that the prepared
+root route detects a missing root. Keep the existing link, exclusion, audit
+and directory revalidation cases in the Windows and Linux test matrices.
+Assess directory performance through the existing native MCP route and
+record fixture, request, package and total process time separately.
+
+#### Catalog denial audit checks
+
+`TestCatalogAuditRecorderBinding` covers shared recorder and policy
+identity, mismatched bindings, disabled auditing, default-route compatibility,
+and the distinction between an ingress error and an operation decision.
+The `catalog-denial-audit` subtest of
+`TestBL110IndependentPrincipalsUseOneEffectiveMaster` checks the same generic
+error for unknown and policy-hidden entries, one opaque decision for each
+request, and normal decision and outcome records for an admitted call.
+These fixtures use isolated recorders with an in-memory sink and check the
+emitted records when run.
+
+Native validation uses the production direct STDIO and root-discovery audit
+controls, including `TestProductionAuthorizationAudit` and
+`TestNamedRootDiscoveryAudit`. Run the applicable audit failure-policy
+checks under the existing production and candidate revision policies on
+Windows and Linux. Bind the actual store records and request correlation to
+the native run. See the [catalog audit contract](audit-lifecycle.md#catalog-denial-auditing).
 
 ### Integration Tests
 
@@ -805,10 +899,17 @@ separately from `outputSchema`. Tests cover
 rejected mixed object/part results, multipart byte counts, pre-serialization
 limits, and lossless UTF-8 or explicit encoding failure in both profiles.
 
-The `tools/list` wire test verifies schema and annotation exposure in both
-profiles. It pins 2517/2482 bytes for `read` and 6808/6773 bytes for `write`
-(response/result). The existing benchmark ceilings and historical comparison
-fixtures remain the historical baseline.
+For changes to public tool definitions, run the pinned offline
+[TDQS gate](planning/implementation-contract.md#bl-386-tool-definition-quality)
+against the affected conformance snapshots. The local lint command is
+`python -I -B scripts/tdqs-lint.py --work-root <external-work-root>` in the
+documented Windows x64 CPython environment with the pinned lock installed.
+
+The `tools/list` wire test verifies all schemas and annotations against the
+five-tool read and ten-tool write fixtures for each covered revision.
+See the [current wire measurements](../benchmarks/README.md#deterministic-wire-efficiency)
+for complete response sizes and the distinction between response and result
+bytes. Historical fixtures and budget ceilings retain their own meanings.
 
 Run the BL-214 deterministic wire checks with
 `go test -mod=vendor ./cmd/server -run '^TestMCPConformanceWireEfficiency' -count=1`.
@@ -835,6 +936,27 @@ names, hidden tools, unsupported methods and revisions, and generic internal
 errors. The production and candidate-policy paths each run with both
 current profiles. Synthetic deliveries remain measurement fixtures.
 Future changes follow the [owner acceptance gate](planning/tool-adapters.md#22-implementation-and-activation-gate-for-productive-routes).
+
+#### Filesystem name projection checks
+
+The filesystem and MCP conformance fixtures check exact round trips for
+admitted Unicode names, including a literal U+FFFD. Cover successful lists,
+stat of admitted names, and the existing missing-path result. Retain the
+existing policy, scan-limit, and result-limit cases.
+
+The result-object tests exercise the encoding guard and size-limit precedence
+with in-memory results. The wire cases inject a filesystem encoding error to
+check the normalized category, redaction, absence of a success payload, and
+the existing error budget for listing and metadata. The wire inventory
+requires both cases under the production and candidate revision policies and
+their existing profiles.
+
+Native validation checks filesystem admission and failure ordering separately
+from result-object and injected-error tests. On Linux and Windows, exercise
+applicable success, filtering, denial, missing-path, and resource boundaries.
+Verify whole-list failure and the absence of partial data where native name
+projection fails. Retain the package and MCP evidence for each platform and
+revision policy. See the [filesystem projection contract](adr/filesystem-abstraction.md#filesystem-name-projection).
 
 ### MCP Compatibility Testing
 
@@ -1559,6 +1681,28 @@ Use the complete CANDIDATE matrix for the shipped integration. See the
 
 ### Release and supply-chain tests
 
+#### Release leak evidence validation
+
+Run the releaseaudit suite and the Python validation regression suite against the
+same checkout. Use Windows ZIP and native Linux TAR.GZ coverage for archive
+reports and the existing metadata matrix for standalone v1 reports.
+
+- Check the producer digests against the exact scanned archive and checksum
+  bytes. Verify canonical checksum text, both v2 digest fields and the digest of
+  the original report through Candidate assembly and local promotion.
+- Check the passed manifest anchor through Supply Chain generation, staged
+  and final bundle verification, and Publication projection. Compare the size
+  and digest of the transferred bytes with the approved inventory. Use local
+  provider doubles for draft, provider and public byte readbacks.
+- Cover missing or malformed digest fields, differing archive or checksum
+  bytes, mismatched report identity, manifest and report byte drift, and
+  partial transfer. Keep the approved historical v0.3.0 v1 fixture bound to its
+  original plan and inventory and require v2 for current Publication.
+- Check workflow YAML and Bash syntax, then run the shell/workflow contracts.
+  Verify the Candidate upload list, the release pre-upload archive check, both
+  metadata standalone checks and both native output readbacks. Compare the
+  archived originals and summary hashes under the same evidence binding.
+
 #### Current-version candidate and local promotion
 
 Run `go test -trimpath ./internal/version` for actual four-row workflow matrix,
@@ -1580,7 +1724,7 @@ cover consecutive development changes, MINOR, isolated PATCH, missing or
 malformed notes, reused tags, and mismatched source. Git Bash on Windows and
 native Bash on Linux each run the workflow regression.
 The candidate workflow must run the existing BL-248 platform
-verifier, independent second build, `releaseaudit compare`, and leak scan for
+verifier, independent second build, `releaseaudit compare`, and the v2 archive scan for
 every target before producing a record. The four targets ran on Windows and
 Linux x64 hosts. This run and independent review completed BL-255 in PR #303,
 with documented closure on 2026-10-11. Each new candidate
