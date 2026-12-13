@@ -822,5 +822,6 @@ func (g *githubPublication) downloadEvidence(ctx context.Context, a publicationA
 	if err := extractPublicationEvidence(file, n, destination); err != nil {
 		return err
 	}
-	return verifySupply(destination, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256, nil)
+	_, err = verifiedPublicationAssets(destination, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256)
+	return err
 }

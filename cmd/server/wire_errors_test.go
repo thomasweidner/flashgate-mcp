@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -144,7 +145,9 @@ func wireExpectedToolError(id benchmark.WireIdentity, category string, test mcpE
 	case "invalid_arguments":
 		message = "invalid arguments"
 	case "invalid_text_encoding":
-		message = "file text is not valid UTF-8"
+		if !errors.Is(test.backendError, fs.ErrInvalidNameEncoding) {
+			message = "file text is not valid UTF-8"
+		}
 	}
 	// Build the expectation independently of the production error constructor.
 	text := fmt.Sprintf(`{"category":%q,"message":%q}`, category, message)

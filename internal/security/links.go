@@ -127,7 +127,7 @@ func (g *PathGuard) captureLinks(path string, visited *[]ExclusionRoute) ([]Link
 	if err != nil {
 		return nil, ErrOutsideRoot
 	}
-	return walkLinkComponents(g.effectiveRoot, relative, path, nil, 0, true, visited)
+	return walkLinkComponents(g.effectiveRoot, relative, path, nil, 0, visited)
 }
 
 func snapshotLinks(base, path string, visited *[]ExclusionRoute) ([]LinkIdentity, error) {
@@ -138,14 +138,39 @@ func snapshotLinks(base, path string, visited *[]ExclusionRoute) ([]LinkIdentity
 	if err != nil {
 		return nil, ErrOutsideRoot
 	}
-	return walkLinkComponents(base, relative, path, nil, 0, true, visited)
+	return walkLinkComponents(base, relative, path, nil, 0, visited)
+}
+
+type linkComponent struct {
+	link  os.FileInfo
+	isDir bool
+}
+
+func classifyLinkComponent(info os.FileInfo) linkComponent {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return linkComponent{link: info}
+	}
+	return linkComponent{isDir: info.IsDir()}
+}
+
+func readLinkComponent(path string, policy *Policy) (linkComponent, error) {
+	if policy == nil {
+		return captureLinkComponent(path)
+	}
+	info, err := readPolicyComponent(path, *policy)
+	if err != nil {
+		return linkComponent{}, err
+	}
+	return classifyLinkComponent(info), nil
 }
 
 // walkLinkComponents shares the actual component order between policy checks
 // and identity snapshots. A target is spliced before the remaining components;
 // it is never cleaned across an unresolved link. current is therefore always
 // the resolved parent when a relative target or its ".." component is applied.
-func walkLinkComponents(base, relative, selected string, policy *Policy, depth int, capture bool, visited *[]ExclusionRoute) ([]LinkIdentity, error) {
+// A policy binds the validation walk. An already admitted path is observed
+// separately for identity capture without a policy argument.
+func walkLinkComponents(base, relative, selected string, policy *Policy, depth int, visited *[]ExclusionRoute) ([]LinkIdentity, error) {
 	var links []LinkIdentity
 	current := base
 	pending := strings.Split(relative, string(filepath.Separator))
@@ -173,18 +198,7 @@ func walkLinkComponents(base, relative, selected string, policy *Policy, depth i
 			return nil, ErrHiddenPathDenied
 		}
 		entry := filepath.Join(current, part)
-		if policy != nil {
-			if err := validatePathMetadata(entry, *policy); err != nil {
-				return nil, err
-			}
-		}
-		var info os.FileInfo
-		var err error
-		if capture {
-			info, err = PathEntryIdentity(entry)
-		} else {
-			info, err = os.Lstat(entry)
-		}
+		component, err := readLinkComponent(entry, policy)
 		if os.IsNotExist(err) && policy == nil {
 			if visited != nil {
 				for _, name := range pending {
@@ -200,7 +214,7 @@ func walkLinkComponents(base, relative, selected string, policy *Policy, depth i
 		if err != nil {
 			return nil, err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if component.link != nil {
 			if visited != nil {
 				*visited = append(*visited, linkExclusionRoute(entry, pending))
 			}
@@ -209,8 +223,8 @@ func walkLinkComponents(base, relative, selected string, policy *Policy, depth i
 				return nil, err
 			}
 			leaf := len(pending) == 0 && selectingLeaf
-			if capture {
-				link := LinkIdentity{path: entry, info: info, target: target}
+			if policy == nil {
+				link := LinkIdentity{path: entry, info: component.link, target: target}
 				if leaf {
 					link.selectedPath = selected
 				}
@@ -223,7 +237,7 @@ func walkLinkComponents(base, relative, selected string, policy *Policy, depth i
 			pending = append(strings.Split(filepath.FromSlash(target), string(filepath.Separator)), pending...)
 			continue
 		}
-		if len(pending) > 0 && !info.IsDir() {
+		if len(pending) > 0 && !component.isDir {
 			return nil, ErrRootNotDirectory
 		}
 		current = entry
@@ -256,7 +270,7 @@ func validateRootChain(path string, policy Policy, depth int) error {
 	if err != nil {
 		return ErrOutsideRoot
 	}
-	_, err = walkLinkComponents(base, relative, path, &policy, depth, false, nil)
+	_, err = walkLinkComponents(base, relative, path, &policy, depth, nil)
 	return err
 }
 

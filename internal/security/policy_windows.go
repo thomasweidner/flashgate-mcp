@@ -28,41 +28,65 @@ func isUNCPath(path string) bool {
 }
 
 func validatePathMetadata(path string, policy Policy) error {
+	_, err := windowsPolicyMetadata(path, policy)
+	return err
+}
+
+func readPolicyComponent(path string, policy Policy) (os.FileInfo, error) {
+	info, err := windowsPolicyMetadata(path, policy)
+	if err != nil {
+		return nil, err
+	}
+	// Policy and directory classification in this tree-walk step use the
+	// same fresh observation for an ordinary component. The walker and
+	// native identity checks obtain their own observations at later steps.
+	switch info.Mode().Type() {
+	case 0, os.ModeDir:
+		return info, nil
+	default:
+		// Link policy may have inspected a substitute target. Keep the
+		// separate structural observation after those native queries.
+		return os.Lstat(path)
+	}
+}
+
+func windowsPolicyMetadata(path string, policy Policy) (os.FileInfo, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	attributes, err := fileAttributes(info)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if !policy.AllowHiddenFiles && attributes&fileAttributeHidden != 0 {
-		return ErrHiddenPathDenied
+		return nil, ErrHiddenPathDenied
 	}
 
 	isSymlink := info.Mode()&os.ModeSymlink != 0
 	isReparse := attributes&fileAttributeReparsePoint != 0
 
 	if isReparse && !isSymlink {
-		return ErrReparsePointDenied
+		return nil, ErrReparsePointDenied
 	}
 	if isSymlink && !policy.FollowSymlinks {
-		return ErrSymlinkDenied
+		return nil, ErrSymlinkDenied
 	}
 	if isReparse {
 		if _, err := nativeLinkTarget(path); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	if isSymlink {
-		_, err := relativeLinkTarget(path)
-		return err
+		if _, err := relativeLinkTarget(path); err != nil {
+			return nil, err
+		}
 	}
 
-	return nil
+	return info, nil
 }
 
 func fileAttributes(info os.FileInfo) (uint32, error) {
@@ -248,6 +272,23 @@ func evalEffectivePath(path string) (string, error) {
 	return evalEffectivePathDepth(path, 0)
 }
 
+// prepareRootResolver retains only the immutable spelling of an already
+// normalized, fully qualified drive path. Each call walks the current
+// namespace, including the actual name and link queries at every component.
+func prepareRootResolver(path string) func() (string, error) {
+	if filepath.IsAbs(path) && len(filepath.VolumeName(path)) == 2 {
+		absolute, err := filepath.Abs(filepath.Clean(path))
+		if err != nil {
+			return func() (string, error) { return "", err }
+		}
+		if absolute == path {
+			base, parts := splitEffectivePath(absolute)
+			return func() (string, error) { return walkEffectivePath(base, parts, 0) }
+		}
+	}
+	return func() (string, error) { return evalEffectivePath(path) }
+}
+
 func evalEffectivePathDepth(path string, depth int) (string, error) {
 	if depth > 255 {
 		return "", errors.New("too many links")
@@ -257,7 +298,11 @@ func evalEffectivePathDepth(path string, depth int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	base, parts := splitEffectivePath(absolutePath)
+	return walkEffectivePath(base, parts, depth)
+}
 
+func splitEffectivePath(absolutePath string) (string, []string) {
 	volume := filepath.VolumeName(absolutePath)
 	remainder := strings.TrimPrefix(absolutePath, volume)
 	remainder = strings.TrimLeft(remainder, `\/`)
@@ -270,10 +315,12 @@ func evalEffectivePathDepth(path string, depth int) (string, error) {
 	}
 
 	if remainder == "" {
-		return filepath.Clean(current), nil
+		return current, nil
 	}
+	return current, strings.Split(remainder, string(filepath.Separator))
+}
 
-	parts := strings.Split(remainder, string(filepath.Separator))
+func walkEffectivePath(current string, parts []string, depth int) (string, error) {
 	for index := 0; index < len(parts); index++ {
 		if depth > 255 {
 			return "", errors.New("too many links")

@@ -8,6 +8,12 @@ FlashGate optimizes for fast responses, low model-token use, low RAM, low CPU, a
 
 ## Efficiency principles
 
+Measure execution time, resource use and represented work against the affected
+operation. Record the platform, workload and actual evidence limit. Small
+compatible improvements can accumulate across CPU, allocations, serialization,
+and native I/O. A test watchdog bounds one execution. A product performance
+target needs a separately defined workload, metric and acceptance threshold.
+
 1. Perform deterministic work locally.
 2. Expose only tools permitted by the active profile.
 3. Transfer payload-heavy content once.

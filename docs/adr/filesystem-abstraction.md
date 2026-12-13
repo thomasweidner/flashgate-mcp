@@ -173,6 +173,22 @@ matching and limits remain separate. Native metadata snapshots preserve the
 selected hidden-file policy.
 Only implicit tree descendants use structural-name handling; Windows hidden
 attribute drift and changed opened-root metadata are denied before I/O/effects.
+On Windows, the policy walk reads an ordinary component once per component
+check and uses that observation for both policy and directory classification.
+Links and other nonstandard components retain the separate structural query.
+This observation expires at the end of the component check. Effective path
+resolution, native identity and alias checks, and later revalidation take
+their own observations. Linux keeps its existing query sequence.
+
+On Windows, a link snapshot still opens every selected component without
+following its final entry. For an ordinary disk object that observation only
+needs the directory bit. A reparse or other native handle uses the complete
+file metadata path, and followed links retain their object identity and
+target. The handle closes with the observation. Protected-root checks can
+reuse the lexical components of a normalized drive path. Each check resolves
+those components and their current names again, then verifies root identity
+and native alias policy.
+
 The fixed Windows metadata procedure and Linux syscall operations have exact
 path/platform/operation exceptions
 in the existing runtime source gate; generic loading and syscall function
@@ -204,6 +220,27 @@ productive external process or second filesystem registry is introduced.
 The current tools are listed in the [tool reference](../tools.md).
 Directory copy is not implemented; `copy_path` copies files only. Directory
 creation retains parent creation and reports actual leaf creation state.
+
+### Filesystem name projection
+
+The current interface addresses objects by the configured root ID and a
+relative path. Listing and existing-path metadata release only names that
+can be represented exactly as UTF-8. This preserves valid Unicode, including
+literal U+FFFD, without replacement, normalization, or filesystem mutation.
+
+List checks representability after entry admission and resource accounting.
+It completes the bounded scan and final directory identity recheck before
+returning a name encoding error. The entire result is discarded. Stat checks
+the projected name after path, policy, identity, and existence checks. The
+MCP adapter also validates projected names at the serialization boundary.
+See the [security contract](../security.md#filesystem-name-projection) for the
+client-visible failure behavior.
+
+[Planned BL-394](../planning/tool-adapters.md#planned-lossless-native-name-references)
+owns the design and activation of reusable native name and path references.
+It covers the representation, per-operand native identity and authorization,
+and any required reference lifetime. Until that work is accepted, the existing
+rooted Unicode arguments and fail-closed result behavior apply.
 
 ### File transfer completion
 

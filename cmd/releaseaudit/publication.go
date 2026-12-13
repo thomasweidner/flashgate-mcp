@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -285,7 +287,11 @@ func publicationEvidenceAssets(dir string) ([]publicationAsset, error) {
 			return errors.New("publication asset name collision")
 		}
 		names[key] = true
-		file, err := supplyRegularOpen(root, name, maximumSupplyArchiveSize)
+		limit := int64(maximumSupplyMetadataSize)
+		if strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") {
+			limit = maximumSupplyArchiveSize
+		}
+		file, err := supplyRegularOpen(root, name, limit)
 		if err != nil {
 			return err
 		}
@@ -293,7 +299,7 @@ func publicationEvidenceAssets(dir string) ([]publicationAsset, error) {
 		if err != nil {
 			return errors.Join(err, file.Close())
 		}
-		digest, n, err := publicationHash(file, maximumSupplyArchiveSize)
+		digest, n, err := publicationHash(file, limit)
 		if err != nil || n != info.Size() {
 			return errors.Join(errors.New("publication asset read failed"), err)
 		}
@@ -315,8 +321,41 @@ func publicationHash(reader io.ReadCloser, maximum int64) (string, int64, error)
 	return fmt.Sprintf("%x", h.Sum(nil)), n, err
 }
 
+type publicationTransfer struct {
+	mu     sync.Mutex
+	reader io.LimitedReader
+	digest hash.Hash
+}
+
+func newPublicationTransfer(reader io.Reader, size int64) *publicationTransfer {
+	digest := sha256.New()
+	return &publicationTransfer{reader: io.LimitedReader{R: io.TeeReader(reader, digest), N: size}, digest: digest}
+}
+
+func (s *publicationTransfer) Read(data []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reader.Read(data)
+}
+
+func (s *publicationTransfer) finish(expected string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	complete := s.reader.N == 0
+	// Stop further transport reads before the caller closes the source handle.
+	s.reader.N = 0
+	return complete && fmt.Sprintf("%x", s.digest.Sum(nil)) == expected
+}
+
 func preparePublication(root, dir string, a publicationAuthorization, anchor string) (publicationPlan, error) {
 	return preparePublicationWithSource(root, dir, a, anchor, publicationSource)
+}
+
+func verifiedPublicationAssets(dir, version, commit, manifestHash, indexHash string) ([]publicationAsset, error) {
+	if err := verifySupply(dir, version, commit, manifestHash, indexHash, nil); err != nil {
+		return nil, err
+	}
+	return publicationAssets(dir, manifestHash)
 }
 
 func preparePublicationWithSource(root, dir string, a publicationAuthorization, anchor string, source func(string, publicationAuthorization) (string, error)) (publicationPlan, error) {
@@ -327,7 +366,8 @@ func preparePublicationWithSource(root, dir string, a publicationAuthorization, 
 	if !hashPattern.MatchString(anchor) {
 		return plan, errors.New("external authorization anchor required")
 	}
-	if err := verifySupply(dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256, nil); err != nil {
+	assets, err := verifiedPublicationAssets(dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256)
+	if err != nil {
 		return plan, err
 	}
 	notes, err := source(root, a)
@@ -335,10 +375,7 @@ func preparePublicationWithSource(root, dir string, a publicationAuthorization, 
 		return plan, err
 	}
 	plan.Notes = notes
-	plan.Assets, err = publicationAssets(dir)
-	if err != nil {
-		return plan, err
-	}
+	plan.Assets = assets
 	data, err := supplyJSON(plan.Assets)
 	if err != nil || supplyDigest(data) != a.AssetsSHA256 {
 		return plan, errors.New("externally authorized asset inventory mismatch")
@@ -590,11 +627,12 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 		return errors.New("PREFLIGHT HOLD: publication plan binding mismatch")
 	}
 	a := plan.Authorization
-	if err := verifySupply(dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256, nil); err != nil {
+	assets, err := verifiedPublicationAssets(dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256)
+	if err != nil {
 		return fmt.Errorf("PREFLIGHT HOLD: %w", err)
 	}
-	assets, err := publicationAssets(dir)
-	if err != nil || !reflect.DeepEqual(assets, plan.Assets) {
+	encodedAssets, err := supplyJSON(assets)
+	if err != nil || supplyDigest(encodedAssets) != a.AssetsSHA256 || !reflect.DeepEqual(assets, plan.Assets) {
 		return errors.New("PREFLIGHT HOLD: frozen asset inventory changed")
 	}
 	root, err := supplyOpen(dir)
@@ -661,7 +699,9 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 			_ = file.Close()
 			return err
 		}
-		err = p.Upload(ctx, id, asset, io.LimitReader(file, asset.Size))
+		stream := newPublicationTransfer(file, asset.Size)
+		err = p.Upload(ctx, id, asset, stream)
+		matches := stream.finish(asset.SHA256)
 		err = errors.Join(err, file.Close())
 		if err != nil {
 			var status *publicationUploadHTTPError
@@ -669,6 +709,9 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 				return fmt.Errorf("HOLD: asset write failed or ambiguous (HTTP %d); no retry", status.statusCode)
 			}
 			return errors.New("HOLD: asset write failed or ambiguous; no retry")
+		}
+		if !matches {
+			return errors.New("HOLD: transferred bytes differ from the frozen asset")
 		}
 		transferred = append(transferred, asset)
 	}
@@ -813,10 +856,7 @@ func runPublicationInventory(arguments []string) error {
 	if flags.NArg() != 0 || *dir == "" || *output == "" {
 		return errors.New("publication inventory requires dir, new output and no positional arguments")
 	}
-	if err := verifySupply(*dir, *value, *commit, *mh, *ih, nil); err != nil {
-		return err
-	}
-	assets, err := publicationAssets(*dir)
+	assets, err := verifiedPublicationAssets(*dir, *value, *commit, *mh, *ih)
 	if err != nil {
 		return err
 	}

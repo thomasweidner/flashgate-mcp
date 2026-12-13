@@ -32,7 +32,7 @@ func publicationFixture(t *testing.T) (string, publicationPlan) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assets, err := publicationAssets(dir)
+	assets, err := publicationAssets(dir, mh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1411,7 +1411,7 @@ func TestPublicationDownloadCompleteOriginalBundle(t *testing.T) {
 	if err := g.downloadEvidence(context.Background(), a, destination); err != nil {
 		t.Fatal(err)
 	}
-	actual, err := publicationAssets(destination)
+	actual, err := publicationAssets(destination, a.ManifestSHA256)
 	if err != nil || !reflect.DeepEqual(actual, plan.Assets) {
 		t.Fatal("download changed original bundle", err)
 	}
@@ -1465,7 +1465,7 @@ func TestPublicationDownloadCompleteOriginalBundle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				actual, err := publicationAssets(dest)
+				actual, err := publicationAssets(dest, a.ManifestSHA256)
 				if err != nil || !reflect.DeepEqual(actual, plan.Assets) {
 					t.Fatal("redirect changed anchored four-target evidence", err)
 				}

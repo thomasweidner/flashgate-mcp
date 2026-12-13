@@ -1,5 +1,7 @@
 package fs
 
+import "unicode/utf8"
+
 // Stat returns filesystem metadata.
 func (f *LocalFileSystem) Stat(path string, admission ...func() error) (Metadata, error) {
 	f.effects.Lock()
@@ -41,8 +43,12 @@ func (f *LocalFileSystem) Stat(path string, admission ...func() error) (Metadata
 	if info == nil {
 		return Metadata{}, ErrNotFound
 	}
+	name := safePath.Base()
+	if !utf8.ValidString(name) {
+		return Metadata{}, ErrInvalidNameEncoding
+	}
 	return Metadata{
-		Name:  safePath.Base(),
+		Name:  name,
 		IsDir: info.IsDir(),
 		Size:  info.Size(),
 	}, nil

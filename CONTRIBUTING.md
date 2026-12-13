@@ -193,6 +193,12 @@ before activating the affected path.
 
 ## Efficiency requirements
 
+Bundle measured, contract-preserving improvements within the affected product
+area and validate them together. Assess small improvements by their value and
+cost in that area. Keep product performance targets and technical test
+watchdogs separate. Follow the [testing strategy](docs/testing.md#test-strategy)
+for fixture sizing and gate selection.
+
 New or changed tools must document and test:
 
 - tool-list and instruction size;
@@ -265,6 +271,10 @@ valid requirement or open task to its canonical public owner. Removing a
 report never closes a finding.
 
 Run `scripts/Test-DocumentationConsistency.ps1` for documentation changes and complete the manual checklist in [docs/documentation-quality-gate.md](docs/documentation-quality-gate.md). The automated gate does not replace validation of implementation and status claims against code, CI, reports, and Git history.
+
+Run the [pre-release consistency audit](docs/build-metadata.md#pre-release-consistency-audit)
+before a new regular release or prerelease. Resolve release-relevant
+findings before the authorized freeze.
 
 ## Validation
 

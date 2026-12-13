@@ -160,7 +160,8 @@ func checkNativeAuditListingPresence(t *testing.T, exclude bool) {
 	}
 	target := filepath.Join(root, "reserved", "record.txt")
 	writeTestFile(t, target, "protected")
-	writeTestFile(t, filepath.Join(root, "listed", "sibling.txt"), "sibling")
+	const admittedName = "sibling-\ufffd.txt"
+	writeTestFile(t, filepath.Join(root, "listed", admittedName), "sibling")
 	for name, destination := range map[string]string{
 		"linked.txt": filepath.Join("..", "reserved", "record.txt"),
 		"chain.txt":  "linked.txt",
@@ -196,7 +197,7 @@ func checkNativeAuditListingPresence(t *testing.T, exclude bool) {
 			}
 			stages = nil
 			entries, err := f.List("listed")
-			if err != nil || !slices.Equal(entries, []Entry{{Name: "sibling.txt", Size: 7}}) ||
+			if err != nil || !slices.Equal(entries, []Entry{{Name: admittedName, Size: 7}}) ||
 				!slices.Equal(stages, []string{"open"}) {
 				t.Fatalf("listing exposed a protected entry, failed, or acquired more than its directory: %v, %v, %v", entries, err, stages)
 			}

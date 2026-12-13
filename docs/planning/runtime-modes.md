@@ -121,7 +121,7 @@ Requirements:
 
 ### Automatic mode
 
-![Version 1.0 target. Auto mode prefers a compatible local endpoint. Only permitted conditions allow direct fallback and authorization or policy denial fails closed.](../../assets/diagrams/auto-fallback.svg)
+![Version 1.0 target. Auto uses direct STDIO only after confirmed managed-endpoint absence with explicit fallback policy. A present failing endpoint stays on the selected route.](../../assets/diagrams/auto-fallback.svg)
 
 ```text
 flashgate-mcp --mode auto
@@ -131,22 +131,25 @@ Version 1.0 discovery order:
 
 1. explicitly configured local endpoint;
 2. platform system-service endpoint;
-3. direct STDIO fallback when permitted and safe.
+3. direct STDIO only after confirmed managed-endpoint absence with the
+   explicit `direct-if-absent` policy.
 
 The proposed user-host endpoint may later be inserted before direct fallback.
 
-Safe fallback rules:
+The fallback policy values are `disabled` and `direct-if-absent`. A
+present endpoint stays selected even if the connection or request fails.
 
 | Condition | Version 1.0 behavior |
 |---|---|
-| No configured or present service endpoint | Direct STDIO fallback allowed |
-| Endpoint path/pipe absent | Direct STDIO fallback allowed unless managed mode is required |
+| Managed endpoint absence is positively established | Direct STDIO allowed only under `direct-if-absent` |
+| Absence is uncertain or the policy is `disabled` | Stop without starting direct STDIO |
 | Compatible endpoint accepts connection | Use proxy path |
 | Access denied or caller unauthorized | Fail closed; no direct fallback |
 | Service policy denies profile/root/capability | Return denial; no direct fallback |
 | Proxy/service protocol incompatible | Fail closed; no direct fallback |
-| Required managed endpoint is unhealthy | Fail closed unless an explicit administrator policy permits fallback |
-| Service installation/elevation would be required | Never install or elevate; use permitted direct fallback or fail |
+| Present endpoint is unhealthy, silent, overloaded or changed | Fail closed on the selected route |
+| Connection is lost after a mutation request | Report the actual known outcome or uncertainty. Do not retry automatically. |
+| Service installation/elevation would be required | Stop without installation, elevation, or a change of route |
 
 `auto` never triggers UAC, sudo, service installation, scheduled-task creation, or another state-changing privilege workflow.
 
@@ -324,15 +327,11 @@ Every request has:
 
 ### Root policy
 
-Illustrative service configuration:
-
-```toml
-[[roots]]
-id = "shared-projects"
-path = "/srv/flashgate/projects"
-execution_backend = "service-account"
-profile = "filesystem-write"
-```
+In the planned service model, an administrator assigns the named root
+`shared-projects` to an existing absolute data directory. The authorized
+service-account execution backend and caller policy are separate decisions.
+The [current configuration reference](../configuration.md#named-roots)
+describes the implemented named-root syntax.
 
 A future `user-worker` value is reserved but rejected as unsupported when enabled in Version 1.0. Tool input cannot select the backend.
 

@@ -107,6 +107,12 @@ Path validation is intentionally layered:
 
 The configured root must exist, pass policy, and resolve effectively to a directory when the server starts. This keeps root comparisons based on the effective filesystem location rather than only string-cleaned paths.
 
+The [native component check](adr/filesystem-abstraction.md#current-implementation)
+uses fresh metadata at each Windows policy-walk step. Component type and
+attributes come from the same observation for regular files and directories.
+Later root, link, parent, and object checks reestablish their own evidence
+before an effect or disclosure.
+
 ## SafePath
 
 `SafePath` represents a path that has passed validation.
@@ -232,6 +238,12 @@ Policy checks and link-identity snapshots use the same traversal order, includin
 root bootstrap chains. Snapshots retain the selected leaf entry separately from
 its resolved target chain so unlink and same-parent rename affect the leaf only.
 
+Windows link capture opens the current component with its existing
+no-follow metadata access. Only the directory bit is needed for an ordinary
+disk component. Reparse and other handles retain full metadata
+classification. Preparing the configured root's lexical components leaves
+effective-route, root identity and alias checks fresh at each validation.
+
 Native execution binds the root identity established at bootstrap. Linux
 uses `os.Root` for the opened root and requires `openat2` with `RESOLVE_BENEATH`,
 `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_XDEV` for
@@ -340,6 +352,23 @@ filesystem core stays protocol-independent. Expected failures return
 `isError:true` with only safe `category` and `message` text JSON. Unavailable
 tools return generic Invalid params. Unclassified I/O and invalid result
 contracts return generic Internal error.
+
+### Filesystem name projection
+
+The filesystem applies access, name and object policy, native identity checks,
+and applicable bounds before reporting an encoding failure. A directory scan
+still charges filtered entries and checks the directory binding again before
+releasing the result. If an admitted name cannot be represented losslessly
+as UTF-8, the listing fails as a whole. An admitted existing-path metadata
+result with an unrepresentable name also fails. Filtered entries retain
+their existing treatment, and denied or missing paths retain their existing
+outcomes.
+
+The typed result adapter independently checks projected names before
+serialization. The client receives one redacted `invalid_text_encoding`
+tool error without partial entries, metadata, native paths, or raw names.
+This check preserves valid Unicode names exactly and makes no filesystem
+changes. See the [filesystem decision](adr/filesystem-abstraction.md#filesystem-name-projection).
 
 ## Limits and Redaction
 
@@ -607,8 +636,9 @@ root, resource, risk, and execution controls before dispatch.
 
 The [BL-159 central decision](planning/implementation-contract.md#bl-159-central-authorization)
 uses the typed BL-236 transition for every productive operation. Direct STDIO
-registers its eight tools with the request-bound service and seals the
-master catalog. A trusted ingress assigns the authenticated principal to an
+binds eight filesystem operations and two named-root discovery definitions
+to the request-bound service and seals the master catalog. A trusted ingress
+assigns the authenticated principal to an
 immutable effective policy. The dispatcher requires that exact assignment for
 catalog binding and execution. Discovery and direct invocation use the
 validated composition for the request's typed routes and protocol revision.
@@ -959,6 +989,14 @@ Audit Required can deny a selected effect before it starts if durable evidence
 cannot be confirmed. Operation First reports degraded audit while existing
 root, identity, policy and native safety checks continue to apply.
 
+The [catalog audit decision](audit-lifecycle.md#catalog-denial-auditing)
+uses the bound request's correlation and a recorder shared by routes with
+the same trusted policy binding. Conflicting bindings prevent catalog
+composition. With auditing enabled, a lookup denied by the admitted catalog
+submits one bounded, redacted decision. The client receives the same generic
+error for unknown and unavailable tools. The decision omits the requested
+name, arguments, operands, and any selected backend identity.
+
 Version 1.0 audit defines bounded structured events with:
 
 - immutable event and correlation IDs;
@@ -1049,6 +1087,13 @@ existing executor and fresh exact approval, HOLD. See the publication contract
 for preflight, one-write and credential-free public readback requirements.
 Secrets must never appear in logs or evidence.
 
+The [leak report contract](artifact-verification.md#leak-report-versions)
+requires current archive reports to bind the exact ZIP or TAR.GZ and checksum
+bytes that were scanned. The scanner uses bounded regular-file reads and redacts
+private source labels. Candidate, Supply Chain and Publication independently
+verify the original bytes and report bindings. Standalone v1 reports establish
+the result for a single-file metadata scan.
+
 The publisher binds each remote write attempt to its authorized
 target and verified immutable VERSION/source-commit/artifact-hash identity.
 Reject release, tag, hash, asset, required-evidence and permission drift
@@ -1108,7 +1153,9 @@ verification remains mandatory.
 Historical normalization is a separate external boundary: independently verify
 original inventory/IDs/bytes/hashes, required identity bindings and provider state
 before separately authorized upload of new `SHA256SUMS` and exact deletion of
-36 existing additional v0.3.0 assets. Each is one-shot with fresh prestate and
+36 existing additional v0.3.0 assets. Historical v1 reports remain scoped to
+the independently anchored original plan and frozen inventory. This preserves
+the original scan claims and bytes. Each action is one-shot with fresh prestate and
 readback. Preserve the four original archive IDs/bytes, version/tag/source and
 prerelease identity; prove complete final five-asset inventory, digest/checksum
 and credential-free download parity. Missing evidence, drift, provider restrictions
@@ -1291,7 +1338,8 @@ The scanner leaves runtime authorization, audit and result redaction unchanged.
 
 The [supply-chain verifier](artifact-verification.md#native-supply-chain-evidence)
 checks externally anchored VERSION, source commit and index/manifest digests,
-complete four-target identity, original candidate checksums, source inventory and
+complete four-target identity, original archives and checksums, exact v2 report
+bytes and their digest claims, source inventory and
 canonical evidence bytes. Unknown, duplicate, extra, missing, swapped, linked,
 traversing or nonregular evidence fails closed. Generated documents, carried candidate reports and
 source inputs are leak-scanned before upload. Caller-controlled evidence roots

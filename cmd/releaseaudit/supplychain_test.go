@@ -112,7 +112,7 @@ func TestSupplyFixtureVersionChange(t *testing.T) {
 			dir, path, manifest := candidateVersionFixture(t, value)
 			source := supplyVersionSourceFixture(t, manifest.Version)
 			out := filepath.Join(t.TempDir(), "evidence")
-			if err := generateSupply(source, dir, out, supplyTestTime, manifest, nil, nil); err != nil {
+			if err := generateSupplyFixture(t, source, dir, out, manifest); err != nil {
 				t.Fatal("matching changed version rejected:", err)
 			}
 			manifestHash, err := hashFile(path)
@@ -131,7 +131,7 @@ func TestSupplyFixtureVersionChange(t *testing.T) {
 			}
 			writeCandidateFixture(t, source, "VERSION", "0.3.0\n")
 			parent := t.TempDir()
-			if err := generateSupply(source, dir, filepath.Join(parent, "rejected"), supplyTestTime, manifest, nil, nil); err == nil || !strings.Contains(err.Error(), "source VERSION mismatch") {
+			if err := generateSupplyFixture(t, source, dir, filepath.Join(parent, "rejected"), manifest); err == nil || !strings.Contains(err.Error(), "source VERSION mismatch") {
 				t.Fatalf("mismatched source version did not fail closed: %v", err)
 			}
 			entries, err := os.ReadDir(parent)
@@ -142,11 +142,20 @@ func TestSupplyFixtureVersionChange(t *testing.T) {
 	}
 }
 
+func generateSupplyFixture(t *testing.T, source, candidate, destination string, manifest candidateManifest) error {
+	t.Helper()
+	anchor, err := hashFile(filepath.Join(candidate, "candidate-manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return generateSupply(source, candidate, destination, supplyTestTime, manifest, anchor, nil, nil)
+}
+
 func supplyFixture(t *testing.T) (string, string, string, candidateManifest) {
 	t.Helper()
 	dir, manifestPath, manifest := candidateFixture(t)
 	out := filepath.Join(t.TempDir(), "evidence")
-	if err := generateSupply(supplySourceFixture(t), dir, out, supplyTestTime, manifest, nil, nil); err != nil {
+	if err := generateSupplyFixture(t, supplySourceFixture(t), dir, out, manifest); err != nil {
 		t.Fatal(err)
 	}
 	manifestHash, err := hashFile(manifestPath)
@@ -161,11 +170,20 @@ func supplyFixture(t *testing.T) (string, string, string, candidateManifest) {
 }
 
 func TestSupplyDeterminismAndSPDX(t *testing.T) {
-	dir, _, manifest := candidateFixture(t)
+	dir, manifestPath, manifest := candidateFixture(t)
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Preserve the anchored source bytes even when equivalent JSON can be serialized differently.
+	manifestBytes = append(manifestBytes, '\n')
+	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	source := supplySourceFixture(t)
 	outputs := []string{filepath.Join(t.TempDir(), "one"), filepath.Join(t.TempDir(), "two")}
 	for _, out := range outputs {
-		if err := generateSupply(source, dir, out, supplyTestTime, manifest, nil, nil); err != nil {
+		if err := generateSupply(source, dir, out, supplyTestTime, manifest, supplyDigest(manifestBytes), nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -273,7 +291,7 @@ func TestSupplyDeterminismAndSPDX(t *testing.T) {
 			t.Fatal("candidate bytes changed", name, err)
 		}
 	}
-	if err := generateSupply(source, dir, outputs[0], supplyTestTime, manifest, nil, nil); err == nil {
+	if err := generateSupplyFixture(t, source, dir, outputs[0], manifest); err == nil {
 		t.Fatal("existing immutable evidence accepted")
 	}
 }
@@ -489,6 +507,12 @@ func TestSupplyFailClosed(t *testing.T) {
 		"artifact drift": func(t *testing.T, d string) {
 			writeCandidateFixture(t, filepath.Join(d, "candidate"), "flashgate-mcp_0.3.0_linux_x64.tar.gz", "bad")
 		},
+		"checksum drift": func(t *testing.T, d string) {
+			writeCandidateFixture(t, filepath.Join(d, "candidate"), c.Records[0].Checksum, "changed checksum\n")
+		},
+		"leak report drift": func(t *testing.T, d string) {
+			writeCandidateFixture(t, filepath.Join(d, "candidate"), c.Records[0].LeakReport, "{}\n")
+		},
 		"nonregular": func(t *testing.T, d string) {
 			p := filepath.Join(d, sbomName)
 			if err := os.Remove(p); err != nil {
@@ -504,8 +528,15 @@ func TestSupplyFailClosed(t *testing.T) {
 			d := copyFixture(t)
 			mutate(t, d)
 			assertMutation(t, d)
-			if err := verifySupply(d, c.Version, c.SourceCommitSHA, m, i, nil); err == nil {
+			err := verifySupply(d, c.Version, c.SourceCommitSHA, m, i, nil)
+			if err == nil {
 				t.Fatal("unsafe evidence accepted")
+			}
+			switch name {
+			case "artifact drift", "checksum drift", "leak report drift":
+				if err.Error() != "carried candidate original digest mismatch" {
+					t.Fatalf("want independent original digest rejection, got %v", err)
+				}
 			}
 		})
 	}
@@ -820,9 +851,14 @@ func TestSupplyBoundedReadsAndStreamCopy(t *testing.T) {
 }
 
 func TestSupplyGenerationFailureVisibility(t *testing.T) {
-	for _, failure := range []string{"incomplete matrix", "source mismatch", "leak", "bad time", "nonregular candidate"} {
+	for _, failure := range []string{"incomplete matrix", "source mismatch", "leak", "bad time", "nonregular candidate", "manifest bytes drift"} {
 		t.Run(failure, func(t *testing.T) {
-			dir, _, manifest := candidateFixture(t)
+			dir, manifestPath, manifest := candidateFixture(t)
+			original, err := os.ReadFile(manifestPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			anchor := supplyDigest(original)
 			source := supplySourceFixture(t)
 			parent := t.TempDir()
 			out := filepath.Join(parent, "evidence")
@@ -837,6 +873,10 @@ func TestSupplyGenerationFailureVisibility(t *testing.T) {
 				forbidden = []string{"flashgate-releaseaudit"}
 			case "bad time":
 				timestamp = "not-a-time"
+			case "manifest bytes drift":
+				if err := os.WriteFile(manifestPath, append(original, '\n'), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			case "nonregular candidate":
 				p := filepath.Join(dir, manifest.Records[0].Archive)
 				if err := os.Remove(p); err != nil {
@@ -846,8 +886,12 @@ func TestSupplyGenerationFailureVisibility(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := generateSupply(source, dir, out, timestamp, manifest, nil, forbidden); err == nil {
+			err = generateSupply(source, dir, out, timestamp, manifest, anchor, nil, forbidden)
+			if err == nil {
 				t.Fatal("failed evidence became visible")
+			}
+			if failure == "manifest bytes drift" && err.Error() != "candidate manifest anchor mismatch" {
+				t.Fatalf("want anchored manifest rejection, got %v", err)
 			}
 			entries, err := os.ReadDir(parent)
 			if err != nil || len(entries) != 0 {
@@ -865,7 +909,7 @@ func TestSupplyRejectsCandidateOutputOverlap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, out := range []string{dir, filepath.Join(dir, "evidence"), filepath.Dir(dir)} {
-		if err := generateSupply(source, dir, out, supplyTestTime, manifest, nil, nil); err == nil {
+		if err := generateSupplyFixture(t, source, dir, out, manifest); err == nil {
 			t.Fatal("candidate overlap accepted", out)
 		}
 	}

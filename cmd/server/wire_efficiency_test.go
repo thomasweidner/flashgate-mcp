@@ -720,6 +720,12 @@ func TestMCPConformanceWireEfficiencyGateMutations(t *testing.T) {
 		{"missing error wire fixture", "missing fixture", nil, wireGateMutation{cases: func(rows []serverWireCase) []serverWireCase {
 			return removeWireCase(rows, "read_file", "invalid_text_encoding")
 		}}},
+		{"missing directory name error fixture", "missing fixture", nil, wireGateMutation{cases: func(rows []serverWireCase) []serverWireCase {
+			return removeWireCase(rows, "list_directory", "invalid_text_encoding")
+		}}},
+		{"missing stat name error fixture", "missing fixture", nil, wireGateMutation{cases: func(rows []serverWireCase) []serverWireCase {
+			return removeWireCase(rows, "get_path_info", "invalid_text_encoding")
+		}}},
 		{"missing overwrite fixture", "missing fixture", nil, wireGateMutation{cases: func(rows []serverWireCase) []serverWireCase {
 			return removeWireCase(rows, "copy_path", "overwrite")
 		}}},

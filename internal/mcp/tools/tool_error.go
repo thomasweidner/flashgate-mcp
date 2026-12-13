@@ -69,6 +69,8 @@ func classifyFilesystemError(err error) filesystemErrorCategory {
 		return categoryUnsupportedOperation
 	case errors.Is(err, fs.ErrFileTooLarge), errors.Is(err, fs.ErrLimitExceeded):
 		return categoryLimitExceeded
+	case errors.Is(err, fs.ErrInvalidNameEncoding):
+		return categoryInvalidTextEncoding
 	default:
 		return categoryUnknown
 	}

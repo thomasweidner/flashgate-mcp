@@ -137,6 +137,61 @@ func TestPublicationChecksumRecordNegatives(t *testing.T) {
 	}
 }
 
+func TestPublicationProjectionRequiresBoundOriginals(t *testing.T) {
+	dir, plan := publicationFixture(t)
+	anchor := plan.Authorization.ManifestSHA256
+	if _, err := publicationAssets(dir, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("projection accepted an unrelated manifest anchor")
+	}
+	archive, checksum, _, _, leak := candidateNames(plan.Authorization.Version, candidateTargets[0])
+	for _, name := range []string{archive, checksum, leak} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(dir, "candidate", name)
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.WriteFile(path, original, 0o600); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := os.WriteFile(path, append(bytes.Clone(original), '\n'), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := publicationAssets(dir, anchor); err == nil {
+				t.Fatal("projection accepted original byte drift")
+			}
+		})
+	}
+	if _, err := publicationAssets(dir, anchor); err != nil {
+		t.Fatalf("unchanged originals rejected: %v", err)
+	}
+}
+
+func TestPublicationTransferMatchesConsumedBytes(t *testing.T) {
+	const original = "bound bytes"
+	expected := supplyDigest([]byte(original))
+	for _, test := range []struct {
+		name, input string
+		want        bool
+	}{
+		{"complete", original, true},
+		{"partial", original[:5], false},
+		{"different", "other bytes", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			transfer := newPublicationTransfer(strings.NewReader(test.input), int64(len(original)))
+			if _, err := io.Copy(io.Discard, transfer); err != nil {
+				t.Fatal(err)
+			}
+			if got := transfer.finish(expected); got != test.want {
+				t.Fatalf("digest match = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
 func TestPublicationMandatoryGitHubDigest(t *testing.T) {
 	plan := publicationUnitPlan(t)
 	asset := plan.Assets[0]

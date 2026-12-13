@@ -1,11 +1,15 @@
 package revision
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
+	"github.com/thomasweidner/flashgate-mcp/internal/resource"
 )
 
 func TestCompletionOverheadUsesActualWireFields(t *testing.T) {
@@ -102,5 +106,50 @@ func TestCompleteDoesNotMutateDomainResult(t *testing.T) {
 	wire := result.(map[string]json.RawMessage)
 	if string(wire["resultType"]) != `"complete"` || string(wire["ttlMs"]) != `0` || string(wire["cacheScope"]) != `"private"` {
 		t.Fatalf("missing stateless fields: %#v", wire)
+	}
+}
+
+func TestCompletePreservesLargeBoundedStructuredResult(t *testing.T) {
+	type entry struct {
+		Name  string `json:"name"`
+		Size  int    `json:"size"`
+		IsDir bool   `json:"is_dir"`
+	}
+	listing := struct {
+		Entries []entry `json:"entries"`
+	}{Entries: make([]entry, 40_000)}
+	for index := range listing.Entries {
+		listing.Entries[index] = entry{Name: "record-" + strconv.Itoa(index), Size: index}
+	}
+	want, err := json.Marshal(listing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domain := protocol.CallToolResult{
+		Content:           []protocol.ContentBlock{protocol.NewTextContent("Directory entries")},
+		StructuredContent: want,
+	}
+	body, err := json.Marshal(domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := int64(len(body)) + CompletionOverhead("tools/call", "flashgate", "test")
+	ctx := resource.WithWireResultLimit(context.Background(), limit)
+	result, rpcErr := CompleteContext(ctx, domain, "tools/call", "flashgate", "test")
+	if rpcErr != nil {
+		t.Fatal(rpcErr)
+	}
+	wire := result.(map[string]json.RawMessage)
+	if !bytes.Equal(wire["structuredContent"], want) || string(wire["resultType"]) != `"complete"` {
+		t.Fatal("completion changed the structured result or its result class")
+	}
+	encoded, err := json.Marshal(wire)
+	if err != nil || int64(len(encoded)) != limit {
+		t.Fatalf("completed result length %d does not match budget %d: %v", len(encoded), limit, err)
+	}
+
+	tight := resource.WithWireResultLimit(context.Background(), int64(len(body)-1))
+	if _, rpcErr := CompleteContext(tight, domain, "tools/call", "flashgate", "test"); rpcErr == nil {
+		t.Fatal("over-budget result was accepted")
 	}
 }

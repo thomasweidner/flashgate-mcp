@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/wiretrace"
 )
 
@@ -47,6 +48,19 @@ func encodeResultObject(ctx context.Context, object resultObject, kind PayloadKi
 	}
 	if !fits {
 		return nil, errToolResultLimit
+	}
+	// Refuse lossy names from a filesystem implementation before JSON encoding.
+	switch value := object.(type) {
+	case listDirectoryResult:
+		for _, entry := range value.Entries {
+			if !utf8.ValidString(entry.Name) {
+				return nil, mapFilesystemError(fs.ErrInvalidNameEncoding)
+			}
+		}
+	case getPathInfoExistingResult:
+		if !utf8.ValidString(value.Name) {
+			return nil, mapFilesystemError(fs.ErrInvalidNameEncoding)
+		}
 	}
 	encoded, err := wiretrace.Marshal(ctx, object)
 	if err != nil {
@@ -121,7 +135,10 @@ func consumeResultString(remaining *int, value string) bool {
 	}
 	*remaining -= len(value) + 2
 	for len(value) > 0 {
-		char, width := utf8.DecodeRuneInString(value)
+		char, width := rune(value[0]), 1
+		if char >= utf8.RuneSelf {
+			char, width = utf8.DecodeRuneInString(value)
+		}
 		switch {
 		case char == utf8.RuneError && width == 1:
 			*remaining -= len(invalidUTF8JSON) - 1
@@ -144,6 +161,9 @@ func consumeResultString(remaining *int, value string) bool {
 func boolSize(value bool) int { return len(strconv.FormatBool(value)) }
 
 func decimalSize(value int64) int {
+	if uint64(value) < 10 {
+		return 1
+	}
 	var scratch [20]byte
 	return len(strconv.AppendInt(scratch[:0], value, 10))
 }

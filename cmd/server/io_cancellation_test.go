@@ -11,13 +11,21 @@ import (
 
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
 func TestFilesystemCancellationWireBeforeAuthorization(t *testing.T) {
-	registry, _, root := mcpEffectiveRegistry(t, false, 1024, fs.DefaultLimits(), protocol.ProtocolVersion)
+	for _, version := range []string{protocol.ProtocolVersion, revision.Stateless} {
+		t.Run(version, func(t *testing.T) { testFilesystemCancellationBeforeAuthorization(t, version) })
+	}
+}
+
+func testFilesystemCancellationBeforeAuthorization(t *testing.T, version string) {
+	t.Helper()
+	registry, _, root := mcpEffectiveRegistry(t, false, 1024, fs.DefaultLimits(), version)
 	call := tools.NewCallHandler(registry)
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -39,7 +47,7 @@ func TestFilesystemCancellationWireBeforeAuthorization(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				ctx := handlers.Context{Context: tt.ctx, ProtocolVersion: protocol.ProtocolVersion}
+				ctx := handlers.Context{Context: tt.ctx, ProtocolVersion: version}
 				result, rpcErr := call.Handle(ctx, params)
 				if rpcErr != nil {
 					t.Fatalf("unexpected JSON-RPC error: %v", rpcErr)

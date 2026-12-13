@@ -158,6 +158,11 @@
       "group": "all",
       "contract": "result/not_found"
     },
+    "tools/call/list_directory/error/invalid_text_encoding": {
+      "class": "error",
+      "group": "all",
+      "contract": "result/invalid_text_encoding"
+    },
     "tools/call/list_directory/error/limit_exceeded": {
       "class": "error",
       "group": "all",
@@ -202,6 +207,11 @@
       "class": "error",
       "group": "all",
       "contract": "result/access_denied"
+    },
+    "tools/call/get_path_info/error/invalid_text_encoding": {
+      "class": "error",
+      "group": "all",
+      "contract": "result/invalid_text_encoding"
     },
     "tools/call/write_file/error/invalid_arguments": {
       "class": "error",

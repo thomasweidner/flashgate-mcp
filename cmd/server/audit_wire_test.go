@@ -21,13 +21,17 @@ import (
 )
 
 func TestProductionAuditFailurePolicy(t *testing.T) {
-	testProductionAuditFailurePolicy(t, nil)
+	testProductionAuditFailurePolicy(t, nil, execution.MCP20251125)
+}
+
+func TestStatelessAuditFailurePolicy(t *testing.T) {
+	testProductionAuditFailurePolicy(t, nil, execution.MCP20260728)
 }
 
 func TestAnnotationAuthorizationAuditFailurePolicy(t *testing.T) {
 	for _, treatment := range annotationWireTreatments() {
 		if treatment.full {
-			t.Run(treatment.name, func(t *testing.T) { testProductionAuditFailurePolicy(t, &treatment.data) })
+			t.Run(treatment.name, func(t *testing.T) { testProductionAuditFailurePolicy(t, &treatment.data, execution.MCP20251125) })
 		}
 	}
 }
@@ -100,7 +104,7 @@ func testAnnotationAuthorizationAuditPriority(t *testing.T, metadata *annotation
 	}
 }
 
-func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMetadata) {
+func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMetadata, version execution.Protocol) {
 	t.Helper()
 	for _, tc := range []struct {
 		mode     string
@@ -140,15 +144,24 @@ func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMeta
 				t.Fatal(err)
 			}
 			defer lifecycle.stop()
-			if err := admitProfile(registry); err != nil {
+			if err := admitProfileForRevisions(registry, authorizationWirePolicy(version)); err != nil {
 				t.Fatal(err)
 			}
 			lifecycle.start()
-			route := mcptest.AuthorizationRoute{Tool: "write_file", Protocol: execution.MCP20251125}
+			route := mcptest.AuthorizationRoute{Tool: "write_file", Protocol: version}
 			arguments := json.RawMessage(`{"root_id":"work","path":"write.txt","content":"product-payload-sentinel"}`)
 			var observed mcpObservedExecution
 			response := wireAuthorizationCall(t, observed.context(t.Context()), registry, route, arguments, metadata)
-			result, err := mcptest.DecodeCallToolResult(response["result"])
+			raw := response["result"]
+			if version == execution.MCP20260728 {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &fields); err != nil {
+					t.Fatal(err)
+				}
+				mcpCheckRevisionResult(t, fields, string(version), false)
+				raw = mcpResultEnvelope(t, fields)
+			}
+			result, err := mcptest.DecodeCallToolResult(raw)
 			denied := tc.required && !tc.healthy
 			if err != nil || result.IsError != denied {
 				t.Fatalf("unexpected execution result: %s (%v)", response["result"], err)

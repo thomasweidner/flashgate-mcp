@@ -145,8 +145,9 @@ func uploadIdentity(step string) (string, string, string, error) {
 }
 
 func candidateUploadIdentity(contents, step string) (string, string, string, error) {
-	if !strings.Contains(step, "          path: build/candidate-bundle/\n") {
-		return "", "", "", fmt.Errorf("candidate upload does not bind the verified bundle")
+	container, archivePath, checksumPath, err := uploadIdentity(step)
+	if err != nil {
+		return "", "", "", err
 	}
 	bind, err := namedWorkflowStep(contents, "Bind verified candidate record")
 	if err != nil {
@@ -168,14 +169,9 @@ func candidateUploadIdentity(contents, step string) (string, string, string, err
 	if archive == "" {
 		return "", "", "", fmt.Errorf("candidate bundle archive name missing")
 	}
-	var container string
-	for _, line := range strings.Split(step, "\n") {
-		if strings.HasPrefix(line, "          name: ") {
-			container = strings.TrimPrefix(line, "          name: ")
-		}
-	}
-	if container == "" {
-		return "", "", "", fmt.Errorf("candidate upload name missing")
+	const bundle = "build/candidate-bundle/"
+	if archivePath != bundle+archive || checksumPath != bundle+archive+".sha256" {
+		return "", "", "", fmt.Errorf("candidate upload paths do not match the bound archive and checksum")
 	}
 	return container, archive, archive + ".sha256", nil
 }
@@ -373,6 +369,13 @@ func TestWorkflowMatrixAndNameMutations(t *testing.T) {
 			uploadName := "          name: flashgate-mcp-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}-${{ matrix.public_arch }}"
 			if workflow.kind == "candidate" {
 				uploadName = "          name: candidate-target-${{ needs.prepare.outputs.source_commit }}-${{ matrix.platform }}-${{ matrix.public_arch }}-${{ github.run_id }}-${{ github.run_attempt }}"
+				uploadStart := strings.Index(contents, "      - name: Upload validated candidate artifact\n")
+				if uploadStart < 0 {
+					t.Fatal("candidate upload step missing before mutation")
+				}
+				prefix, upload := contents[:uploadStart], contents[uploadStart:]
+				mutations["wrong-candidate-bundle"] = prefix + strings.Replace(upload, "build/candidate-bundle/flashgate-mcp_", "build/candidate-other/flashgate-mcp_", 1)
+				mutations["wrong-candidate-checksum"] = prefix + strings.Replace(upload, "}.sha256\n", "}-wrong.sha256\n", 1)
 			}
 			mutations["wrong-upload-name"] = strings.Replace(contents, uploadName, uploadName+"-wrong", 1)
 			mutations["wrong-summary-archive"] = strings.Replace(contents, "- Archive: \\`", "- Archive: \\`wrong-", 1)

@@ -31,11 +31,15 @@ under your OS account, needs no interpreter runtime and accepts local STDIO
 connections from compatible MCP clients. Bounded work and compact catalogs and
 responses keep tool calls focused on the data they need.
 
-> **Online guide for the v0.4.0 package.** Open the
-> [versioned documentation](https://github.com/thomasweidner/flashgate-mcp/tree/v0.4.0/docs)
-> or the [v0.4.0 release notes](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0)
-> if you opened this README from an extracted archive. The full guide is on
-> GitHub.
+> **Current public release: v0.4.0**
+>
+> [Download](#download-and-verify) ·
+> [Release notes](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0) ·
+> [Release documentation](https://github.com/thomasweidner/flashgate-mcp/tree/v0.4.0/docs)
+>
+> **Development documentation** includes unreleased changes. Use the
+> documentation for your installed version when configuring FlashGate or
+> calling its tools.
 
 ## Contents
 
@@ -96,8 +100,8 @@ does not authenticate its publisher.
 1. Download the matching archive and checksum file.
 2. Verify and extract into a new directory you own, outside the data root.
    Follow the [Windows quickstart](#windows-quickstart) or the [Linux quickstart](#linux-quickstart).
-3. [Configure one small read-only data root](docs/client-setup.md#configure-a-read-only-root).
-   For a first test, choose a directory with a harmless `hello.txt` file.
+3. [Configure one small read-only data root](#configure-the-v040-data-root).
+   For a first test, choose a directory with a short UTF-8 `README.md` file.
 4. [Connect your client](#connect-your-mcp-client) and [list the root](#try-your-first-task).
 
 ### Windows quickstart
@@ -111,7 +115,26 @@ and continue after `Quickstart checks passed.` Keep the resulting absolute
 Use the [Linux block](docs/client-setup.md#linux-verification-and-extraction)
 and continue after `Quickstart checks passed.` Keep the resulting absolute
 `flashgate-mcp` path. The Linux backend needs kernel support for `openat2`
-and a suitable native filesystem. See the [root prerequisites](docs/client-setup.md#prerequisites).
+and a suitable native filesystem. See the
+[v0.4.0 prerequisites](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#prerequisites).
+
+### Configure the v0.4.0 data root
+
+Save this UTF-8 TOML in a trusted configuration file outside the data root.
+Use an existing data directory. On Linux, run `pwd -P` from that directory
+and use its absolute path in the configuration.
+
+```toml
+[files]
+default_id = "work"
+
+[files.work]
+path = 'C:\FlashGateData\ReadOnlyRoot'
+```
+
+Omitting `profiles.active` selects the read-only profile. The
+[v0.4.0 STDIO launch contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract)
+describes trusted default paths and the `--config` option.
 
 ## Connect your MCP client
 
@@ -138,18 +161,17 @@ explicit file. Preserve unrelated client settings when adding FlashGate.
 Look for a `list_directory` call with `{"root_id":"work","path":"."}` and
 check that the result matches the visible contents of your test directory. A
 client may prefix tool names with the server name. The read-only configuration
-exposes five tools. See the [first-task checks](docs/client-setup.md#acceptance-checks)
-for the expected catalog, a file-read example and troubleshooting links.
+exposes five tools. Then ask the client to read the test file using
+`read_file` with these v0.4.0 arguments.
 
-If you are upgrading an existing deployment, update the paired TOML and
-client field names using the [identifier migration guide](docs/migration.md#public-identifier-cutover).
+```json
+{"root_id":"work","path":"README.md","maxBytes":4096}
+```
 
-To inspect local readiness without starting the MCP server, run
-`flashgate-mcp check`. Add `--json` for structured output or
-`--config <absolute-path>` to select a trusted configuration. The separately
-requested `check --active files` exercise uses test objects in the selected
-configured roots. See [runtime diagnostics](docs/configuration.md#runtime-diagnostics)
-for root selection, execution rights and exit codes.
+Compare the returned text with the original file. See the
+[v0.4.0 acceptance checks](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#acceptance-checks)
+and [read tool contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/tools.md#read_file)
+for the expected results.
 
 ## Security by design
 
@@ -184,6 +206,25 @@ processes, typed command execution and system information. The
 [roadmap](docs/roadmap.md) also tracks planned jobs and local service modes.
 
 ## Documentation and roadmap
+
+### v0.4.0 package
+
+Use the [versioned client setup](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract),
+[runtime configuration](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/configuration.md),
+and [tool reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/tools.md).
+
+### Development branch
+
+This documentation covers the current source, including unreleased changes.
+The [identifier migration guide](docs/migration.md#public-identifier-cutover)
+applies when moving to a build that includes the cutover.
+
+Current development builds can inspect local readiness with the unreleased
+`flashgate-mcp check` command. Add `--json` for structured output or
+`--config <absolute-path>` to select a trusted configuration. The separately
+requested `check --active files` exercise uses test objects in the selected
+configured roots. See [runtime diagnostics](docs/configuration.md#runtime-diagnostics)
+for root selection, execution rights and exit codes.
 
 | Topic | Start here |
 | --- | --- |

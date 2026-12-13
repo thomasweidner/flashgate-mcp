@@ -51,15 +51,32 @@ type normalizationProvider interface {
 	DeleteAsset(context.Context, int64) error
 }
 
+// This report contract is confined to the exact historical publication
+// inventory. Current publications use verifyCandidateLeakReport directly.
+func verifyNormalizationLeakReport(data []byte, archive, archiveHash, checksumHash string) error {
+	var report leakReport
+	if err := strictCandidateBytes(data, &report); err != nil {
+		return err
+	}
+	if report.Schema == archiveLeakSchema {
+		return verifyCandidateLeakReport(data, archive, archiveHash, checksumHash)
+	}
+	if report.Schema != "flashgate-release-leak-scan/v1" || report.Status != "PASS" || report.Artifact != archive ||
+		report.ScannedEntries < 1 || len(report.Findings) != 0 || len(report.Errors) != 0 ||
+		report.ArchiveSHA256 != "" || report.ChecksumSHA256 != "" {
+		return errors.New("historical leak evidence mismatch")
+	}
+	return nil
+}
+
 func normalizationOriginal(dir string, original publicationPlan, anchor string) ([]publicationAsset, []publicationAsset, error) {
 	data, err := supplyJSON(original)
 	if err != nil || !hashPattern.MatchString(anchor) || supplyDigest(data) != anchor || original.Schema != "flashgate-publication-manifest/v1" || original.Authorization.Schema != publicationAuthorizationV1 || original.Authorization.Version != "0.3.0" || original.Tag != "v0.3.0" || original.Tag != "v"+original.Authorization.Version || validatePublicationAuthorization(original.Authorization) != nil || !hashPattern.MatchString(original.AuthorizationSHA256) || supplyDigest([]byte(original.Notes)) != original.Authorization.NotesSHA256 {
 		return nil, nil, errors.New("original v0.3.0 publication binding required")
 	}
 	a := original.Authorization
-	if err := verifySupply(dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256, nil); err != nil {
-		return nil, nil, err
-	}
+	// The independently anchored original plan is the inventory authority for
+	// this historical operation. Recheck every original size and digest.
 	legacy, err := publicationEvidenceAssets(dir)
 	if err != nil {
 		return nil, nil, err
@@ -68,8 +85,59 @@ func normalizationOriginal(dir string, original publicationPlan, anchor string) 
 	if err != nil || len(legacy) != 39 || !reflect.DeepEqual(legacy, original.Assets) || supplyDigest(encoded) != a.AssetsSHA256 {
 		return nil, nil, errors.New("original complete 40-asset evidence unavailable or changed")
 	}
+	byPath := make(map[string]publicationAsset, len(legacy))
+	for _, asset := range legacy {
+		byPath[asset.Path] = asset
+	}
+	if byPath[publicationCandidateManifest].SHA256 != a.ManifestSHA256 || byPath[supplyIndexName].SHA256 != a.IndexSHA256 {
+		return nil, nil, errors.New("original manifest or index anchor mismatch")
+	}
+	root, err := supplyOpen(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	manifest, err := readPublicationCandidate(root, a.ManifestSHA256)
+	if err != nil {
+		return nil, nil, err
+	}
+	if manifest.Version != a.Version || manifest.SourceCommitSHA != a.SourceCommit {
+		return nil, nil, errors.New("historical candidate identity mismatch")
+	}
+	indexBytes, err := supplyRead(root, supplyIndexName)
+	if err != nil {
+		return nil, nil, err
+	}
+	var index supplyIndex
+	if supplyDigest(indexBytes) != a.IndexSHA256 || strictCandidateBytes(indexBytes, &index) != nil ||
+		index.Schema != supplySchema || index.ContractVersion != supplyContract || index.Version != a.Version ||
+		index.SourceCommitSHA != a.SourceCommit || index.Candidate != (supplyFile{publicationCandidateManifest, a.ManifestSHA256}) ||
+		index.SigningStatus != "unsigned" || len(index.Targets) != len(manifest.Records) {
+		return nil, nil, errors.New("historical supply-chain identity mismatch")
+	}
+	archives := make([]publicationAsset, 0, len(manifest.Records))
+	for i, record := range manifest.Records {
+		archive := byPath["candidate/"+record.Archive]
+		if archive.Name != record.Archive || archive.Size < 1 || archive.SHA256 != record.ArtifactSHA256 ||
+			byPath["candidate/"+record.Checksum].SHA256 != record.ChecksumSHA256 ||
+			byPath["candidate/"+record.LeakReport].SHA256 != record.LeakSHA256 ||
+			byPath["candidate/"+record.VerificationEvidence].SHA256 != record.VerificationSHA256 ||
+			byPath["candidate/"+record.CompareReport].SHA256 != record.CompareSHA256 {
+			return nil, nil, errors.New("historical candidate original binding mismatch")
+		}
+		target := index.Targets[i]
+		if target.Platform != record.Platform || target.Architecture != record.Architecture ||
+			target.ArtifactSHA256 != record.ArtifactSHA256 || target.VerificationSHA256 != record.VerificationSHA256 ||
+			target.ReproductionSHA256 != record.CompareSHA256 {
+			return nil, nil, errors.New("historical target index binding mismatch")
+		}
+		if err := verifyPublicationArchiveEvidence(root, record, archive.SHA256, verifyNormalizationLeakReport); err != nil {
+			return nil, nil, err
+		}
+		archives = append(archives, archive)
+	}
 	legacy = append(legacy, publicationAsset{"publication-manifest.json", "", int64(len(data)), anchor})
-	projected, err := publicationAssets(dir)
+	projected, err := publicationDistributionAssets(archives)
 	return legacy, projected, err
 }
 
@@ -122,20 +190,20 @@ func prepareNormalization(ctx context.Context, p publicationProvider, dir string
 	return plan, nil
 }
 
-func validateNormalization(dir string, plan normalizationPlan) error {
+func validateNormalization(dir string, plan normalizationPlan) ([]publicationAsset, error) {
 	legacy, projected, err := normalizationOriginal(dir, plan.Original, plan.OriginalSHA256)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if plan.Schema != normalizationSchema || plan.ReleaseID < 1 || len(plan.OriginalAssets) != 40 || len(plan.Retain) != 4 || len(plan.Delete) != 36 {
-		return errors.New("invalid normalization scope")
+		return nil, errors.New("invalid normalization scope")
 	}
 	byName := map[string]normalizationAsset{}
 	ids := map[int64]bool{}
 	previous := ""
 	for _, a := range plan.OriginalAssets {
 		if a.ID < 1 || ids[a.ID] || a.Asset.Name <= previous {
-			return errors.New("duplicate, unsafe or unordered original identity")
+			return nil, errors.New("duplicate, unsafe or unordered original identity")
 		}
 		byName[a.Asset.Name] = a
 		ids[a.ID] = true
@@ -151,13 +219,13 @@ func validateNormalization(dir string, plan normalizationPlan) error {
 		}
 	}
 	if plan.Checksum != checksum {
-		return errors.New("normalization checksum binding changed")
+		return nil, errors.New("normalization checksum binding changed")
 	}
 	var retain, remove []normalizationAsset
 	for _, expected := range legacy {
 		actual, ok := byName[expected.Name]
 		if !ok || actual.Asset != expected {
-			return errors.New("original asset hash/size/path identity changed")
+			return nil, errors.New("original asset hash/size/path identity changed")
 		}
 		if keep[expected.Name] {
 			retain = append(retain, actual)
@@ -168,9 +236,9 @@ func validateNormalization(dir string, plan normalizationPlan) error {
 	sort.Slice(retain, func(i, j int) bool { return retain[i].Asset.Name < retain[j].Asset.Name })
 	sort.Slice(remove, func(i, j int) bool { return remove[i].Asset.Name < remove[j].Asset.Name })
 	if !reflect.DeepEqual(retain, plan.Retain) || !reflect.DeepEqual(remove, plan.Delete) {
-		return errors.New("retain/delete partition changed")
+		return nil, errors.New("retain/delete partition changed")
 	}
-	return nil
+	return projected, nil
 }
 
 // Returning a canonical complete snapshot lets a later human approval bind
@@ -222,7 +290,8 @@ func executeNormalization(ctx context.Context, p normalizationProvider, dir stri
 	if !hashPattern.MatchString(anchor) {
 		return errors.New("external authorization digest required")
 	}
-	if err := validateNormalization(dir, plan); err != nil {
+	projected, err := validateNormalization(dir, plan)
+	if err != nil {
 		return err
 	}
 	withChecksum := a.Action == normalizationDelete
@@ -240,16 +309,7 @@ func executeNormalization(ctx context.Context, p normalizationProvider, dir stri
 	}
 	defer func() { result = errors.Join(result, log.Close()) }()
 	if a.Action == normalizationUpload {
-		root, err := supplyOpen(dir)
-		if err != nil {
-			return err
-		}
-		defer root.Close()
-		assets, err := publicationAssets(dir)
-		if err != nil {
-			return err
-		}
-		reader, err := publicationAssetReader(root, plan.Checksum, assets)
+		reader, err := publicationChecksumReader(plan.Checksum, projected)
 		if err != nil {
 			return err
 		}
@@ -274,7 +334,7 @@ func executeNormalization(ctx context.Context, p normalizationProvider, dir stri
 	}
 	// Establish public availability and byte parity before any irreversible delete.
 	// Keep the final public readback too: either phase can fail independently.
-	if err := normalizationPublicReadback(ctx, p, dir, plan); err != nil {
+	if err := normalizationPublicReadback(ctx, p, plan, projected); err != nil {
 		return fmt.Errorf("HOLD before first asset deletion: %w", err)
 	}
 	if err := intent("NORMALIZATION_PUBLIC_READBACK", "VERIFIED_FIVE_ASSETS_BEFORE_DELETE", plan.ReleaseID); err != nil {
@@ -313,7 +373,7 @@ func executeNormalization(ctx context.Context, p normalizationProvider, dir stri
 			}
 		}
 	}
-	if err := normalizationPublicReadback(ctx, p, dir, plan); err != nil {
+	if err := normalizationPublicReadback(ctx, p, plan, projected); err != nil {
 		return fmt.Errorf("HOLD final public download: %w", err)
 	}
 	final, err := normalizationReadback(ctx, p, plan, plan.Retain, true)
@@ -330,11 +390,7 @@ func executeNormalization(ctx context.Context, p normalizationProvider, dir stri
 
 // Public reads use the existing credential-free provider route and independently
 // verified original archive/checksum hashes, both before deletion and at closure.
-func normalizationPublicReadback(ctx context.Context, p publicationProvider, dir string, plan normalizationPlan) error {
-	projected, err := publicationAssets(dir)
-	if err != nil {
-		return err
-	}
+func normalizationPublicReadback(ctx context.Context, p publicationProvider, plan normalizationPlan, projected []publicationAsset) error {
 	for _, asset := range projected {
 		stream, err := p.ReadPublicAsset(ctx, plan.Original, asset)
 		if err != nil {
@@ -351,7 +407,7 @@ func normalizationPublicReadback(ctx context.Context, p publicationProvider, dir
 // Reconciliation is read-only, including after a consumed/ambiguous mutation.
 // It recognizes only the original set, checksum upload, or a deletion prefix.
 func reconcileNormalization(ctx context.Context, p publicationProvider, dir string, plan normalizationPlan) (remotePublicationState, error) {
-	if err := validateNormalization(dir, plan); err != nil {
+	if _, err := validateNormalization(dir, plan); err != nil {
 		return remotePublicationState{}, err
 	}
 	state, err := p.InspectRelease(ctx, plan.Original, plan.ReleaseID)

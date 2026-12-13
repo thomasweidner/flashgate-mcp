@@ -73,14 +73,25 @@ type auditSpan struct {
 	paths    []audit.Operand
 }
 
+type ingressAudit struct {
+	recorder *audit.Recorder
+	policyID PolicyID
+}
+
+func (b *dispatchBinding) ingressAudit() ingressAudit {
+	if b == nil || b.auditing == nil {
+		return ingressAudit{}
+	}
+	return ingressAudit{recorder: b.auditing.recorder, policyID: b.id}
+}
+
 // RecordCatalogDenial records an opaque denial for an authenticated request.
 // An unadmitted tool name is never taken from the client or the master catalog.
 func (c CatalogContext) RecordCatalogDenial() {
 	if !c.Valid() {
 		return
 	}
-	route, _ := c.composition.Route("")
-	auditIngress(route.binding, c.request, audit.Denied)
+	c.composition.routes.denialAudit.record(c.request, audit.Denied)
 }
 
 func (i CatalogInvocation) RecordInvalidArguments() {
@@ -88,17 +99,17 @@ func (i CatalogInvocation) RecordInvalidArguments() {
 	if request.invocation == nil || request.invocation.attempted.Load() {
 		return
 	}
-	auditIngress(request.invocation.route.binding, request, audit.Invalid)
+	request.invocation.route.binding.ingressAudit().record(request, audit.Invalid)
 }
 
-func auditIngress(binding *dispatchBinding, request Request, reason audit.Reason) {
-	if binding == nil || binding.auditing == nil {
+func (a ingressAudit) record(request Request, reason audit.Reason) {
+	if a.recorder == nil {
 		return
 	}
-	binding.auditing.recorder.Record(audit.Observation{
+	a.recorder.Record(audit.Observation{
 		Request: audit.Reference{Runtime: request.session.runtime.generation, Request: request.Correlation()},
 		Phase:   audit.Decision, Reason: reason, Caller: string(request.Caller().ID()),
-		Origin: string(request.Caller().Origin()), Policy: string(binding.id), Profile: string(binding.policy.profile.ID()),
+		Origin: string(request.Caller().Origin()), Policy: string(a.policyID), Profile: string(request.session.policy.profile.ID()),
 	})
 }
 

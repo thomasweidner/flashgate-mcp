@@ -172,8 +172,9 @@ manifest in all binaries. Windows x64/ARM64 binaries expose `VERSIONINFO` and
 the exact committed application icon; Linux x64/ARM64 binaries expose matching
 CLI, Go/VCS, ELF architecture, and Go build-ID metadata. Release archives use
 public `x64`/`arm64` names, exact documented regular-file/directory types, and
-sibling SHA-256 files. Upload requires independent two-build reproduction and
-a machine-readable leak scan. `.deb`, `.rpm`, and systemd metadata remain
+sibling SHA-256 files. Upload requires independent two-build reproduction and a
+[v2 leak report](artifact-verification.md#leak-report-versions) bound to the exact
+archive and checksum bytes. `.deb`, `.rpm`, and systemd metadata remain
 deferred until those distribution assets are approved.
 
 ## Version 1.0 exclusions

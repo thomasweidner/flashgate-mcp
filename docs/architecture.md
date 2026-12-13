@@ -217,6 +217,14 @@ Go components in this repository reuse the core directly. Future MCPs built on F
 
 Owns files, directories, metadata, ranged reads, text/media/binary classification, writes, edits, copying, moving, deletion, hashing, fingerprints/content identities, directory size, bounded plans, and Version 1.0 deterministic file/tree comparison plus batch expected-state verification through `BL-346`. BL-346 reuses the `BL-048` hashing/fingerprint and `BL-049` bounded-tree primitives and adds no second hash engine. Separate accepted owners plan local placeholder state (`BL-345`), filesystem event watch (`BL-347`), archive operations (`BL-348`), and scoped path compression (`BL-351`). Shared hashing/tree primitives and Operations/Job lifecycle are reused without transferring filesystem business ownership.
 
+Existing and future filesystem consumers reuse PathGuard's
+[native component classification and identity binding](adr/filesystem-abstraction.md#current-implementation)
+within their own operation boundaries. Pagination, recursive traversal,
+search, and lossless native references retain their own acceptance and activation.
+Windows directory processing uses lightweight observations for ordinary
+components during link capture. Root validation reuses the configured path's
+lexical components and observes the current native route each time.
+
 ### Search
 
 Owns root-scoped path/name/metadata/content search, include/exclude rules, bounded recursion, pagination, context, and optional later accelerators.
@@ -662,6 +670,13 @@ store per configured server. The existing BL-236 request sequence and runtime
 namespace supply correlation. Decision, intent and outcome have separate
 capture points.
 
+The [catalog denial boundary](audit-lifecycle.md#catalog-denial-auditing)
+uses the common recorder bound to the catalog's exact policy. It captures the
+decision before an operation route is selected. Dispatchers retain operation
+decisions, native intent and outcomes. BL-224 retains host and transport
+composition ownership. Each additional route follows its
+[implementation and activation gate](planning/tool-adapters.md#22-implementation-and-activation-gate-for-productive-routes).
+
 BL-166 ships bounded, configurable audit defaults with deterministic
 acceptance. BL-244 owns quantitative comparison and tuning for native
 platforms and runtime modes.
@@ -684,7 +699,7 @@ A heavy telemetry runtime is not mandatory. Optional standard trace-context prop
 
 ## Release and supply-chain architecture
 
-![Version 1.0 target. Native artifacts, supply-chain evidence, reproducible validation and verified delivery support release acceptance.](../assets/diagrams/release-evidence.svg)
+![Version 1.0 target. Native artifacts with bound archive and checksum hashes, supply-chain evidence, reproducible validation and verified delivery support release acceptance.](../assets/diagrams/release-evidence.svg)
 
 Version 1.0 release evidence includes:
 
@@ -744,8 +759,10 @@ uses that boundary before Version 1.0 with the same verified assets and one-shot
 controls. BL-263 owns the separate Version 1.0 product gate.
 
 The BL-255 candidate lane reads root `VERSION`, runs the existing BL-248
-platform validators, reproduction comparison and leak scan, then binds four
-target records in a strict manifest. Local promotion copies those verified
+platform validators, reproduction comparison and archive leak scan, then binds
+four target records in a strict manifest. Each record links the original archive,
+sibling checksum and v2 leak report. It checks the report's two input digests
+against the original bytes. Local promotion copies those verified
 files into one immutable version/source/manifest-hash directory, checks source
 and destination SHA-256, and may update a separate mutable `current` alias.
 The candidate CI lane has only `contents: read`; publishing remains BL-363.
@@ -854,10 +871,13 @@ BL-262 extends cmd/releaseaudit and the existing four-target candidate manifest
 consumer. One unsigned contract-version-1 index binds a deterministic SPDX 2.3
 source inventory and four in-toto Candidate-Verification statements to BL-255 identity and BL-248
 verification/reproduction evidence. A separate complete bundle carries original
-candidate files and committed source inventory inputs; immutable promotion bytes
-are preserved. Consumer verification requires externally pinned digest anchors.
-The publication path consumes this authority for both channels. BL-263 owns stable
-release closure. Signing providers and deployment/service rollback are separate
+candidate files and committed source inventory inputs. The index anchors the
+original manifest, which binds each target's v2 leak evidence. Supply Chain and
+Publication independently verify the carried originals against their trust anchors.
+Standalone v1 metadata scans have their own scope. The historical adapter verifies
+the original v0.3.0 publication plan and retains its original report contract.
+Both publication channels consume the current evidence authority. BL-263 owns
+stable release closure. Signing providers and deployment/service rollback are separate
 boundaries. See [artifact verification](artifact-verification.md#native-supply-chain-evidence).
 
 BL-366 extends the same CLI with four small consumer responsibilities: a

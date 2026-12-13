@@ -106,6 +106,10 @@ obligations and points to their evidence.
 
 ## Editorial review
 
+Use the [pre-release consistency audit](build-metadata.md#pre-release-consistency-audit)
+to compare maintained documentation and diagrams with actual source,
+evidence, and accepted product scope before the release freeze.
+
 The language rule is a heuristic vocabulary scan, not language identification
 or proof of complete English prose. Inspect every maintained document and
 review each finding; do not merely remove a matching word. Preserve intentional

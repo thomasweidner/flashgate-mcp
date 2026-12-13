@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -224,6 +225,8 @@ func TestCandidateRejectsCrossArchiveVerifier(t *testing.T) {
 			record.ChecksumSHA256 = writeCandidateFixture(t, dir, record.Checksum, record.ArtifactSHA256+"  "+record.Archive+"\n")
 			record.CompareSHA256 = writeCandidateFixture(t, dir, record.CompareReport,
 				fmt.Sprintf(`{"schema":"flashgate-release-reproducibility/v1","status":"PASS","archiveSha256":"%s","checksumSha256":"%s","binarySha256":"%s","inventoryCount":5,"errors":[]}`, record.ArtifactSHA256, record.ChecksumSHA256, record.ArtifactSHA256))
+			record.LeakSHA256 = writeCandidateFixture(t, dir, record.LeakReport,
+				candidateLeakFixture(record.Archive, record.ArtifactSHA256, record.ChecksumSHA256))
 			// Every other record/file binding, including the leak PASS, is valid.
 			recordPath := filepath.Join(dir, "record-"+target.Platform+"-"+target.Architecture+".json")
 			if err := os.Remove(recordPath); err != nil {
@@ -270,6 +273,49 @@ func writeCandidateFixture(t *testing.T, dir, name, contents string) string {
 	return hex.EncodeToString(digest[:])
 }
 
+func candidateLeakFixture(archive, archiveHash, checksumHash string) string {
+	return fmt.Sprintf(`{"schema":"flashgate-release-leak-scan/v2","status":"PASS","artifact":"%s","archiveSha256":"%s","checksumSha256":"%s","scannedEntries":5,"findings":[],"allowedMarkers":[],"errors":[]}`, archive, archiveHash, checksumHash)
+}
+
+func TestVerifyCandidateLeakReport(t *testing.T) {
+	const archive = "test.zip"
+	archiveHash := supplyDigest([]byte("test archive"))
+	checksumHash := supplyDigest([]byte("test checksum"))
+	otherHash := supplyDigest([]byte("different test bytes"))
+	const schema = "flashgate-release-leak-scan/v2"
+
+	for _, test := range []struct {
+		name, schema, archiveClaim, checksumClaim, wantError string
+	}{
+		{"matching v2", schema, archiveHash, checksumHash, ""},
+		{"legacy v1", "flashgate-release-leak-scan/v1", "", "", "leak evidence mismatch"},
+		{"missing archive digest", schema, "", checksumHash, "archive SHA-256 mismatch"},
+		{"malformed archive digest", schema, "invalid", checksumHash, "archive SHA-256 mismatch"},
+		{"different archive digest", schema, otherHash, checksumHash, "archive SHA-256 mismatch"},
+		{"missing checksum digest", schema, archiveHash, "", "checksum SHA-256 mismatch"},
+		{"malformed checksum digest", schema, archiveHash, "invalid", "checksum SHA-256 mismatch"},
+		{"different checksum digest", schema, archiveHash, otherHash, "checksum SHA-256 mismatch"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data, err := json.Marshal(leakReport{
+				Schema: test.schema, Status: "PASS", Artifact: archive, ScannedEntries: 1,
+				ArchiveSHA256: test.archiveClaim, ChecksumSHA256: test.checksumClaim,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = verifyCandidateLeakReport(data, archive, archiveHash, checksumHash)
+			if test.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.wantError) {
+				t.Fatalf("want %q, got %v", test.wantError, err)
+			}
+		})
+	}
+}
+
 func candidateFixture(t *testing.T) (string, string, candidateManifest) {
 	t.Helper()
 	return candidateVersionFixture(t, "0.3.0")
@@ -287,8 +333,7 @@ func candidateVersionFixture(t *testing.T, value string) (string, string, candid
 			fmt.Sprintf("Status: PASS\nArchivePath: %s\nChecksumPath: %s\nVersion: %s\nPublicArch: %s\nSourceCommit: %s\nSha256: %s\nErrorCount: 0\n", archive, checksum, manifest.Version, target.Architecture, manifest.SourceCommitSHA, artifactHash))
 		compareHash := writeCandidateFixture(t, dir, compare,
 			fmt.Sprintf(`{"schema":"flashgate-release-reproducibility/v1","status":"PASS","archiveSha256":"%s","checksumSha256":"%s","binarySha256":"%s","inventoryCount":5,"errors":[]}`, artifactHash, checksumHash, artifactHash))
-		leakHash := writeCandidateFixture(t, dir, leak,
-			fmt.Sprintf(`{"schema":"flashgate-release-leak-scan/v1","status":"PASS","artifact":"%s","scannedEntries":5,"findings":[],"allowedMarkers":[],"errors":[]}`, archive))
+		leakHash := writeCandidateFixture(t, dir, leak, candidateLeakFixture(archive, artifactHash, checksumHash))
 		record := candidateRecord{Schema: recordSchema, Version: manifest.Version, SourceCommitSHA: manifest.SourceCommitSHA,
 			Platform: target.Platform, Architecture: target.Architecture, Archive: archive, Checksum: checksum,
 			ArtifactSHA256: artifactHash, ChecksumSHA256: checksumHash, VerificationEvidence: evidence,
@@ -469,7 +514,7 @@ func TestCandidateManifestRejectsMutations(t *testing.T) {
 		"leak archive binding": func(dir string, m *candidateManifest) {
 			r := &m.Records[0]
 			r.LeakSHA256 = writeCandidateFixture(t, dir, r.LeakReport,
-				`{"schema":"flashgate-release-leak-scan/v1","status":"PASS","artifact":"other.zip","scannedEntries":5,"findings":[],"allowedMarkers":[],"errors":[]}`)
+				candidateLeakFixture("other.zip", r.ArtifactSHA256, r.ChecksumSHA256))
 		},
 		"rebuild bytes": func(dir string, _ *candidateManifest) {
 			writeCandidateFixture(t, dir, "flashgate-mcp_0.3.0_windows_x64.zip", "rebuilt")

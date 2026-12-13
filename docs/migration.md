@@ -7,11 +7,12 @@ updating an integration. Internal task renumbering is not a product migration.
 
 ## Public identifier cutover
 
-The pre-1.0 identifier update applies to both the selected TOML file and
-clients that send arguments or parse structured results. Earlier sections
-below document their original transitions and may use their historical
-spellings. Apply this mapping when taking those deployments to the current
-contract.
+Apply this mapping when upgrading to a build that includes the identifier
+cutover. The published v0.4.0 package still uses its
+[versioned configuration](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/configuration.md)
+and [tool arguments](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/tools.md).
+Update the TOML file and affected MCP clients together when changing builds.
+Later sections record earlier transitions using their historical spellings.
 
 | Previous TOML key | Current TOML key |
 |---|---|

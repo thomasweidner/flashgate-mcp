@@ -12,20 +12,23 @@ import (
 
 // ValidateV2Artifact independently checks a new result against the bound V2
 // contract. Historical artifacts continue through the existing V1 validator.
-func ValidateV2Artifact(artifactPath, contractDir string) error {
+func ValidateV2Artifact(artifactPath, contractDir string) (string, error) {
 	raw, err := os.ReadFile(artifactPath)
 	if err != nil {
-		return benchmarkReadError("V2 benchmark artifact", artifactPath, err)
+		return "", benchmarkReadError("V2 benchmark artifact", artifactPath, err)
 	}
 	var result Result
 	if err := decodeStrictJSON(raw, &result); err != nil {
-		return fmt.Errorf("decode V2 benchmark artifact: %w", err)
+		return "", fmt.Errorf("decode V2 benchmark artifact: %w", err)
 	}
 	contract, err := loadV2Contract(contractDir)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return contract.validateArtifact(result)
+	if err := contract.validateArtifact(result); err != nil {
+		return "", err
+	}
+	return result.MeasurementQualification, nil
 }
 
 func (contract v2Contract) validateArtifact(result Result) error {
@@ -50,6 +53,7 @@ func (contract v2Contract) validateArtifact(result Result) error {
 	}
 	notificationDigest := digestBytes(notification)
 	samples := evidence.Samples
+	allObserved := make([]processSample, 0, len(samples))
 	runtimes := make(map[string]bool)
 	take := func(key scenarioKey, count int) ([]processSample, error) {
 		if count < 1 || count > len(samples) {
@@ -65,6 +69,12 @@ func (contract v2Contract) validateArtifact(result Result) error {
 			if sample.Scenario != key.name || sample.Profile != key.profile || sample.Repetition != index+1 ||
 				sample.InitializedSHA256 != notificationDigest || sample.ExitStatus != 0 {
 				return nil, fmt.Errorf("incorrect sample identity or lifecycle for %s/%s", key.name, key.profile)
+			}
+			timing := sample.Measurements
+			if timing == nil || timing.Resources == nil || timing.StartupNS == 0 || timing.ShutdownNS == 0 ||
+				timing.DurationNS < timing.StartupNS ||
+				(len(bound) == 1 && timing.DurationNS != timing.StartupNS) {
+				return nil, fmt.Errorf("missing or inconsistent process measurements for %s/%s repetition %d", key.name, key.profile, sample.Repetition)
 			}
 			if err := mcptest.CheckWorkflow(bound, sample.Operations); err != nil {
 				return nil, fmt.Errorf("%s repetition %d: %w", key.name, sample.Repetition, err)
@@ -96,9 +106,13 @@ func (contract v2Contract) validateArtifact(result Result) error {
 					counter.Calls++
 				}
 			}
-			observed[index] = processSample{counters: counter, semantic: sample}
+			observed[index] = processSample{
+				startupNS: timing.StartupNS, durationNS: timing.DurationNS, resources: *timing.Resources,
+				counters: counter, semantic: sample, exitStatus: sample.ExitStatus,
+			}
 		}
 		samples = samples[count:]
+		allObserved = append(allObserved, observed...)
 		return observed, nil
 	}
 	for _, entry := range []struct {
@@ -116,7 +130,8 @@ func (contract v2Contract) validateArtifact(result Result) error {
 		measurement, expected := entry.measurement, startMeasurement(observed)
 		if measurement.Repetitions != expected.Repetitions || measurement.RequestBytes != expected.RequestBytes ||
 			measurement.ResponseBytes != expected.ResponseBytes || measurement.ResultBytes != expected.ResultBytes ||
-			measurement.DurationNS.Samples != entry.count || measurement.DurationNS.Min == 0 ||
+			measurement.DurationNS != expected.DurationNS ||
+			!reflect.DeepEqual(measurement.Resources, expected.Resources) ||
 			!reflect.DeepEqual(measurement.ExitStatuses, expected.ExitStatuses) {
 			return fmt.Errorf("startup aggregates differ from evidence for %s", entry.key)
 		}
@@ -147,13 +162,20 @@ func (contract v2Contract) validateArtifact(result Result) error {
 			measurement.ResponseBytes != expected.ResponseBytes || measurement.ResultBytes != expected.ResultBytes ||
 			measurement.ReadBytes != expected.ReadBytes || measurement.Entries != expected.Entries ||
 			measurement.WrittenBytes != expected.WrittenBytes || measurement.ScannedBytes != expected.ScannedBytes ||
-			measurement.ApproxTokensBytes4 != expected.ApproxTokensBytes4 || !completeWorkflowMeasurement(measurement) ||
+			measurement.ApproxTokensBytes4 != expected.ApproxTokensBytes4 || measurement.DurationNS != expected.DurationNS ||
+			!reflect.DeepEqual(measurement.Resources, expected.Resources) || !completeWorkflowMeasurement(measurement) ||
 			!reflect.DeepEqual(measurement.ExitStatuses, expected.ExitStatuses) {
 			return fmt.Errorf("workflow aggregates differ from evidence for %s", workflow.name)
 		}
 	}
 	if len(samples) != 0 {
 		return errors.New("V2 artifact has unexpected additional samples")
+	}
+	resources := summarizeResources(allObserved)
+	missing, qualification := qualifyMeasurements(resources, len(allObserved))
+	if !reflect.DeepEqual(result.Resources, resources) || !slices.Equal(result.UnsupportedMetrics, missing) ||
+		result.MeasurementQualification != qualification {
+		return errors.New("global resource aggregates or measurement qualification differ from sample evidence")
 	}
 	budget := BudgetEvaluation{SchemaVersion: BudgetSchemaV2, Messages: []string{}}
 	if evidence.BudgetsApplied {

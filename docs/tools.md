@@ -183,10 +183,12 @@ result can carry a compact JSON compatibility copy:
 The central adapter places each payload in one location. `list_directory`
 returns entries in `structuredContent.entries` and a fixed text summary.
 `read_file` returns valid UTF-8 file text in `content[0].text` and source byte size
-in `structuredContent.size`. The other six tools return metadata in
-`structuredContent`, with a compact JSON text copy for objects up to 8 KiB.
-Larger metadata objects within the result limit receive the same fixed text
-summary as structured collections.
+in `structuredContent.size`. `list_roots` and `get_root_info` return
+their authorized root projection in `structuredContent`. The remaining
+filesystem operations return metadata or an effect outcome in
+`structuredContent`. Small standalone metadata objects can also have a
+compact JSON text copy up to 8 KiB. Larger objects within the result limit
+use a fixed text summary.
 
 `tools/list` exposes an `outputSchema` for each registered tool. The `read`
 profile has five schemas and `write` has ten. Each schema describes the
@@ -206,12 +208,15 @@ The same current MCP `2025-11-25` definitions expose all four annotation members
 | `delete_path` | `false` | `true` | `true` | `false` |
 | `copy_path` | `false` | `true` | `false` | `false` |
 | `move_path` | `false` | `true` | `true` | `false` |
+| `list_roots` | `true` | `false` | `true` | `false` |
+| `get_root_info` | `true` | `false` | `true` | `false` |
 
 `write_file` and `copy_path` are not tool-wide idempotent because `overwrite:true` can replace an existing target. Annotations are client-facing discovery hints only. Registration, read-only/profile gating, capabilities, root/path/security checks, and execution identity remain authoritative server-side decisions.
 
-The deterministic UTF-8 JSONL `tools/list` response, including the trailing
-newline, is 2517 response bytes and 2482 result bytes for `read`, and 6808
-response bytes and 6773 result bytes for `write`.
+The [deterministic wire measurements](../benchmarks/README.md#deterministic-wire-efficiency)
+report current `tools/list` frame sizes for the five-tool read catalog
+and ten-tool write catalog. The complete response includes the JSON-RPC
+envelope and trailing newline. Result bytes measure the `result` value.
 
 ## `list_directory`
 
@@ -235,6 +240,14 @@ Requires `root_id` and `path`. Use `.` to list the selected root directory.
 The configured entry limit counts every entry scanned, including entries
 filtered by policy. Returned entries are also subject to a result byte limit.
 Exceeding either limit returns `limit_exceeded` without a partial listing.
+
+Names in a successful listing are represented exactly as UTF-8. Valid Unicode
+names keep their original spelling, including a literal U+FFFD character.
+If an otherwise admitted entry has a name that cannot be represented
+losslessly, the call returns `invalid_text_encoding` with no listing payload.
+Entries filtered by policy remain filtered and still count toward the scan
+limits. See [filesystem name projection](adr/filesystem-abstraction.md#filesystem-name-projection)
+for the current contract and planned native references.
 
 ## `read_file`
 
@@ -287,7 +300,10 @@ Missing path:
 }
 ```
 
-Only genuine missing-path errors become `exists:false`. Security and policy denials remain errors, and no absolute host path is returned.
+Only genuine missing-path errors become `exists:false`. Security and policy
+denials remain errors, and no absolute host path is returned. If the name in
+an admitted existing-path result cannot be represented losslessly as UTF-8,
+the call returns `invalid_text_encoding` without metadata.
 
 ## `write_file`
 
@@ -417,6 +433,11 @@ the operation reached the bound filesystem execution path.
 Active categories are `invalid_arguments`, `invalid_path`, `not_found`,
 `already_exists`, `access_denied`, `unsupported_path_type`,
 `unsupported_operation`, `invalid_text_encoding`, and `limit_exceeded`.
+For filesystem name projection errors, `list_directory` and `get_path_info`
+use `invalid_text_encoding` with the safe message
+`filesystem error: invalid text encoding`. For invalid file contents,
+`read_file` uses that category with `file text is not valid UTF-8`.
+
 Copy and write may report `incomplete_transfer`, `source_changed`,
 `read_failed`, `write_failed`, `open_failed`, `truncate_failed`,
 `finalization_failed`, `cancelled`, `timed_out`, `effect_uncertain` or

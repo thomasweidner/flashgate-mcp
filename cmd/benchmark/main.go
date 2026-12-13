@@ -42,11 +42,12 @@ func run() int {
 	flag.Parse()
 
 	if validatePath != "" {
-		if err := benchmarkrunner.ValidateV2Artifact(validatePath, contractDir); err != nil {
+		qualification, err := benchmarkrunner.ValidateV2Artifact(validatePath, contractDir)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "benchmark: invalid V2 result: %v\n", err)
 			return 1
 		}
-		fmt.Println("V2 benchmark semantics and artifact verified")
+		fmt.Printf("V2 benchmark semantics and artifact verified (measurements: %s)\n", qualification)
 		return 0
 	}
 
@@ -86,6 +87,7 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "benchmark: %d hard budget failure(s)\n", result.BudgetEvaluation.HardFailures)
 		return 3
 	}
-	fmt.Printf("benchmark complete: repetitions=%d warnings=%d\n", result.Repetitions, len(result.Warnings))
+	fmt.Printf("benchmark complete: repetitions=%d warnings=%d measurements=%s\n",
+		result.Repetitions, len(result.Warnings), result.MeasurementQualification)
 	return 0
 }

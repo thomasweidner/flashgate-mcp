@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,10 +22,12 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/router"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
+	"github.com/thomasweidner/flashgate-mcp/internal/rootdiscovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
@@ -57,7 +60,10 @@ func cancelReleaseCase(name string) ioCase {
 
 func TestNativeIOFaultReceipts(t *testing.T) {
 	const oneBlock = 32 * 1024
-	for _, tt := range []ioCase{
+	cases := []ioCase{
+		{name: "complete copy", effect: "COMPLETE", copy: true,
+			wantData: dataCanary, read: new(uint64(len(dataCanary))), written: new(uint64(len(dataCanary))),
+			create: "applied", close: "applied", release: audit.Completed},
 		{name: "early EOF", category: "incomplete_transfer", effect: "PARTIAL", copy: true,
 			wantData: dataCanary[:3], read: new(uint64(3)), written: new(uint64(3)), create: "applied", close: "applied"},
 		{name: "short write", category: "incomplete_transfer", effect: "PARTIAL",
@@ -75,15 +81,21 @@ func TestNativeIOFaultReceipts(t *testing.T) {
 			wantData: strings.Repeat("x", oneBlock), written: new(uint64(oneBlock)), create: "applied", close: "applied"},
 		cancelReleaseCase("cancel release"),
 		{name: "read grant denied", category: "access_denied", copy: true, absent: true},
+		{name: "write grant denied", category: "access_denied", copy: true, absent: true},
 		{name: "receipt budget", category: "limit_exceeded", absent: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			// Confirm the full durable release chain before starting the other
-			// cases that create and flush independent native stores.
-			if tt.release == "" {
-				t.Parallel()
+	}
+	for _, version := range []execution.Protocol{execution.MCP20251125, execution.MCP20260728} {
+		t.Run(string(version), func(t *testing.T) {
+			for _, tt := range cases {
+				t.Run(tt.name, func(t *testing.T) {
+					// Confirm the durable release chain before starting other
+					// cases that create and flush independent native stores.
+					if tt.release == "" {
+						t.Parallel()
+					}
+					runNativeFault(t, tt, version)
+				})
 			}
-			runNativeFault(t, tt)
 		})
 	}
 }
@@ -91,7 +103,11 @@ func TestNativeIOFaultReceipts(t *testing.T) {
 func TestNativeIOCancelReleaseAfterDecisionWriteFailure(t *testing.T) {
 	test := cancelReleaseCase("cancel release after decision write failure")
 	test.decisionWriteFailure = true
-	runNativeFault(t, test)
+	for _, version := range []execution.Protocol{execution.MCP20251125, execution.MCP20260728} {
+		t.Run(string(version), func(t *testing.T) {
+			runNativeFault(t, test, version)
+		})
+	}
 }
 
 // decisionFailureSink keeps the native store for intent and outcome writes.
@@ -119,7 +135,7 @@ func (s *decisionFailureSink) Append(ctx context.Context, records [][]byte, dura
 	return s.FileStore.Append(ctx, records, durable)
 }
 
-func runNativeFault(t *testing.T, tt ioCase) {
+func runNativeFault(t *testing.T, tt ioCase, version execution.Protocol) {
 	t.Helper()
 	root := t.TempDir()
 	settings := filepath.Join(root, "settings.toml")
@@ -129,8 +145,11 @@ func runNativeFault(t *testing.T, tt ioCase) {
 		testconfig.Write(t, destination, []byte(targetBefore))
 	}
 	rights := "['files.read', 'files.write']"
-	if tt.name == "read grant denied" {
+	switch tt.name {
+	case "read grant denied":
 		rights = "['files.write']"
+	case "write grant denied":
+		rights = "['files.read']"
 	}
 	testconfig.Write(t, settings, []byte("[files]\ndefault_root_id='work'\nwork.path="+strconv.Quote(root)+
 		"\nwork.allowed_capabilities="+rights+"\n[profiles]\nbase_profile_id='write'\n"+
@@ -175,11 +194,11 @@ func runNativeFault(t *testing.T, tt ioCase) {
 		payload = strings.Repeat("x", len(tt.wantData)+1)
 	}
 	operation := fsapp.WriteOperation
-	build := func(f localfs.FileSystem) tools.Tool { return tools.NewWriteFileTool(f) }
+	toolName := "write_file"
 	arguments := map[string]any{"root_id": "work", "path": "target.txt", "content": payload, "overwrite": tt.overwrite}
 	if tt.copy {
 		operation = fsapp.CopyOperation
-		build = func(f localfs.FileSystem) tools.Tool { return tools.NewCopyPathTool(f) }
+		toolName = "copy_path"
 		arguments = map[string]any{"source_root_id": "work", "target_root_id": "work", "source": "source.txt",
 			"target": "target.txt", "overwrite": tt.overwrite}
 	}
@@ -188,8 +207,11 @@ func runNativeFault(t *testing.T, tt ioCase) {
 		// 171 bytes fit the legacy limit refusal, including JSON-RPC and LF.
 		// The possible I/O error envelope requires a larger allowance.
 		limit = 180
+		if version == execution.MCP20260728 {
+			limit += revision.CompletionOverhead("tools/call", "fixture", "1")
+		}
 	}
-	response := callNativeIO(t, ctx, app, build, arguments, limit)
+	response := callNativeIO(t, ctx, app, toolName, arguments, limit, version, cfg.Files().MaxFileSize())
 	var wire struct {
 		Result json.RawMessage
 		Error  *json.RawMessage
@@ -197,14 +219,29 @@ func runNativeFault(t *testing.T, tt ioCase) {
 	if err := json.Unmarshal(response, &wire); err != nil || wire.Error != nil {
 		t.Fatalf("unexpected JSON-RPC response: %s (%v)", response, err)
 	}
-	got, err := mcptest.DecodeCallToolResult(wire.Result)
-	if err != nil || !got.IsError {
-		t.Fatalf("expected safe MCP error: %s (%v)", wire.Result, err)
+	if version == execution.MCP20260728 {
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(wire.Result, &result); err != nil ||
+			string(result["resultType"]) != `"complete"` ||
+			string(result["_meta"]) != `{"io.modelcontextprotocol/serverInfo":{"name":"fixture","version":"1"}}` {
+			t.Fatalf("incorrect stateless completion metadata: %v", err)
+		}
+		delete(result, "resultType")
+		delete(result, "_meta")
+		wire.Result, err = json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	receipt := got.TextContent.(map[string]any)
-	effect, _ := receipt["effect"].(string)
-	if receipt["category"] != tt.category || effect != tt.effect {
-		t.Fatalf("unexpected wire error: %v", receipt)
+	got, err := mcptest.DecodeCallToolResult(wire.Result)
+	if err != nil || got.IsError != (tt.category != "") {
+		t.Fatalf("unexpected MCP result (isError=%v): %v", got.IsError, err)
+	}
+	if tt.category != "" {
+		receipt, ok := got.TextContent.(map[string]any)
+		if !ok || receipt["category"] != tt.category || (tt.effect != "" && receipt["effect"] != tt.effect) {
+			t.Fatalf("unexpected wire error: %v", got.TextContent)
+		}
 	}
 	checkFaultRedaction(t, response, root)
 	actual, err := os.ReadFile(destination)
@@ -215,7 +252,15 @@ func runNativeFault(t *testing.T, tt ioCase) {
 	} else if err != nil || string(actual) != tt.wantData {
 		t.Fatalf("unexpected destination length %d, want %d (%v)", len(actual), len(tt.wantData), err)
 	}
-	if tt.name == "read grant denied" && acquisitions != 0 {
+	expectedSource := dataCanary
+	if tt.name == "early EOF" {
+		expectedSource = dataCanary[:3]
+	}
+	sourceBytes, err := os.ReadFile(source)
+	if err != nil || string(sourceBytes) != expectedSource {
+		t.Fatalf("unexpected source state (%d bytes, %v)", len(sourceBytes), err)
+	}
+	if tt.category == "access_denied" && acquisitions != 0 {
 		t.Fatal("denied copy acquired native objects")
 	}
 	if err := recorder.Close(t.Context()); err != nil {
@@ -283,41 +328,110 @@ func bindNativeFault(t *testing.T, tt ioCase, ctx context.Context, cancel contex
 	})
 }
 
-func callNativeIO(t *testing.T, ctx context.Context, app *fsapp.Service, build func(localfs.FileSystem) tools.Tool,
-	arguments map[string]any, limit int64,
+func callNativeIO(t *testing.T, ctx context.Context, app *fsapp.Service, toolName string,
+	arguments map[string]any, limit int64, version execution.Protocol, maxFileSize int64,
 ) []byte {
 	t.Helper()
-	registry := tools.NewRegistry()
-	tool := build(nil)
-	if err := registry.RegisterBound(tool, func(ctx handlers.Context, raw json.RawMessage) (tools.ToolResult, error) {
-		f, err := app.ForRequest(ctx.Context, execution.Protocol(ctx.ProtocolVersion))
-		if err != nil {
-			return tools.ToolResult{}, err
+	support := tools.CatalogSupport{Revision: version, Backend: execution.CurrentProcess,
+		Origin: execution.InheritedSTDIO, Platform: runtime.GOOS}
+	var definitions []*tools.CatalogTool
+	// Discovery admission measures all eligible filesystem source operations.
+	for _, route := range []struct {
+		operation execution.OperationID
+		build     func(localfs.FileSystem) tools.Tool
+		results   []string
+	}{
+		{fsapp.ListOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewListDirectoryTool(f) }, []string{"complete"}},
+		{fsapp.ReadOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewReadFileTool(f, maxFileSize) }, []string{"complete"}},
+		{fsapp.StatOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewGetPathInfoTool(f) }, []string{"existing", "missing"}},
+		{fsapp.WriteOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewWriteFileTool(f) }, []string{"complete"}},
+		{fsapp.MkdirOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewCreateDirectoryTool(f) }, []string{"complete"}},
+		{fsapp.DeleteOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewDeletePathTool(f) }, []string{"complete"}},
+		{fsapp.CopyOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewCopyPathTool(f) }, []string{"complete"}},
+		{fsapp.MoveOperation, func(f localfs.FileSystem) tools.Tool { return tools.NewMovePathTool(f) }, []string{"complete"}},
+	} {
+		keys := app.OperationKeys(route.operation)
+		var outcomes []tools.CatalogOutcome
+		for _, key := range keys {
+			for _, name := range route.results {
+				outcomes = append(outcomes, tools.CatalogOutcome{Operation: key, Result: name})
+			}
 		}
-		return build(f).Execute(ctx.Context, raw)
-	}); err != nil {
-		t.Fatal(err)
+		definitions = append(definitions, &tools.CatalogTool{
+			Representations: []tools.CatalogRepresentation{{
+				Support: support, Metadata: route.build(nil), Variants: keys, Outcomes: outcomes,
+			}},
+			Handle: func(ctx handlers.Context, invocation execution.CatalogInvocation, raw json.RawMessage) (tools.ToolResult, error) {
+				filesystem, err := app.ForTool(ctx.Context, invocation)
+				if err != nil {
+					return tools.ToolResult{}, err
+				}
+				return route.build(filesystem).Execute(ctx.Context, raw)
+			},
+		})
 	}
-	registry.Seal()
-	r := router.New()
-	r.Register(initialize.NewHandler("fixture", "1"))
-	r.Register(tools.NewCallHandler(registry))
-	request, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-		"params": map[string]any{"name": tool.Name(), "arguments": arguments},
-	})
+	for _, route := range []struct {
+		operation execution.OperationID
+		build     func(*rootdiscovery.Application, execution.Request) tools.Tool
+	}{
+		{rootdiscovery.ListOperation, tools.NewListRootsTool},
+		{rootdiscovery.InfoOperation, tools.NewGetRootInfoTool},
+	} {
+		key := execution.OperationKey{Name: route.operation, Variant: execution.DefaultVariant}
+		definitions = append(definitions, &tools.CatalogTool{
+			Route: rootdiscovery.Route,
+			Representations: []tools.CatalogRepresentation{{
+				Support: support, Metadata: route.build(nil, execution.Request{}),
+				Variants: []execution.OperationKey{key}, Outcomes: []tools.CatalogOutcome{{Operation: key, Result: "complete"}},
+			}},
+			Handle: func(ctx handlers.Context, invocation execution.CatalogInvocation, raw json.RawMessage) (tools.ToolResult, error) {
+				return route.build(app.RootDiscovery(), invocation.Request()).Execute(ctx.Context, raw)
+			},
+		})
+	}
+	registry, err := tools.NewCatalog(func(ctx handlers.Context) (execution.CatalogContext, error) {
+		return app.CatalogContext(ctx.Context, execution.Protocol(ctx.ProtocolVersion))
+	}, func(view *tools.CatalogView) error {
+		if view.Composition().Protocol() != version {
+			return execution.ErrMismatch
+		}
+		return nil
+	}, definitions...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := registry.Activate(handlers.Context{Context: t.Context(), ProtocolVersion: string(version)}); err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]any{"name": toolName, "arguments": arguments}
+	if version == execution.MCP20260728 {
+		params["_meta"] = map[string]any{
+			"io.modelcontextprotocol/protocolVersion":    string(version),
+			"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+		}
+	}
+	r := router.NewWithPolicy("fixture", "1", revision.NewPolicy(string(version)))
+	r.Register(initialize.NewHandler("fixture", "1"))
+	r.Register(tools.NewCallHandler(registry))
+	request, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input io.Reader = bytes.NewReader(append(request, '\n'))
+	if version == execution.MCP20251125 {
+		input = mcptest.LegacySession(input)
+	}
 	var response bytes.Buffer
-	input := mcptest.LegacySession(bytes.NewReader(append(request, '\n')))
 	if err := server.NewWithOptions(input, &response, r,
 		server.Options{MaxResponseBytes: limit}).Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	wire, err := mcptest.AfterLegacyHandshake(response.Bytes())
-	if err != nil {
-		t.Fatal(err)
+	wire := response.Bytes()
+	if version == execution.MCP20251125 {
+		wire, err = mcptest.AfterLegacyHandshake(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if int64(len(wire)) > limit || bytes.Count(wire, []byte{'\n'}) != 1 {
 		t.Fatalf("response crossed framing or byte allowance (%d bytes, limit %d)", len(wire), limit)
@@ -359,7 +473,7 @@ func checkFaultAudit(t *testing.T, tt ioCase, path, root, operation string, expe
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tt.name == "read grant denied" {
+	if tt.category == "access_denied" {
 		if len(events) != 1 || events[0].Phase != audit.Decision || events[0].Reason != audit.RootDenied || events[0].Counters.IO != nil {
 			t.Fatal("root denial recorded unexpected effect evidence")
 		}

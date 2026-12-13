@@ -143,6 +143,27 @@ func (s *auditProbeSink) Append(_ context.Context, records [][]byte, durable boo
 func (*auditProbeSink) Maintain(context.Context) error { return nil }
 func (*auditProbeSink) Close() error                   { return nil }
 
+func newCatalogFixtureRecorder(t *testing.T, namespace string) (*audit.Recorder, func(*testing.T) [][]byte) {
+	t.Helper()
+	sink := &auditProbeSink{}
+	recorder, err := audit.NewRecorder(audit.Limits{
+		EventBytes: 4096, QueueEvents: 64, QueueBytes: 256 << 10, BatchEvents: 16, BatchBytes: 64 << 10,
+		FlushInterval: time.Millisecond, Shutdown: time.Second, IntentTimeout: time.Second,
+	}, namespace, [32]byte{17}, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Start()
+	t.Cleanup(func() { _ = recorder.Close(context.Background()) })
+	return recorder, func(t *testing.T) [][]byte {
+		t.Helper()
+		if err := recorder.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return sink.records
+	}
+}
+
 func TestAuthorizationDecisionAuditRecords(t *testing.T) {
 	for _, tc := range []struct {
 		name, profile string

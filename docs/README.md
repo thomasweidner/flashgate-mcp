@@ -1,8 +1,9 @@
 # FlashGate documentation
 
-Start at the [project README](../README.md) for downloads and the currently
-available filesystem tools. Use the sections below to find the full reference
-for your task.
+This index describes the branch or tag that contains it. On `main`, the
+pages below include unreleased changes. Start with the
+[release quickstart](../README.md#quickstart-for-windows-and-linux) to install
+a public binary and use the documentation for that release.
 
 ## Users and operators
 

@@ -57,13 +57,16 @@ var requiredNativeFamilies = []string{
 	"TestMCPConformanceCompletenessMutations", "TestMCPConformanceWireNegatives",
 	"TestMCPConformanceMutationResultBudgetPrecedesEffects", "TestMCPConformanceReadResultBudgetWithholdsSuccessData",
 	"TestMCPConformanceLegacyNegotiation", "TestMCPConformanceCrossRevisionStateless",
+	"TestMCPConformanceNativeDirectoryBudgets",
+	"TestMCPConformanceDirectoryResultProtocol",
+	"TestMCPConformanceFilesystemNameRoundTrip",
 	"TestMCPConformanceSTDIOProcess", "TestMCPConformanceInventory",
 	"TestMCPConformancePingSTDIO", "TestMCPConformancePingRevisionIsolation",
 	"TestMCPConformancePingRegistryIndependence",
 	"TestMCPConformanceWireEfficiency", "TestMCPConformanceWireEfficiencyGateMutations",
 	"TestNamedRootDiscoveryWire", "TestNamedRootDiscoveryEmptyAndFullPagination",
 	"TestNamedRootTitleValidation", "TestNamedRootDiscoveryAudit", "TestCatalogBudgetClasses",
-	"TestStatelessCandidateWire", "TestStatelessMetadataAndProductionGate",
+	"TestStatelessCandidateWire", "TestStatelessMetadataAndProductionGate", "TestStatelessAuditFailurePolicy",
 	"TestBL216Coverage", "TestBL216Budget", "TestBL216RestrictiveInstructions",
 	"TestBL216UnboundEntry", "TestBL216EntryWireLimits",
 }
@@ -81,6 +84,7 @@ type coverageInput struct {
 
 func main() {
 	report := flag.String("report", "", "new output Markdown path outside the source tree (required)")
+	nativeDirectory := flag.Bool("native-directory", false, "run only the large native directory acceptance")
 	var coverage coverageInput
 	flag.StringVar(&coverage.path, "coverage-evidence", "", "admitted CANDIDATE coverage test log")
 	flag.StringVar(&coverage.digest, "coverage-sha256", "", "SHA-256 from the admitted producer gate")
@@ -93,7 +97,16 @@ func main() {
 			input = &coverage
 		}
 	})
-	if err := run(*report, input); err != nil {
+	var err error
+	switch {
+	case *nativeDirectory && input != nil:
+		err = errors.New("native directory acceptance cannot consume regular Coverage evidence")
+	case *nativeDirectory:
+		err = runNativeDirectory(*report)
+	default:
+		err = run(*report, input)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "mcpcheck:", err)
 		os.Exit(1)
 	}
@@ -156,12 +169,17 @@ func sourcePaths(raw []byte) ([]string, error) {
 // This is the reviewed subtest inventory for the active server test sources.
 // Keep the names used by Go's JSON events, including normalized whitespace.
 var nativeSubtests = map[string]string{
-	"TestBL216Coverage":                                 "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
-	"TestBL216Budget":                                   "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
-	"TestBL216RestrictiveInstructions":                  "global variant no-root-discovery empty",
-	"TestBL216EntryWireLimits":                          "escaped_result stricter_runtime oversize_escaped_ID oversize_ID_on_invalid_params",
-	"TestFilesystemCallToolWireErrorsRemainSafe":        "gated_write_tool legacy_tool unknown_tool",
-	"TestFilesystemCancellationWireBeforeAuthorization": "cancelled timed_out",
+	"TestBL216Coverage":                          "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
+	"TestBL216Budget":                            "initialize:read initialize:write discover:read discover:write profile-instructions:diagnostic-surface",
+	"TestBL216RestrictiveInstructions":           "global variant no-root-discovery empty",
+	"TestBL216EntryWireLimits":                   "escaped_result stricter_runtime oversize_escaped_ID oversize_ID_on_invalid_params",
+	"TestFilesystemCallToolWireErrorsRemainSafe": "gated_write_tool legacy_tool unknown_tool",
+	"TestFilesystemCancellationWireBeforeAuthorization": `
+		2025-11-25 2025-11-25/cancelled 2025-11-25/timed_out
+		2026-07-28 2026-07-28/cancelled 2026-07-28/timed_out`,
+	"TestStatelessAuditFailurePolicy": `
+		operation_first/healthy=true operation_first/healthy=false
+		audit_required/healthy=true audit_required/healthy=false`,
 	"TestFilesystemCallToolWireSuccesses": `
 		get_path_info_existing get_path_info_missing list_directory
 		move_path_default_profile read_file_single_transmission`,
@@ -182,7 +200,14 @@ var nativeSubtests = map[string]string{
 		2025-11-25/get_path_info 2025-11-25/list_roots 2025-11-25/get_root_info
 		2026-07-28 2026-07-28/list_directory 2026-07-28/read_file
 		2026-07-28/get_path_info 2026-07-28/list_roots 2026-07-28/get_root_info`,
-	"TestMCPConformancePingSTDIO": "read write",
+	"TestMCPConformancePingSTDIO":               "read write",
+	"TestMCPConformanceDirectoryResultProtocol": "2025-11-25 2026-07-28",
+	"TestMCPConformanceFilesystemNameRoundTrip": "2025-11-25 2026-07-28",
+	"TestMCPConformanceNativeDirectoryBudgets": `
+		2025-11-25 2025-11-25/multi-batch 2025-11-25/entry-budget
+		2025-11-25/scan-budget 2025-11-25/result-budget 2025-11-25/frame-budget
+		2026-07-28 2026-07-28/multi-batch 2026-07-28/entry-budget
+		2026-07-28/scan-budget 2026-07-28/result-budget 2026-07-28/frame-budget`,
 	"TestMCPConformancePublicNameMutations": `
 		inspect_example/entry_id inspectExample/entry_id inspect/entry_id
 		inspect_example/entryId inspect_example/entry__id`,
@@ -198,8 +223,9 @@ var nativeSubtests = map[string]string{
 		changed_protocol_error_representation changed_tool_error_representation changed_variant_contract
 		duplicated_payload extra_LF extra_heavy_copy extra_response_frame extra_result_metadata
 		forged_same-length_content forged_size internal_whitespace invalid_budget leading_whitespace
-		malformed_encoding missing_LF missing_budget missing_candidate_profile missing_error_wire_fixture
-		missing_overwrite_fixture missing_semantic_fixture new_tool new_variant physical_newline_in_frame
+		malformed_encoding missing_LF missing_budget missing_candidate_profile missing_directory_name_error_fixture
+		missing_error_wire_fixture missing_overwrite_fixture missing_semantic_fixture missing_stat_name_error_fixture
+		new_tool new_variant physical_newline_in_frame
 		private_error_payload relocated_payload size_increase_with_identical_semantics stale_budget
 		stale_error_budget trailing_whitespace unapproved_optional_composition`,
 	"TestMCPConformanceWireNegatives":               "read-file-encoding strict-request-admission unsupported-tool-lifecycle unsupported-tool-lifecycle/2025-11-25 unsupported-tool-lifecycle/2026-07-28 bounded-response-loss",
@@ -209,7 +235,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "5d3f26b3f9ba8e08603ff77253602702358fa940d7d1f4509be8931dd87baada"
+const nativeSubtestSourceSHA256 = "67efef13d26e43a16a3c5b8c81f001eb031108963b624d1ba4c374c7ecf4e610"
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.
@@ -301,6 +327,10 @@ func verifyNativeInventorySource(files map[string][sha256.Size]byte, expected st
 // Both inputs share the native contract evaluator. A broad producer adds an
 // independently discovered selection and keeps only the original MCP events.
 func testResults(raw []byte, expected map[string]bool) (map[string]string, []byte, error) {
+	return evaluateTestResults(raw, expected, nativeSelection, requiredNativeFamilies, expected != nil)
+}
+
+func evaluateTestResults(raw []byte, expected map[string]bool, selection *regexp.Regexp, required []string, broad bool) (map[string]string, []byte, error) {
 	if !bytes.HasSuffix(raw, []byte("\n")) || !utf8.Valid(raw) {
 		return nil, nil, errors.New("incomplete or invalid UTF-8 go test JSON evidence")
 	}
@@ -334,14 +364,14 @@ func testResults(raw []byte, expected map[string]bool) (map[string]string, []byt
 			return nil, nil, errors.New("incomplete go test package event")
 		}
 		if event.Package != serverPackage {
-			if expected == nil {
+			if !broad {
 				return nil, nil, errors.New("unexpected package in focused native evidence")
 			}
 			continue
 		}
 		top, _, _ := strings.Cut(event.Test, "/")
-		if event.Test != "" && !nativeSelection.MatchString(top) {
-			if expected == nil {
+		if event.Test != "" && !selection.MatchString(top) {
+			if !broad {
 				return nil, nil, errors.New("unexpected test in focused native evidence")
 			}
 			continue
@@ -403,7 +433,7 @@ func testResults(raw []byte, expected map[string]bool) (map[string]string, []byt
 				return nil, nil, fmt.Errorf("invalid native event sequence for %s", event.Test)
 			}
 		}
-		if expected != nil {
+		if broad {
 			projection.Write(line)
 			projection.WriteByte('\n')
 		}
@@ -414,7 +444,7 @@ func testResults(raw []byte, expected map[string]bool) (map[string]string, []byt
 	if !packagePass {
 		return nil, nil, errors.New("missing package completion evidence")
 	}
-	for _, name := range requiredNativeFamilies {
+	for _, name := range required {
 		if results[name] != "PASS" {
 			return nil, nil, fmt.Errorf("missing native contract evidence: %s", name)
 		}
@@ -473,28 +503,36 @@ func (input coverageInput) read(run string) ([]byte, error) {
 	return raw, nil
 }
 
-func run(reportPath string, coverage *coverageInput) error {
+func evidencePaths(reportPath string) (string, string, error) {
 	if reportPath == "" {
-		return errors.New("-report is required")
+		return "", "", errors.New("-report is required")
 	}
 	root, err := os.Getwd()
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	absolute, err := filepath.Abs(reportPath)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	relative, err := filepath.Rel(root, absolute)
 	if err != nil || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
-		return errors.New("report must be outside the source tree")
+		return "", "", errors.New("report must be outside the source tree")
 	}
 	if _, err := os.Lstat(absolute); !os.IsNotExist(err) {
-		return errors.New("report path must be new")
+		return "", "", errors.New("report path must be new")
 	}
 	logPath := absolute + ".tests.jsonl"
 	if _, err := os.Lstat(logPath); !os.IsNotExist(err) {
-		return errors.New("test log path must be new")
+		return "", "", errors.New("test log path must be new")
+	}
+	return absolute, logPath, nil
+}
+
+func run(reportPath string, coverage *coverageInput) error {
+	absolute, logPath, err := evidencePaths(reportPath)
+	if err != nil {
+		return err
 	}
 	before, err := sourceIdentity()
 	if err != nil {

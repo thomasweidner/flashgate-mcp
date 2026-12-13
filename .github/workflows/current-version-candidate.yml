@@ -5,7 +5,9 @@ on:
   pull_request:
     branches:
       - main
-      - 'maintenance/*'
+      - 'maintenance/[0-9]+.[0-9]+'
+      - '!maintenance/0[0-9]*.*'
+      - '!maintenance/*.0[0-9]*'
 
 permissions:
   contents: read
@@ -409,7 +411,13 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: candidate-target-${{ needs.prepare.outputs.source_commit }}-${{ matrix.platform }}-${{ matrix.public_arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/candidate-bundle/
+          path: |
+            build/candidate-bundle/flashgate-mcp_${{ needs.prepare.outputs.version }}_${{ matrix.platform }}_${{ matrix.public_arch }}.${{ matrix.archive_extension }}
+            build/candidate-bundle/flashgate-mcp_${{ needs.prepare.outputs.version }}_${{ matrix.platform }}_${{ matrix.public_arch }}.${{ matrix.archive_extension }}.sha256
+            build/candidate-bundle/verify-${{ matrix.platform }}-${{ matrix.public_arch }}.txt
+            build/candidate-bundle/repro-${{ matrix.platform }}-${{ matrix.public_arch }}.json
+            build/candidate-bundle/leak-${{ matrix.platform }}-${{ matrix.public_arch }}.json
+            build/candidate-bundle/record-${{ matrix.platform }}-${{ matrix.public_arch }}.json
           if-no-files-found: error
           retention-days: 14
 

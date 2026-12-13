@@ -4,9 +4,15 @@ on:
   push:
     branches:
       - main
+      - 'maintenance/[0-9]+.[0-9]+'
+      - '!maintenance/0[0-9]*.*'
+      - '!maintenance/*.0[0-9]*'
   pull_request:
     branches:
       - main
+      - 'maintenance/[0-9]+.[0-9]+'
+      - '!maintenance/0[0-9]*.*'
+      - '!maintenance/*.0[0-9]*'
   workflow_dispatch:
 
 permissions:
@@ -143,6 +149,14 @@ jobs:
             throw 'Windows metadata leak scan failed.'
           }
 
+      - name: Verify the standalone Windows leak report before upload
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -I -B scripts/verify-release-leak-evidence.py standalone \
+            'build/metadata-1/windows_${{ matrix.public_arch }}/flashgate-mcp.exe' \
+            'build/audit/metadata-windows-${{ matrix.public_arch }}-leak.json'
+
       - name: Upload Windows metadata binary
         uses: actions/upload-artifact@v7
         with:
@@ -266,6 +280,14 @@ jobs:
             [[ -z "$value" ]] || arguments+=(--forbidden "$value")
           done
           go "${arguments[@]}"
+
+      - name: Verify the standalone Linux leak report before upload
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -I -B scripts/verify-release-leak-evidence.py standalone \
+            'build/metadata-1/linux_${{ matrix.public_arch }}/flashgate-mcp' \
+            'build/audit/metadata-linux-${{ matrix.public_arch }}-leak.json'
 
       - name: Upload Linux metadata binary
         uses: actions/upload-artifact@v7

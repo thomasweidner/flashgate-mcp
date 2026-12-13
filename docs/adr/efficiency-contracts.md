@@ -45,7 +45,12 @@ Record baselines before optimization. Use machine-readable errors and schema sna
 
 ## Current filesystem baseline
 
-The implemented pre-1.0 baseline has exactly eight default tools in this order: `list_directory`, `read_file`, `get_path_info`, `write_file`, `create_directory`, `delete_path`, `copy_path`, and `move_path`. The read-only profile exposes the first three read tools. The five replaced or redundant names have no aliases.
+The implemented pre-1.0 baseline has eight filesystem operations and two
+named-root discovery tools. The read-only profile exposes `list_directory`,
+`read_file`, `get_path_info`, `list_roots`, and `get_root_info`.
+With the required rights, the write profile adds `write_file`,
+`create_directory`, `delete_path`, `copy_path`, and `move_path`.
+The [tool reference](../tools.md) covers the exact catalog and result contracts.
 
 Inputs are closed objects and are strictly decoded at runtime. `get_path_info` uses one metadata operation and represents genuine absence structurally; policy denials remain errors. `create_directory` reports actual creation state. `copy_path` remains file-only. `move_path` is the single same-volume Move/Rename contract with pre-replacement SameFile, effective-subtree, identity-revalidation, and overwrite safeguards. Directory copy remains deferred. BL-203 implements normalized errors for expected failures of registered tools; later error categories and capabilities remain planned. Successful result wrapping and runtime output schemas are implemented as described below.
 

@@ -448,6 +448,33 @@ if [[ "$coverage_total" != NOT_RUN ]]; then
 fi
 cp -R "$logs_dir" "$FG_OUTPUT_DIR/logs"
 
+read_archive_handoff() {
+    local archive="$1" expected_archive_sha="$2" report="$3"
+    local archive_name="${archive##*/}" report_name="${report##*/}"
+    local recorded report_sha archive_sha checksum_sha copied_report_sha
+    report_sha="$(sha256sum "$report" | awk '{print $1}')" || return
+    recorded="$(python3 -I -B scripts/verify-release-leak-evidence.py archive \
+        "$FG_OUTPUT_DIR/$archive_name" "$FG_OUTPUT_DIR/$archive_name.sha256" \
+        "$FG_OUTPUT_DIR/logs/$report_name")" || return
+    read -r archive_sha checksum_sha copied_report_sha <<<"$recorded" || return
+    if [[ "$archive_sha" != "$expected_archive_sha" || "$copied_report_sha" != "$report_sha" ]]; then
+        printf 'Native archive evidence readback differs from the original.\n' >&2
+        return 1
+    fi
+    printf '%s %s\n' "$checksum_sha" "$copied_report_sha"
+}
+
+linux_x64_evidence="$(read_archive_handoff "$linux_x64_archive" "$linux_x64_archive_sha" "$logs_dir/leak-linux-x64.json")"
+linux_arm64_evidence="$(read_archive_handoff "$linux_arm64_archive" "$linux_arm64_archive_sha" "$logs_dir/leak-linux-arm64.json")"
+read -r linux_x64_checksum_sha linux_x64_report_sha <<<"$linux_x64_evidence"
+read -r linux_arm64_checksum_sha linux_arm64_report_sha <<<"$linux_arm64_evidence"
+python3 -I -B scripts/verify-release-leak-evidence.py standalone \
+    "$x64_a" "$FG_OUTPUT_DIR/logs/leak-binary-linux-x64.json"
+python3 -I -B scripts/verify-release-leak-evidence.py standalone \
+    "$arm64" "$FG_OUTPUT_DIR/logs/leak-binary-linux-arm64.json"
+cmp --silent "$logs_dir/leak-binary-linux-x64.json" "$FG_OUTPUT_DIR/logs/leak-binary-linux-x64.json"
+cmp --silent "$logs_dir/leak-binary-linux-arm64.json" "$FG_OUTPUT_DIR/logs/leak-binary-linux-arm64.json"
+
 {
     printf 'STATUS=PASS\n'
     printf 'DISTRO_NAME=%s\n' "$FG_DISTRO_NAME"
@@ -467,6 +494,10 @@ cp -R "$logs_dir" "$FG_OUTPUT_DIR/logs"
     printf 'LINUX_COVERAGE=%s\n' "$coverage_total"
     printf 'LINUX_X64_ARCHIVE_SHA256=%s\n' "$linux_x64_archive_sha"
     printf 'LINUX_ARM64_ARCHIVE_SHA256=%s\n' "$linux_arm64_archive_sha"
+    printf 'LINUX_X64_CHECKSUM_SHA256=%s\n' "$linux_x64_checksum_sha"
+    printf 'LINUX_ARM64_CHECKSUM_SHA256=%s\n' "$linux_arm64_checksum_sha"
+    printf 'LINUX_X64_ARCHIVE_LEAK_REPORT_SHA256=%s\n' "$linux_x64_report_sha"
+    printf 'LINUX_ARM64_ARCHIVE_LEAK_REPORT_SHA256=%s\n' "$linux_arm64_report_sha"
     printf 'COMPACT_OUTPUT=%s\n' "$compact_output"
     printf 'NEGATIVE_WRONG_VERSION=PASS\n'
     printf 'NEGATIVE_MISSING_VCS=PASS\n'

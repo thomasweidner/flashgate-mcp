@@ -49,6 +49,9 @@ var (
 	// ErrNotFound is returned when an expected filesystem path does not exist.
 	ErrNotFound = errors.New("filesystem path not found")
 
+	// ErrInvalidNameEncoding is returned when an admitted name cannot be represented losslessly as UTF-8.
+	ErrInvalidNameEncoding = errors.New("invalid filesystem name encoding")
+
 	// ErrSamePath is returned when a move source and target identify the same file.
 	ErrSamePath = errors.New("source and target identify the same path")
 

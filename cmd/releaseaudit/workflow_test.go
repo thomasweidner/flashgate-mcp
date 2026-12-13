@@ -17,6 +17,39 @@ import (
 
 var permissionLine = regexp.MustCompile(`^[ \t]*permissions[ \t]*:`)
 
+func evidenceStep(contents, name string) (int, string) {
+	const marker = "      - name: "
+	header := marker + name + "\n"
+	start := strings.Index(contents, header)
+	if start < 0 {
+		return start, ""
+	}
+	body := contents[start+len(header):]
+	if next := strings.Index(body, "\n"+marker); next >= 0 {
+		body = body[:next]
+	}
+	return start, body
+}
+
+func validateEvidenceHandoff(contents, check, upload string, checkBindings, uploadedFiles []string) error {
+	checkStart, checkStep := evidenceStep(contents, check)
+	uploadStart, uploadStep := evidenceStep(contents, upload)
+	if checkStart < 0 || uploadStart <= checkStart {
+		return errors.New("evidence check must precede upload")
+	}
+	for _, binding := range checkBindings {
+		if !strings.Contains(checkStep, binding) {
+			return errors.New("missing evidence check binding: " + binding)
+		}
+	}
+	for _, file := range uploadedFiles {
+		if !strings.Contains("\n"+uploadStep+"\n", "\n            "+file+"\n") {
+			return errors.New("missing original evidence upload: " + file)
+		}
+	}
+	return nil
+}
+
 func validateReleasePermissions(contents string) error {
 	blockCount := 0
 	entryCount := 0
@@ -76,7 +109,12 @@ func validateReleaseWorkflow(contents string) error {
 		strings.Contains(contents, "REQUESTED_VERSION") {
 		return errors.New("release workflow has competing version or permission authority")
 	}
-	return nil
+	const archive = "flashgate-mcp_${{ needs.prepare.outputs.version }}_${{ matrix.platform }}_${{ matrix.public_arch }}.${{ matrix.archive_extension }}"
+	return validateEvidenceHandoff(contents, "Verify the original archive scan evidence before upload", "Upload validated release artifact",
+		[]string{"set -Eeuo pipefail", "ARCHIVE_BASENAME: " + archive, "TARGET: ${{ matrix.platform }}-${{ matrix.public_arch }}",
+			"python -I -B scripts/verify-release-leak-evidence.py archive",
+			`"build/release-1/$ARCHIVE_BASENAME" "build/release-1/$ARCHIVE_BASENAME.sha256"`, `"build/audit/leak-$TARGET.json"`},
+		[]string{"build/release-1/" + archive, "build/release-1/" + archive + ".sha256", "build/audit/leak-${{ matrix.platform }}-${{ matrix.public_arch }}.json"})
 }
 
 func TestReleaseWorkflowPolicy(t *testing.T) {
@@ -106,6 +144,9 @@ func TestReleaseWorkflowPolicy(t *testing.T) {
 		{"branch dispatch", "if: github.ref_type == 'tag'", "if: true"},
 		{"tag gate", "git tag --points-at HEAD", "echo no-tag-gate"},
 		{"clean tree gate", "git status --porcelain=v1 --untracked-files=all", "echo no-clean-tree-gate"},
+		{"standalone mode for archive", "verify-release-leak-evidence.py archive", "verify-release-leak-evidence.py standalone"},
+		{"unbound release checksum", `"build/release-1/$ARCHIVE_BASENAME.sha256"`, `"build/release-2/$ARCHIVE_BASENAME.sha256"`},
+		{"missing release report upload", "            build/audit/leak-${{ matrix.platform }}-${{ matrix.public_arch }}.json\n", ""},
 	}
 	for _, mutation := range mutations {
 		t.Run(mutation.name, func(t *testing.T) {
@@ -136,7 +177,7 @@ func validateCandidateWorkflow(contents string) error {
 		"if [[ \"$CANDIDATE_EVENT\" == 'workflow_dispatch' ]]; then\n            echo 'run_candidate=true' >> \"$GITHUB_OUTPUT\"",
 		"            exit 0\n          fi\n          [[ \"$CANDIDATE_EVENT\" == 'pull_request' ]]",
 
-		"  pull_request:\n    branches:\n      - main\n      - 'maintenance/*'",
+		"  workflow_dispatch:\n  pull_request:" + maintenanceBranchFilter + "\npermissions:\n  contents: read\n",
 		`[[ "$PR_BASE_REF" == 'main' || "$PR_BASE_REF" =~ ^maintenance/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]`,
 		`[[ "$version" == "${PR_BASE_REF#maintenance/}."* ]]`,
 		"permissions:\n  contents: read\n",
@@ -208,7 +249,14 @@ func validateCandidateWorkflow(contents string) error {
 			return errors.New("missing candidate matrix target: " + target)
 		}
 	}
-	return nil
+	const base = "build/candidate-bundle/flashgate-mcp_${{ needs.prepare.outputs.version }}_${{ matrix.platform }}_${{ matrix.public_arch }}.${{ matrix.archive_extension }}"
+	const target = "${{ matrix.platform }}-${{ matrix.public_arch }}"
+	return validateEvidenceHandoff(contents, "Bind verified candidate record", "Upload validated candidate artifact",
+		[]string{`"build/candidate-1/$base"`, `"build/candidate-1/$base.sha256"`, `"build/audit/leak-$target.json"`,
+			"./cmd/releaseaudit candidate-record", "--dir $bundle", `--output "$bundle/record-$target.json"`, "$LASTEXITCODE -ne 0"},
+		[]string{base, base + ".sha256", "build/candidate-bundle/verify-" + target + ".txt",
+			"build/candidate-bundle/repro-" + target + ".json", "build/candidate-bundle/leak-" + target + ".json",
+			"build/candidate-bundle/record-" + target + ".json"})
 }
 
 func TestCandidateEventGateExecution(t *testing.T) {
@@ -334,6 +382,9 @@ func TestCandidateWorkflowPolicy(t *testing.T) {
 	}
 	mutations := []struct{ name, old, replacement string }{
 		{"free version", "  pull_request:\n", "  pull_request:\n    inputs:\n"},
+		{"unrestricted maintenance", "maintenance/[0-9]+.[0-9]+", "maintenance/**"},
+		{"leading-zero major", "      - '!maintenance/0[0-9]*.*'\n", ""},
+		{"leading-zero minor", "      - '!maintenance/*.0[0-9]*'\n", ""},
 		{"tag version", "flashgate_read_repository_version", "GITHUB_REF_NAME#v"},
 		{"missing changelog gate", "--candidate --report", "--report"},
 		{"wrong PR source", "ref: ${{ github.event.pull_request.head.sha }}", "ref: ${{ github.sha }}"},
@@ -364,6 +415,8 @@ func TestCandidateWorkflowPolicy(t *testing.T) {
 		{"missing verifier", "./scripts/Test-ReleaseArtifact.ps1", "./scripts/build.ps1"},
 		{"missing compare", "./cmd/releaseaudit compare", "./cmd/releaseaudit inventory"},
 		{"missing scan", "            'scan',", "            'inventory',"},
+		{"missing bound report upload", "            build/candidate-bundle/leak-${{ matrix.platform }}-${{ matrix.public_arch }}.json\n", ""},
+		{"unbound candidate checksum", `"build/candidate-1/$base.sha256"`, `"build/candidate-2/$base.sha256"`},
 	}
 	for _, mutation := range mutations {
 		t.Run(mutation.name, func(t *testing.T) {
@@ -375,6 +428,71 @@ func TestCandidateWorkflowPolicy(t *testing.T) {
 				t.Fatal("unsafe workflow mutation passed")
 			}
 		})
+	}
+}
+
+func TestMetadataLeakEvidenceHandoff(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "metadata-regression.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := strings.ReplaceAll(string(data), "\r\n", "\n")
+	for _, target := range []struct{ label, platform, binary string }{
+		{"Windows", "windows", "flashgate-mcp.exe"},
+		{"Linux", "linux", "flashgate-mcp"},
+	} {
+		t.Run(target.platform, func(t *testing.T) {
+			const verifier = "python -I -B scripts/verify-release-leak-evidence.py standalone"
+			binary := "build/metadata-1/" + target.platform + "_${{ matrix.public_arch }}/" + target.binary
+			report := "build/audit/metadata-" + target.platform + "-${{ matrix.public_arch }}-leak.json"
+			check := "Verify the standalone " + target.label + " leak report before upload"
+			upload := "Upload " + target.label + " metadata binary"
+			_, producer := evidenceStep(contents, "Compare and leak-scan "+target.label+" metadata binary")
+			if !strings.Contains(producer, "scan-file") || !strings.Contains(producer, report) {
+				t.Fatal("metadata producer must retain the standalone scan contract")
+			}
+			bindings := []string{verifier, "'" + binary + "'", "'" + report + "'", "set -Eeuo pipefail"}
+			if err := validateEvidenceHandoff(contents, check, upload, bindings, []string{binary, report}); err != nil {
+				t.Fatal(err)
+			}
+			mutated := strings.Replace(contents, "'"+report+"'", "'other-report.json'", 1)
+			if err := validateEvidenceHandoff(mutated, check, upload, bindings, []string{binary, report}); err == nil {
+				t.Fatal("unrelated metadata report passed the handoff contract")
+			}
+		})
+	}
+}
+
+func TestNativeLeakEvidenceHandoff(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "linux-native-driver.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := strings.ReplaceAll(string(data), "\r\n", "\n")
+	copyLogs := strings.Index(contents, `cp -R "$logs_dir" "$FG_OUTPUT_DIR/logs"`)
+	check := strings.Index(contents, "read_archive_handoff() {")
+	pass := strings.Index(contents, `printf 'STATUS=PASS\n'`)
+	if copyLogs < 0 || check <= copyLogs || pass <= check {
+		t.Fatal("native evidence must be verified after copy and before PASS")
+	}
+	for _, required := range []string{
+		"python3 -I -B scripts/verify-release-leak-evidence.py archive",
+		`"$FG_OUTPUT_DIR/$archive_name" "$FG_OUTPUT_DIR/$archive_name.sha256"`,
+		`"$FG_OUTPUT_DIR/logs/$report_name"`,
+		`"$archive_sha" != "$expected_archive_sha" || "$copied_report_sha" != "$report_sha"`,
+		`read_archive_handoff "$linux_x64_archive" "$linux_x64_archive_sha" "$logs_dir/leak-linux-x64.json"`,
+		`read_archive_handoff "$linux_arm64_archive" "$linux_arm64_archive_sha" "$logs_dir/leak-linux-arm64.json"`,
+		"python3 -I -B scripts/verify-release-leak-evidence.py standalone",
+	} {
+		if !strings.Contains(contents[check:pass], required) {
+			t.Fatal("missing native evidence readback: " + required)
+		}
+	}
+	for _, key := range []string{"LINUX_X64_CHECKSUM_SHA256", "LINUX_ARM64_CHECKSUM_SHA256",
+		"LINUX_X64_ARCHIVE_LEAK_REPORT_SHA256", "LINUX_ARM64_ARCHIVE_LEAK_REPORT_SHA256"} {
+		if !strings.Contains(contents[pass:], "printf '"+key+"=%s") {
+			t.Fatal("native summary does not carry " + key)
+		}
 	}
 }
 

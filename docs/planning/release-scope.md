@@ -23,7 +23,10 @@ and exact-byte local-promotion foundation in PR #303; future `VERSION`-changing
 release freezes use its hosted candidate gate. Completed BL-372 binds version
 assignment to [release preparation](../build-metadata.md#product-versioning-policy),
 with notable development changes collected under Unreleased. BL-204/212 and BL-257
-completed the conformance, schema, and CI baselines. BL-371 independently
+completed the conformance, schema, and CI baselines. Product CI and Metadata
+Regression cover canonical `maintenance/<major>.<minor>` targets under the
+[integration evidence contract](../testing.md#integration-evidence-before-merge).
+BL-371 independently
 closed the `2025-11-25` MCP `ping` receiver gap recorded by BL-204, reusing
 BL-207/208. BL-257 retains its independent prerequisites. The
 `2026-07-28` ping receiver remains unsupported, and BL-158 network probing
@@ -61,7 +64,8 @@ BL-255 may promote a fully BL-248-verified current-version candidate for local u
 
 The BL-255 implementation binds each of the four canonical archives and sibling
 checksums to the full source commit, BL-248 verifier output, reproduction report,
-and leak report in a strict machine-readable manifest. Local promotion rechecks
+and v2 leak report in a strict machine-readable manifest. The report binds the
+original archive and checksum bytes. Local promotion rechecks
 all hashes, stages unchanged bytes in a sibling directory and verifies the
 destination before updating an optional `current` pointer. PR #303 and the
 documented closure on 2026-10-11 completed the hosted four-target and independent
@@ -438,6 +442,10 @@ BL-366 findings as blocking. Availability and release-gate adoption require
 separate future implementation/authorization decisions.
 
 ## Version 1.0 release gate
+
+Before any regular release or prerelease freeze, complete the
+[pre-release consistency audit](../build-metadata.md#pre-release-consistency-audit)
+and resolve findings that affect the intended release scope.
 
 The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
 direct resource, restrictive-selection and Registry-preparation work in

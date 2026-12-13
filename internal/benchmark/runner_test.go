@@ -18,6 +18,20 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/security"
 )
 
+func TestResponseTimingUsesCompleteFrameArrival(t *testing.T) {
+	started := time.Unix(1, 0)
+	initializeArrived := started.Add(10 * time.Millisecond)
+	oracleDelay := 20 * time.Millisecond
+	finalArrived := initializeArrived.Add(5*time.Millisecond + oracleDelay)
+
+	var sample processSample
+	sample.recordResponseTime(started, initializeArrived, 0, true)
+	sample.recordResponseTime(started, finalArrived, oracleDelay, false)
+	if sample.startupNS != uint64(10*time.Millisecond) || sample.durationNS != uint64(15*time.Millisecond) {
+		t.Fatalf("startup = %d ns, workflow = %d ns", sample.startupNS, sample.durationNS)
+	}
+}
+
 func TestRequestTransportErrorPreservesDeadlineAndOperation(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer cancel()

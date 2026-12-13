@@ -1,6 +1,6 @@
 # Public release publication
 
-![Freeze source, build and verify platform archives, bind and authorize the candidate, then publish the verified bytes and read back the release.](../assets/diagrams/release.svg)
+![Audit project consistency before the source freeze. Bind archive and checksum bytes to v2 reports, verify the candidate and supply-chain bundle, then authorize publication and read back its assets.](../assets/diagrams/release.svg)
 
 ## Implementation and availability
 
@@ -75,7 +75,10 @@ records the accepted distribution and its verification requirements.
    commit; it provides no tag-creation operation. Keep source and provider state
    stable during the operation. A changed tag or concurrent privileged provider
    mutation fails readback; preflight does not lock GitHub against administrators.
-5. Verify the complete bundle and write its deterministic asset inventory:
+5. Verify the complete bundle and write its deterministic asset inventory.
+   The publisher independently checks the original archive and sibling checksum
+   against each v2 report and the anchored manifest. Keep the reports and
+   sibling checksums in the internal bundle.
 
 ~~~text
 releaseaudit publication-inventory --dir <bundle> --version <VERSION> --commit <SourceCommitSHA> --manifest-sha256 <trusted-manifest-SHA256> --index-sha256 <trusted-index-SHA256> --output <new-assets.json>
@@ -164,7 +167,7 @@ exact approved bytes and digest. Ordinary main pushes cannot publish. Normal
 
 ## One-shot execution and reconciliation
 
-![The publication procedure binds the draft and uploads the exact verified assets. Independent provider readback checks their identities and bytes before and after publication.](../assets/diagrams/publication-readback.svg)
+![Publication rechecks v2 evidence before creating a draft, hashes the uploaded bytes, and verifies all five public assets by provider readback.](../assets/diagrams/publication-readback.svg)
 
 The workflow accepts only its first run attempt and serializes publication
 without cancelling an active attempt. It checks its run identity and prior
@@ -177,9 +180,13 @@ history; it is not an independent cryptographic replay ledger.
 
 PREFLIGHT verifies the source, notes, complete BL-248/255/262 evidence, external
 hash anchors, existing tag target and absent release for a create authorization.
-For regular Latest, it also verifies the authorized predecessor. The publisher
-reads Latest again before draft creation, each asset upload and the Publish
-write. The final pre-write read follows verification of all staged asset bytes.
+For regular Latest, preflight also verifies the authorized predecessor.
+The draft transfer checks the size and SHA-256 of the bytes it consumes against
+the approved inventory. Publication requires matching draft readback and retains
+the independent public download check.
+The publisher reads Latest again before draft creation, each asset upload and
+the Publish write. The final pre-write read follows verification of all staged
+asset bytes.
 A different or unavailable predecessor stops the next write with HOLD. Treat a
 404 from the Latest endpoint as no regular Latest release. GitHub's release
 update has no conditional predecessor field. A change between the last read
@@ -469,10 +476,14 @@ versions 0.1.0 through 0.3.0 have SHA-256
 Original evidence retains its own notes identity. BL-364 is Completed.
 The commands below retain the original prestate binding for reference.
 
-The historical path reuses the existing evidence verifier, confined file reads,
-provider readback/download checks and fsynced one-shot journal. It cannot create
-or publish a release. An old 39-file authorization cannot authorize a new
-five-asset publication or either normalization action.
+The historical path verifies the independently anchored original plan, all 39
+carried files and the original manifest and index bindings. It checks the
+archive and checksum bytes against the original Candidate records. A historical
+v1 archive report keeps its original bytes and scan claims and is usable only
+with that exact historical inventory. Current publication requires v2 archive
+reports. The historical adapter uses confined reads, provider readback and the
+fsynced one-shot journal. Each normalization action requires its own separate
+authorization.
 
 Offline preparation requires the complete original verified bundle, independently
 trusted original publication-plan hash and complete provider snapshot. It grants
