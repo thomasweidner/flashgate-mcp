@@ -1090,6 +1090,32 @@ Currently tested:
 The sections below define acceptance for current shared filesystem controls
 and additional Version 1.0 gates.
 
+### Planned first-run readiness acceptance
+
+BL-395 and BL-263 bind clean installation to the exact release archive,
+including the configuration template, executing user, trusted configuration
+and verified native default root. On Windows and Linux test both supported
+architectures. Exercise the real MCP initialize sequence, effective catalog
+and representative allowed and denied native calls. Compare protected and
+unrelated state before and after the allowed, denied and interrupted cases.
+Include idempotent setup, upgrade, missing roots, manual configuration and
+explicit alternate roots. Verify protected paths, the native identity of
+the initial root and the rights of later roots independently.
+
+BL-396 qualifies complete and equivalent text/JSON semantics, bounded
+selection and disclosure against native backend, profile, root and catalog
+fixtures. Measure actual observed results and prove no active effects on
+passive routes. BL-388 qualifies the authorized MCP projection with actual
+authorization, exact revision and complete frame limits.
+BL-373 qualifies configuration administration and rollback across authorized
+offline CLI and admitted MCP paths. BL-397 qualifies selected native clients
+and profiles using a real connection and bounded workflow, including failed
+connection, denial and preservation of foreign settings. BL-383 evaluates
+bundle compatibility against the exact artifact and native provisioning.
+These acceptance checks apply when the corresponding owner delivers or
+claims support. Static documentation validation alone establishes no native
+product readiness.
+
 ### Per-root link policy acceptance
 
 Run configuration, PathGuard, native filesystem, root and MCP tests for strict

@@ -94,8 +94,10 @@ Missing, invalid, redirected, or untrusted required configuration causes
 startup to fail closed without trying another source. Validate the full
 configuration before initializing affected runtime functions and pass an
 immutable effective configuration to them. Normal MCP startup performs no
-configuration writes. BL-223 owns explicit CLI creation via `config init`
-and lifecycle selection. BL-380 owns local `check`, which uses the same
+configuration writes. BL-395 owns [explicit first-run setup](../planning/implementation-contract.md#bl-395-safe-first-run-provisioning-and-configuration)
+for native portable STDIO. BL-223 owns CLI mode selection and lifecycle.
+Setup is independent of managed modes and uses the same typed configuration
+authority and protected source contract. BL-380 owns local `check`, which uses the same
 configuration model and validation before the host starts. An explicitly
 selected active files check uses typed local admission through the common
 authorizer and backend without claiming a negotiated protocol revision.
@@ -113,8 +115,8 @@ no additional FlashGate trust test.
 The instance publishes one immutable effective snapshot after full
 validation. Independent filesystem changes affect a later validated start.
 Only explicit, authorized configuration mechanisms may activate another
-snapshot during operation. BL-373 owns future MCP configuration management
-and optional validated persistence.
+snapshot during operation. BL-373 owns future native CLI and authorized MCP
+configuration management with validated persistence, readback and activation.
 
 The [configuration protection contract](../security.md#configuration-trust-and-protection)
 applies to all effects FlashGate initiates, including through another
@@ -122,7 +124,7 @@ execution identity under [ADR-015](execution-identity.md). Ordinary MCP
 tools deny reads of the selected file and its aliases, prevent derived or
 indirect disclosure, and deny protected mutations. The selected object
 and path determine the boundary. Normal filesystem grants do not waive
-it. BL-373 owns the later server-authorized redacted view. BL-374 requires
+it. BL-373 owns the later explicitly authorized redacted view. BL-374 requires
 native Windows and Linux evidence at the read, disclosure and mutation
 boundaries before a safely enforceable overlapping root can be used.
 FlashGate coordinates its own operations and denies detectable drift before
@@ -159,9 +161,11 @@ Future role and transport owners reuse the audit contract and prove their
 actual caller, execution and store binding.
 
 BL-373 owns planned
-[configuration management through authorized MCP clients](../planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management).
-It extends the same core and is subject to server-side authorization and an
-explicit effective tool catalog.
+[configuration management](../planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management)
+through a native CLI and authorized MCP adapters. Both use the same core.
+An offline CLI uses trusted local identity, OS permissions and explicit
+administrative authority. MCP management requires independent server-side
+administrative authority and explicit effective catalog admission.
 
 ## Consequences
 

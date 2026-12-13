@@ -498,6 +498,13 @@ probe object during the run. The existing final namespace race applies. The
 check does not claim atomic identity-conditional removal. A prior run's
 objects and unrelated files are outside the cleanup scope.
 
+The planned BL-396 report derives availability from the trusted effective
+state and the relevant production policy and backend bindings. Preserve a
+separate indication of unverified observations. Redact and bound every
+authorized projection, including selection, counts, reasons and next
+actions. The BL-388 adapter retains its own caller authorization, catalog,
+disclosure and wire limits. Passive reporting remains free of active effects.
+
 ### Configuration trust and protection
 
 ![The selected configuration stays protected by path and object identity, across roots and aliases. Unaffected metadata and sibling access still follow their own policy.](../assets/diagrams/protected-config.svg)
@@ -600,15 +607,34 @@ their own BL. FlashGate covers actions it initiates. Independent OS actions
 and out-of-band administration remain under OS and administrator control.
 
 Planned [BL-373 configuration management](planning/implementation-contract.md#bl-373-authorized-mcp-configuration-management)
-requires an explicitly authorized effective catalog and server-side checks for
-viewing, preparing, and committing changes. Enforce current authorization and
-configuration version at commit time. Only the dedicated management route
-may return an authorized, redacted effective-configuration view. Ordinary
-tools have no raw-source exception. Protect secrets, sensitive paths, and
-administrative policy in views, proposals, errors, and audit. Discovery,
-transport availability, and client or agent confirmation grant no authority.
-Any future HTTP exposure also requires BL-370's own security and activation
-gates.
+shares a core between the native CLI and authorized MCP routes. Enforce
+actual local identity and OS permissions for CLI access without a session.
+MCP access requires a separately authorized effective catalog and
+administrative checks for viewing, preparing, committing and rollback.
+Enforce current authority and configuration version at the effect boundary.
+Only dedicated management routes may return authorized redacted effective
+views. Protect secrets, sensitive paths and administrative policy in
+views, proposals, errors and audit. Discovery, transport, ordinary
+filesystem write grants, payloads and client confirmation confer no
+administrative authority. Reject self-grants. Any HTTP exposure requires
+BL-370's own security and activation gates.
+
+### Planned setup and client registration
+
+Explicit BL-395 setup is limited to the executing user's verified runtime and
+selected destination. Verify the native ancestry, parent and child identity,
+permissions and ownership before creating or reusing its isolated initial
+data directory. Refuse collisions, redirected or unsupported backing and
+unproved reuse. The installation location, protected config and audit store
+stay outside the initial data root. A missing root never triggers a
+startup write. BL-393 can recreate it only under explicit repair authority,
+with the same verified binding, retained rights and no data restoration.
+
+BL-397 writes only the expressly selected supported client and user scope.
+Verify identity, bound preimage and target before modification. Preserve
+unrelated settings, redact previews and reconcile unverified changes before
+any further effect. A client entry or connected session conveys no new
+FlashGate rights. Verify the actual client and protocol path independently.
 
 ### Gate as a server-enforced boundary
 

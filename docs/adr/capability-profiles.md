@@ -152,6 +152,17 @@ enforces the concrete operand requirements before effects.
 Preserve generic unresolved-tool errors and keep internal validation detail
 out of caller-facing responses.
 
+## Planned installation profile
+
+The planned [BL-395 first-run setup](../planning/implementation-contract.md#bl-395-safe-first-run-provisioning-and-configuration)
+explicitly selects `write` with risk ceiling `mutation` and grants
+`files.read` and `files.write` to the isolated initial `work` root. A
+manually created configuration with no explicit profile still resolves to
+`read`. Newly added roots default to read-only and switching the default
+root changes selection only. An explicit grant does not bypass caller
+authorization, risk, per-root policy, backend support or effective catalog
+admission. Administrative authority remains independent.
+
 ## Deferred Decisions
 
 - whether a supported legacy client justifies optional deprecated MCP Roots compatibility

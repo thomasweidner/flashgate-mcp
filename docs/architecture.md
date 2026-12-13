@@ -145,7 +145,25 @@ continues to apply, and the selected file remains protected across roots,
 profiles, transports and the [ADR-015 execution backends](adr/execution-identity.md).
 Each later path proves the [same protection](security.md#configuration-trust-and-protection)
 before activation, including direct and derived disclosure. BL-373 owns
-future authorized redacted views, snapshot activation and optional persistence.
+future authorized redacted views, persistence and snapshot activation.
+
+### Planned first-run onboarding
+
+[BL-395](planning/implementation-contract.md#bl-395-safe-first-run-provisioning-and-configuration)
+extends explicit native setup and the existing typed configuration bootstrap.
+It binds one safely isolated per-user temporary root and ships the versioned
+template in the four verified native archives. Ordinary startup still admits
+one valid protected configuration without setup effects. The setup path
+can ship on the current portable STDIO runtime. BL-223 remains responsible
+for broader CLI and host lifecycle conventions.
+
+[BL-396](planning/implementation-contract.md#bl-396-effective-configuration-and-tool-availability-reporting)
+extends BL-380 with one bounded effective-state model for local text and JSON
+and later authorized projections. Each transport qualifies its own caller,
+catalog, disclosure and wire boundary. [BL-397](planning/implementation-contract.md#bl-397-opt-in-mcp-client-registration)
+owns explicit local client registration and real client verification, using
+a valid installation and config. Client settings, runtime configuration and
+host activation retain independently enforced authority.
 
 ## Dependency direction
 
@@ -156,8 +174,10 @@ runtime consumers and supplies an immutable effective configuration. Domain
 owners add their fields to that model. Current STDIO uses the role default
 or explicit source described in [client setup](client-setup.md).
 
-BL-373 owns transport-neutral configuration management in the same
-core, with explicit server-side authorization and catalog exposure. BL-370
+BL-373 owns transport-neutral configuration management in the same core.
+The native CLI binds local identity and administrative authorization without
+a session. MCP binds separate server-side administrative authority and
+explicit catalog exposure. BL-370
 connects the future Streamable HTTP adapter directly to the shared core and
 consumes its configuration. HTTP access to management remains subject to
 BL-370's authentication, security, and activation gates and to BL-373's own

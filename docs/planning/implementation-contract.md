@@ -111,6 +111,24 @@ adapter that affects the public wire contract inherits
 internal-only adapter records that its catalog and entry
 delta is absent and measures its own affected cost under its existing contract.
 
+### Operational readiness for new capabilities
+
+The feature owner binds delivery to the standard installation, the settings
+required to use the feature, and the actual backend, profile, capability,
+resource rights, risk ceiling and effective catalog admission. A new tool
+inside an already authorized capability should become usable under the existing
+policy without a separate per-tool setup step. Preserve explicit restrictions
+and deny unavailable or unauthorized routes. New grants, external effects and
+high-risk functions require explicit authorization.
+
+Extend the shared diagnostic report and typed administrative configuration
+where applicable and authorized. Bind settings to the canonical template,
+validator, migration and version-matched documentation. Before activation,
+prove a complete native workflow, representative denial, security and
+disclosure, and applicable performance, catalog, wire and release acceptance.
+Bind the actual settings, operator steps and supported delivery paths in
+the feature owner's acceptance.
+
 ### BL-386 tool definition quality
 
 BL-386 owns public discovery text in the current MCP adapter and the matching
@@ -338,7 +356,52 @@ workload to the transport state on that existing public tool inventory row.
 For BL-391, passive-only Streamable HTTP activation qualifies the `run_check`
 workload. The `run_active_check` workload becomes required when its own
 Streamable HTTP route activates. Each route retains its own managed-host,
-caller, protocol and applicable probe gates.
+caller, protocol and applicable probe gates. BL-396 extends the core and local
+CLI with detailed reporting. BL-380 remains completed.
+
+### BL-396 effective configuration and tool availability reporting
+
+**Role and reuse.** Extend the BL-380 passive composer, check result model
+and text/JSON projectors using completed BL-021, BL-103/108, BL-110,
+BL-159/236, BL-233/374 and BL-382. Derive a bounded, consistent observation
+from the selected role/configuration, trusted definitions, effective policy,
+catalog admission and actual runtime and backend. Reuse production admission
+where it can be observed without effects. Mark unverified bindings explicitly.
+Keep one model for both renderers and later authorized projections. Preserve
+existing CLI forms or qualify a reviewed compatibility migration. There is
+no second diagnostic engine or tool list. First-run provisioning, management,
+an MCP diagnostics adapter and resolution of
+[issue #418](https://github.com/thomasweidner/flashgate-mcp/issues/418) are
+independent. The issue retains its own diagnosis, authorization and acceptance.
+
+**Public delta and invariants.** Represent configuration missing, invalid
+or valid separately from runtime readiness. Project the effective profile,
+grants, risk ceiling and authorized roots and rights. Distinguish implemented,
+unsupported and unimplemented operations, missing backend or resources,
+permission or risk denial and BL-382 restrictions. Give safe reasons and
+next actions and distinguish passive observations and explicit active checks
+from their passed, failed, not run or unverified outcomes. Local observations
+do not establish admission for every session or operand. Passive checks never
+start MCP, a host or audit storage or perform a native tool probe. Explicit
+active probes still use the existing BL-380 admission and effect limits.
+
+Use authorized, redacted projections. Exclude secrets, raw configuration,
+sensitive paths, protected resources and hidden catalog facts from unauthorized
+views, including counts, filter responses, errors and hints. Bound work,
+items, elapsed time and encoded bytes. Define bounded selection, explicit
+incomplete-result semantics and stable order, with safety-critical summaries
+preserved when detail is restricted. BL-388 and later adapters own their
+authorization, disclosure and wire acceptance.
+
+**Acceptance.** On native Windows and Linux verify identical text and JSON
+semantics across config states, profile/root/risk combinations, actual
+omitted, empty and restrictive BL-382 settings, independent backend and
+resource evidence, and pass/fail/not-run/unverified outcomes. Use bounded
+fixtures for unsupported and unimplemented definitions. Test passive no-effect,
+protected and cross-scope non-disclosure, malformed selections, large catalogs
+and incomplete results. Qualify BL-317/323 evidence independently of output size.
+Later wire consumers prove the actual revision and frame under BL-377. Update
+version-matched CLI, configuration and troubleshooting guidance at delivery.
 
 ### BL-216 server instructions
 
@@ -2164,11 +2227,12 @@ Publish the actual compatibility, conversion, and rollback behavior in
 guidance. Keep STDIO invocation and protocol output compatible under the
 new configuration contract. Apply the same source trust, immutable effective
 state, rejection, redaction, and no-startup-write rules for every role.
-BL-233 owns a complete, valid, documented TOML configuration template for
-its supported settings. BL-223 owns explicit CLI creation through
-`config init` and consumes the template, schema and validator for creation.
+BL-233 owns a complete, valid, documented TOML template for supported
+settings. BL-395 owns explicit first-run provisioning using that template,
+schema and validator. BL-223 retains CLI mode, dispatch and lifecycle.
 BL-380 uses the same validator for the local `check` command, including an
-explicit trusted configuration override. BL-373 owns later MCP management. This
+explicit trusted configuration override. BL-373 owns later authorized CLI and
+MCP management. This
 binding defines no new MCP schema or tool and assigns no product version or
 release.
 
@@ -2181,6 +2245,124 @@ trigger endpoint or weaker-source fallback. Verify that the documented TOML
 template covers the supported settings and passes the shared validator.
 BL-241/242 validate the enabled managed-mode integrations, and BL-243
 documents the delivered paths.
+
+## BL-395 safe first-run provisioning and configuration
+
+**Role and prerequisites.** Own the native explicit setup entry, provisioning
+core and archive delivery for portable STDIO. Build on BL-007 dispatch,
+BL-101/103/108 root and profile policy, BL-233/374 trusted configuration,
+BL-220 native adapter policy and BL-380 diagnostics. Reuse BL-159/161,
+BL-166/236 and BL-378 for authorization, correlation, native identity and
+effect outcomes. Reuse the packaging and integrity contracts of BL-248/255,
+BL-262 and BL-364. Full BL-223, managed hosts, transports, BL-373 and client
+registration are independent.
+
+**Retrofit and public delta.** Extend the explicit local CLI path in
+`cmd/server` and the existing typed model, validator, PathGuard and
+protected-source rules. Provide one provisioning core for this entry and
+future packaging adapters. Derive the archive template and setup inputs from
+the same versioned configuration authority. Ship the version-matched template
+in each of the four existing native archives and verify it through the
+existing packaging and artifact checks. Do not duplicate defaults or add a
+download asset. Decide interface spelling during implementation.
+
+**Security and lifecycle.** Use the actual executing user's runtime context
+and verified effective temporary directory. On Windows use the dedicated
+FlashGate child, for example `%TEMP%\FlashGate`, conditioned on actual
+identity and containment. On Linux use an equivalently isolated user-specific
+temporary child with verified ownership, access and parent identity, including
+under shared temporary infrastructure. Never authorize the entire temp
+directory. Verify ancestry, ownership, permissions, native type and backing
+storage. Refuse foreign, aliased, substituted, redirected or otherwise
+unproved paths and refuse same-name adoption without identity and ownership
+evidence. Offer explicit selection of another valid directory under the same
+root policy. Avoid automatic persistent work directories and exclude the
+program, protected configuration and audit store from the initial data root.
+
+Write an explicitly selected `write` profile, risk ceiling `mutation` and
+default root `work` with `files.read` and `files.write`. Further roots
+default to `files.read` only. Explicit authorized policy changes are
+required for additional write rights. Default-root selection changes no
+rights. Preserve the manual omission fallback to `read` and the independence
+of profile, root, risk, actual authorization and technical support. Preserve
+hidden file, UNC, link, reparse, mount, file-type, resource-limit and protected
+content controls. Setup validates the complete snapshot before publication.
+Stage safely, refuse concurrent creation or target drift, verify the durable
+poststate, and clean up only provably owned setup artifacts where safe. Report
+partial or unknown state; never overwrite existing configuration, silently
+fall back or widen rights. Repeat with no writes for a verified valid setup.
+Updates preserve existing configuration. A missing temp root yields a safe
+startup failure and documented recovery under explicit operator control.
+Reuse checked provisioning identity for any later BL-393 repair; never
+recover old contents or create directories at ordinary startup.
+
+**Acceptance.** Install from each actual native Windows/Linux x64/ARM64
+release archive under a clean user identity. Verify template/version/integrity
+parity, valid usable snapshot, exact grants, bounded root, real initialize
+and effective catalog and representative native allowed and denied calls.
+Exercise explicit roots, additional read-only roots, switching defaults,
+existing/manual/upgrade cases, lost temp roots, parent or child substitution,
+ownership/permissions/alias denials, interrupted/concurrent setup and
+no startup writes. Verify protected bytes and existing user data are
+preserved. Reuse BL-380 for bounded verification and the applicable
+BL-317/323, BL-377 and native policy/artifact gates. Document data lifetime,
+restart/recovery, safe update and the shipped native setup route with BL-243.
+
+## BL-397 opt-in MCP client registration
+
+**Role and prerequisites.** Own native local client integration, layered on
+the existing executable, trusted configuration, STDIO and protocol contracts
+(BL-007/207/208/220/233/374). Reuse BL-021/236 for disclosure and native
+identity. A valid installation and config are runtime inputs. Pre-existing
+valid configurations allow adapter development and acceptance independently
+of BL-395. BL-395 is the setup integration for a clean install. BL-373 does
+not own client settings.
+
+**Retrofit and public delta.** Extend the explicit native CLI and
+version-matched client setup guidance. Qualify documented native mechanisms
+for Codex, Claude Desktop and VS Code/GitHub Copilot per actual supported
+client version, OS, profile and install scope. Detect supported instances
+only, require an explicit target and preview, and preserve the executable,
+structured arguments and protected config binding. Use shipped native
+functionality without a mandatory scripting runtime or an existing MCP
+connection. Keep opt-in registration separate from runtime configuration,
+and from BL-350 agent skill management. Future MCP administration of
+registrations needs a distinct authorization and activation decision.
+
+**Security and acceptance.** Bind the executing user, target client/profile,
+configuration location, exact preimage and effect scope. Prefer a documented
+client mechanism if its effects and recovery can be bounded. Preserve foreign
+MCP servers and settings. Reject ambiguous selection, cross-profile writes,
+untrusted config/path aliases, foreign entry conflicts and concurrent changes.
+Use safe staging, readback and repeatable no-op semantics. Roll back only
+the owned exact postimage under a fresh conflict check and report unknown
+or partial results honestly. Bound discovery and result sizes. Keep unrelated
+content and secrets out of previews, logs and receipts. Verify native
+supported client connection, real initialize, effective catalog and an
+allowed workflow, plus denied access under the actual config. Cover
+multiple profiles, arguments with spaces and Unicode, foreign settings,
+repetition, drift, interrupted write/readback and unsupported clients.
+Prove no change on launch, preview or denial. Publish support only after
+the native compatibility matrix qualifies it. MCPB adapters may reuse
+BL-395 provisioning under BL-383's separate evaluation.
+
+### First-run delivery coordination
+
+| Work | Can start with | Verify together before delivery |
+|---|---|---|
+| BL-395 provisioning | Completed native CLI, configuration, policy, diagnostics and archive foundations | Clean install, template byte identity, and real STDIO workflow on all four native archives. BL-243 validates the corresponding operator instructions. |
+| BL-396 reporting | Completed BL-380 composition and BL-382 restrictions | Qualify native text and JSON together. Share policy fixtures with BL-373. BL-388 can prepare its adapter in parallel and qualifies the integrated projection, actual caller scopes and wire evidence before exposing detail. |
+| BL-373 administration | Completed typed policy, protection, identity, authorization and audit foundations | Share configuration, denied-effect and generation fixtures across CLI and MCP. BL-223 coordinates common command and lifecycle conventions without gating portable provisioning. |
+| BL-397 registration | Valid binary, protected config and qualified native client test inputs | Verify against an existing config first. Rerun the supported client matrix with BL-395 for a supported clean setup route. Keep client settings fixtures scoped to the adapter. |
+| BL-383 bundle evaluation | Verified distribution and metadata foundations | Evaluate formats and client support in parallel. Bind integrated setup to BL-395 and any selected registration adapter. Bundle and publication decisions remain separate. |
+| BL-393 temp-root repair and BL-263 stable acceptance | Existing repair and release foundations for their respective harnesses | Require the delivered BL-395 binding for that repair and the exact stable clean-install evidence for BL-263. Reuse integrated archive evidence only when the release candidate, entry point and native scope match. |
+
+Prefer provisioning as the first portable delivery. Each owner can
+develop in its own worktree with shared contract fixtures and a separately
+reviewable effect boundary. Consolidate the native archive, client and
+operator workflow run where the tested build and support claims match.
+Keep each owner's negative security and platform evidence. This sequence
+assigns no sprint, version or implementation authorization.
 
 <a id="bl-374-configuration-trust-and-protection"></a>
 
@@ -2251,62 +2433,62 @@ and an identified owner. BL-373 owns authorized configuration changes.
 
 <a id="bl-373-authorized-mcp-configuration-management"></a>
 
-## Authorized MCP configuration management
+## Authorized configuration management
 
 Backlog applicability: BL-373.
 
-**Role and prerequisites.** Release-unassigned application and authorization owner.
-Implementation requires BL-233 (typed model and validation), BL-374
-(protected source binding), BL-236 (trusted
-caller and execution context), BL-159 (central authorization), BL-110
-(effective catalog), and BL-166 (audit and correlation). Reuse named roots,
-profiles, capabilities, and identity bindings from those foundations.
-BL-370 is a later transport consumer. Each supported transport must meet
-its own activation conditions before it exposes management.
+**Role and prerequisites.** Own the release-unassigned transport-neutral
+administration core. Build on BL-233/374 typed and protected configuration,
+BL-236 trusted identity and execution context, BL-159 authorization, BL-110
+effective catalog, BL-166 audit and BL-382 restrictive selection.
+BL-395 owns initial provisioning. BL-223 owns common CLI and lifecycle.
+Future HTTP exposure requires BL-370's separate activation gates.
 
-**Reuse and retrofit.** Extend BL-233's model and effective-state access
-with one transport-neutral management function in the shared Go core.
-Reuse BL-105's exact `internal/resource.ParseSize` and canonical `FormatSize`
-for size input and display; do not create a second locale or unit authority.
-Route enabled direct, proxy, and service paths to it through the existing
-dispatch, authorization, effective catalog, and audit contracts. The service
-keeps its own configuration authority. A compatible MCP Apps client may
-provide a graphical interface through the same management API and checks.
-Any later Streamable HTTP exposure uses the same core functions after
-BL-370's authentication, security, and activation gates. There is no second
-configuration engine or client-side mutation path.
+**Reuse and retrofit.** Extend the single typed model, validator, protected
+source and immutable snapshot. Reuse root, profile, capability and risk
+resolution, BL-105 size parsing and formatting, and the actual BL-382 policy.
+Route the native CLI through trusted local identity, actual OS permissions
+and explicit administrative authority without requiring a running MCP session.
+Route MCP clients through authenticated caller admission and an explicitly
+authorized effective management catalog on each supported transport. Reuse
+the core for any compatible MCP Apps interface. Preserve the service's own
+source and authority. Each adapter retains its actual security and activation
+gates.
 
-Where supported, BL-373 validates and applies the same BL-382 restrictive
-selection through the existing typed policy and authorization. Verify the
-effective dispatch after application, preserve existing authorized behavior
-when the restriction is omitted, and deny stale or unauthorized updates
-before staging, publication or protected result release.
+**Public delta and invariants.** Provide bounded, redacted effective-state
+views and typed changes with whole-snapshot validation and preview. Support
+authorized root addition, modification, removal of grants, default selection
+and root rights, profiles and capabilities, risk ceilings, tool and operation
+restrictions, resource limits and supported runtime, backend and audit
+settings. Extend the same typed operations for future settings. Removing a
+grant preserves physical data. New roots default to read-only and selection
+of a default root changes no grants. Use the same typed restrictive settings
+and revalidate effective dispatch after a change.
 
-**Public delta and invariants.** The dedicated, server-authorized management
-route owns bounded, redacted views of effective configuration. Ordinary
-read or copy operations cannot provide a raw-source view. Provide typed
-change preparation, validation, and a readable
-preview before any mutation. Require explicit server-side authorization for
-each step, including current authorization at commit time. Protect secrets,
-sensitive paths, and administrative policy from exposure or unauthorized
-change. Only an explicitly authorized effective tool catalog can expose
-management. Discovery, transport availability, and client or agent
-confirmation confer no permission. The implementation owner decides the
-public tool names, schemas, and errors before activation.
+Require current authorization for each stage, including commit, readback
+and rollback. Filesystem `write` grants confer no administrative authority.
+MCP clients and agents cannot grant themselves authority. Capability
+claims, interface access, payloads, transport availability and confirmation
+confer no authority, and proposals cannot authorize themselves. Deny
+ordinary raw-source access. Protect secrets, paths and administrative policy
+in views, errors, audit and receipts. Decide CLI/MCP names, schemas and
+errors before activation.
 
-**Acceptance.** Define version/concurrency conflicts, compare-and-swap (CAS),
-safe persistence and postwrite readback, failure and recovery behavior,
-and when restart makes a persisted change effective. Atomically publish
-one fully validated new snapshot with its corresponding protection binding
-under the existing authorization and generation controls. Where persistence
-is authorized, bind the actual target and validate the bytes and filesystem
-permissions before publication, with CAS, readback and defined recovery.
-Define temporary versus permanent changes during BL-373 design. Prove native Windows/Linux behavior with
-positive, security, negative, consistency, and integration tests across the
-authorized paths. Cover stale or competing proposals, denied catalog access
-and direct calls, authorization changes before commit, redaction, persistence
-failures, and restart. Verify optional UI and later transport exposure
-against the same server-side policy before enabling them.
+**Acceptance.** Define version conflicts, CAS, safe persistence, verified
+readback, and explicit activation, restart and rollback transitions. Bind
+the selected native target and permissions. Publish only a fully validated
+generation with its corresponding protection binding. Keep persisted and
+active outcomes distinct where restart is required. Rollback uses fresh
+authorization and expected state. Never reactivate expired authority.
+Audit views, previews, decisions and actual outcomes, including applicable
+required intent before effect. Use native Windows/Linux CLI and authorized
+MCP tests for parity, offline CLI authorization, read-only and unprivileged
+denials, self-grants, competing writers, stale identity or authorization,
+malformed or unsupported settings, failure at publication or readback,
+restart, protected disclosure and rollback. Prove a root grant can be
+removed without removing data. Qualify public wire, schema and budget gates
+for each actual MCP route. Document the shipped interface and migration
+with BL-243.
 
 <a id="bl-369-human-readable-release-quality-reporting"></a>
 
