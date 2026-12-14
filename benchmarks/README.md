@@ -206,6 +206,7 @@ The wire budgets define 104 cases across 6 execution paths.
 | [`cmd/server/instructions_wire_test.go`](../cmd/server/instructions_wire_test.go) | `BenchmarkBL216Instructions` |
 | [`cmd/server/profile_selection_test.go`](../cmd/server/profile_selection_test.go) | `BenchmarkBL382Selection`, `BenchmarkBL382CompileSelection`, `BenchmarkBL382Dispatch` |
 | [`cmd/server/root_discovery_test.go`](../cmd/server/root_discovery_test.go) | `BenchmarkNamedRootDiscovery` |
+| [`cmd/server/skill_cli_test.go`](../cmd/server/skill_cli_test.go) | `BenchmarkBL350Diagnostics` |
 | [`cmd/server/tools_list_output_schema_test.go`](../cmd/server/tools_list_output_schema_test.go) | `BenchmarkToolsListWireSerialization` |
 | [`internal/audit/measure_test.go`](../internal/audit/measure_test.go) | `BenchmarkAuditFaults`, `BenchmarkAuditQueuePressure`, `BenchmarkAuditNativeAppend`, `BenchmarkAuditNativeRecovery`, `BenchmarkAuditNativeLockWait`, `BenchmarkAuditNativeRetention` |
 | [`internal/benchmark/audit_test.go`](../internal/benchmark/audit_test.go) | `BenchmarkAuditSTDIO` |

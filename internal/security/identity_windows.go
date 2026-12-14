@@ -5,9 +5,26 @@ package security
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"unsafe"
 )
+
+// WindowsFileID reports the volume and complete native ID of an open file.
+func WindowsFileID(file *os.File) (uint64, [16]byte, error) {
+	var info struct {
+		Volume uint64
+		File   [16]byte
+	}
+	const fileIDInfo = 18
+	ok, _, _ := attributeTagInfo.Call(file.Fd(), fileIDInfo, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info))
+	runtime.KeepAlive(file)
+	if ok == 0 || info.File == [16]byte{} {
+		return 0, [16]byte{}, os.ErrPermission
+	}
+	return info.Volume, info.File, nil
+}
 
 // PathIdentity returns handle-based metadata so os.SameFile does not need
 // to look up a Windows path again to obtain its ID.

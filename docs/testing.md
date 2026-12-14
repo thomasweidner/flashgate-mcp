@@ -983,6 +983,38 @@ and the blocks declared for their variant. Expected failures have
 
 The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
 
+### Portable agent skill
+
+Run the focused agent skill and CLI tests on Windows and native Linux before
+the bound candidate validation. Use an isolated, user-owned project fixture
+with secure native permissions, with temporary output outside the checkout.
+Check the source tree, ZIP and embedded manifest for exact content parity.
+Use the existing UTF-8 bytes divided by four estimate for the discovery,
+strategy and reference budgets. Measure the binary delta on identical
+toolchains, flags and release metadata.
+
+Exercise status, install, identical install, update and removal. Verify that
+a denied path, foreign or modified installation, reparse or linked entry,
+unsupported client or unresolved transition prevents unsafe changes.
+Exercise a prior bundle installed through the manager. Reject independently
+rewritten manifests, a missing receipt and byte-identical replacements.
+Check that a concurrent replacement, a blocked move or a changed backup
+preserves the original bytes and does not report a confirmed effect. Check
+that normal STDIO startup does not enter skill management.
+
+For runnable examples, build a release-equivalent binary for each native test
+platform in the external work root. Set `FLASHGATE_SKILL_CANDIDATE_BINARY`
+to its absolute path and run
+`go test -count=1 -v -run '^TestBL350InstalledBinary$' ./cmd/server`. Retain its
+binary digest, build metadata, negotiated production revision, effective
+catalog and test output. The test installs into an isolated project, reads
+the example from the installed bytes, and exercises the native CLI and STDIO.
+Its cases cover an admitted bounded read, direct denial, restrictive catalog,
+unavailable optimizations, a read limit, passive and active diagnosis and a
+simulated lost mutation receipt reconciled with an admitted read. Coverage of
+consumer behavior with and without guidance uses deterministic fixtures.
+Agent evaluation and actual client loading require their own evidence.
+
 ### Profile instructions
 
 The BL-216 native coverage and budget tests use independently specified

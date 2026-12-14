@@ -101,10 +101,14 @@ func checkProtocolAcceptance(backlog string) []finding {
 }
 
 func validProtocolConsumer(detail string) bool {
+	return validAcceptanceCases(detail, "Reuse ", 5)
+}
+
+func validAcceptanceCases(detail, requiredPrefix string, minimumScopeWords int) bool {
 	reuse, cases, hasPositive := strings.Cut(detail, " Positive: ")
 	positive, cases, hasNegative := strings.Cut(cases, " Negative: ")
 	negative, gate, hasGate := strings.Cut(cases, " Gate: ")
-	return strings.HasPrefix(reuse, "Reuse ") && len(strings.Fields(reuse)) >= 5 &&
+	return strings.HasPrefix(reuse, requiredPrefix) && len(strings.Fields(reuse)) >= minimumScopeWords &&
 		hasPositive && len(strings.Fields(positive)) >= 3 &&
 		hasNegative && len(strings.Fields(negative)) >= 3 &&
 		hasGate && len(strings.Fields(gate)) >= 3

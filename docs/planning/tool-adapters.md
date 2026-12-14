@@ -869,6 +869,14 @@ The skill explains how to choose tools but does not duplicate their schemas or b
 
 The skill and its examples are consumer-independent: no organization-specific identifiers or paths, private workflow or control-plane prerequisites, or assumed agent product. Consumer policies may compose FlashGate externally; the skill grants no authorization.
 
+FlashGate embeds the canonical source and its references in the executable
+and exposes explicit offline management through the local CLI. Example
+selection follows the installed release, actual MCP revision, authorized
+effective catalog and current public identifiers. [The BL-350 implementation
+contract](implementation-contract.md#bl-350-agent-skill-and-offline-management)
+defines the content and delivery acceptance. Skills over MCP is separate
+future work that reuses the same source.
+
 ## 20. Public tool inventory by target
 
 Each row assigns the first public implementation owner. Later retrofit owners

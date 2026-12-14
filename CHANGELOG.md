@@ -12,6 +12,9 @@ the intended release date. Publication evidence is separate.
 
 ### Added
 
+- Embed one portable FlashGate agent skill with an optional offline CLI for
+  status, installation, updates, export and removal of managed installations.
+
 - Return profile-specific server instructions in MCP `2025-11-25` initialization.
   The instructions follow the effective catalog and its operation exclusions.
   The stateless discovery equivalent is covered by the existing candidate tests.

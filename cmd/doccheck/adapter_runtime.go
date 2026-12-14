@@ -192,7 +192,8 @@ func inspectRuntimeSource(name, target string, source []byte) []finding {
 	}
 	const linuxOpen = "internal/security/local_open_linux.go"
 	const linuxEffects = "internal/fs/native_linux.go"
-	if (name == linuxOpen || name == linuxEffects) && (target == "linux/amd64" || target == "linux/arm64") {
+	const skillEffects = "internal/agentskill/native_linux.go"
+	if (name == linuxOpen || name == linuxEffects || name == skillEffects) && (target == "linux/amd64" || target == "linux/arm64") {
 		// BL-107 needs openat2's NO_XDEV/NO_SYMLINKS and parent-relative
 		// unlinkat. Permit only direct calls with their fixed operation IDs
 		// in the exact implementation functions, never a syscall function value.
@@ -217,6 +218,16 @@ func inspectRuntimeSource(name, target string, source []byte) []finding {
 				if name == linuxOpen && fn.Recv == nil && fn.Name.Name == "OpenLocalAt" && selector.Sel.Name == "Syscall6" && len(call.Args) == 7 {
 					id, ok := call.Args[0].(*ast.BasicLit)
 					if ok && id.Kind == token.INT && id.Value == "437" {
+						systemDLLCalls[selector] = true
+					}
+				}
+				if name == skillEffects && fn.Recv == nil && fn.Name.Name == "moveAbsent" && selector.Sel.Name == "Syscall6" && len(call.Args) == 7 {
+					id, number := call.Args[0].(*ast.BasicLit)
+					flags, fixed := call.Args[5].(*ast.BasicLit)
+					unused, zero := call.Args[6].(*ast.BasicLit)
+					if number && fixed && zero && id.Kind == token.INT && flags.Kind == token.INT &&
+						unused.Kind == token.INT && (id.Value == "316" || id.Value == "276") &&
+						flags.Value == "1" && unused.Value == "0" {
 						systemDLLCalls[selector] = true
 					}
 				}
@@ -282,6 +293,9 @@ func allowedSystemProcedure(name, library, procedure string) bool {
 			procedure == `"GetFinalPathNameByHandleW"`) || library == `"advapi32.dll"` &&
 			(procedure == `"GetSecurityInfo"` || procedure == `"GetAce"` ||
 				procedure == `"ConvertStringSecurityDescriptorToSecurityDescriptorW"`)
+	case "internal/agentskill/native_windows.go":
+		return library == `"advapi32.dll"` && (procedure == `"GetSecurityInfo"` || procedure == `"GetAce"`) ||
+			library == `"ntdll.dll"` && (procedure == `"NtOpenFile"` || procedure == `"RtlNtStatusToDosError"`)
 	}
 	return false
 }

@@ -52,6 +52,7 @@ The explicit conventional-name exceptions are:
 - `README.md` at repository or directory entry points;
 - root `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, and `BACKLOG.md`;
 - root `SECURITY.md` for the public security policy;
+- `internal/agentskill/flashgate/SKILL.md` for the Agent Skills entry file;
 - root `THIRD-PARTY-NOTICES.md` and `LICENSE`.
 
 This rule applies to maintained documentation, not to technical source-code

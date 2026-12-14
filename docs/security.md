@@ -87,6 +87,33 @@ internal/security/PathGuard
 
 All tool paths and the data root use these PathGuard checks.
 
+## Local skill management
+
+The optional embedded skill has no access to the negotiated MCP session or
+authorized roots on its own. Its guidance and identity metadata do not change
+server admission. Skill management runs only from the separate explicit
+local CLI.
+
+The management CLI checks the selected user or project scope and the native
+directory chain. It rejects links and reparse points, foreign ownership,
+shared write access and modified installations. The portable manifest binds
+each managed file's declared path, byte length and digest. Installation
+publishes a separate owner-controlled receipt outside the skill tree. The
+receipt binds the selected path, native volume, identities of the directory
+and manifest, and the bundle digest. Update and uninstall require this
+receipt and matching content. A copied tree, a replaced manifest or a missing
+receipt cannot establish managed provenance. The receipt is local state under
+the operating account's access controls. An actor who can rewrite that state as the same
+account is within that trust boundary.
+
+The manager holds the verified source directory, checks its identity and
+content around no-replace moves, and retains original trees and receipts
+outside client discovery. Native sharing denials and uncertain transitions
+retain the operation state. The operation lock coordinates FlashGate commands.
+Other same-account writers may still alter an open tree. The manager preserves
+the affected bytes and fails closed on observed disagreement. No success
+result guarantees that another process will leave the tree unchanged later.
+
 ## PathGuard
 
 ![A root-relative operand passes lexical and effective checks. Native validation binds actual parents and object identity before a bounded operating system effect.](../assets/diagrams/path-containment.svg)
@@ -1084,6 +1111,22 @@ Version 1.0 protocol security includes:
 - capability downgrade/mismatch tests;
 - no authorization implication from extension support, annotations, result metadata, or caches;
 - no architectural dependency on deprecated Roots, Sampling, or Logging.
+
+### Offline skill publication on Windows
+
+Skill installation and update can follow up a denied stage-to-live rename once
+within a 500 ms monotonic start budget. Only a direct native access-denied or
+sharing-violation result is eligible. Before the second no-replace move, verify
+the unchanged stage, content, receipts, applicable backup, held lock, scope,
+and absent live target and receipt. Under the caller's ordinary token, require
+delete access to the stage and add-subdirectory access at the bound target
+parent. Positive open checks are a prerequisite for the attempt. The rename
+still enforces the Windows access decision at the effect boundary.
+
+An ambiguous result, failed revalidation, or identity change preserves the
+original recovery objects and lock. Publication success still requires the
+same post-move identity, content verification, and receipt publication. This
+exception applies only to the Windows promotion of the prepared skill tree.
 
 ### Release and supply-chain security
 

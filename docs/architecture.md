@@ -612,9 +612,10 @@ inventory and applies the
 MCP names stay in the adapter, core operations stay in the owning domain, and
 Windows/Linux or archive-format details stay in platform adapters. The optional
 public agent skill (`BL-350`) is one portable guidance surface with a small
-strategy core and progressively loaded capability references. It runs outside
-the server and uses the public tool contracts. Authorization remains with the
-server.
+strategy core and progressively loaded capability references. The binary
+embeds the same source the agent reads. Explicit local CLI management handles
+one selected installation, while MCP startup and runtime use the existing
+public tool and authorization contracts.
 
 ## Runtime and deployment model
 
