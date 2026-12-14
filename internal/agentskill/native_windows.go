@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
@@ -19,7 +20,15 @@ func withNativeAnchor(anchor string, use func(*os.Root) error) error {
 	// The existing Windows config path binder pins every existing directory
 	// in the selected anchor chain. The placeholder is never opened or made.
 	return config.WithTrustedUserConfigParent(filepath.Join(anchor, Name), func(path string) error {
-		root, err := os.OpenRoot(filepath.Dir(path))
+		directory := filepath.Dir(path)
+		// Go opens Windows roots with backup semantics. Require ordinary
+		// directory read access before using the root for skill management.
+		admission, err := openWindowsSkillDirectory(directory)
+		if err != nil {
+			return &os.PathError{Op: "open skill directory", Path: directory, Err: err}
+		}
+		defer func() { _ = syscall.CloseHandle(admission) }()
+		root, err := os.OpenRoot(directory)
 		if err != nil {
 			return err
 		}
@@ -29,9 +38,56 @@ func withNativeAnchor(anchor string, use func(*os.Root) error) error {
 }
 
 var (
-	getSecurityInfo = syscall.NewLazyDLL("advapi32.dll").NewProc("GetSecurityInfo")
-	getACE          = syscall.NewLazyDLL("advapi32.dll").NewProc("GetAce")
+	getSecurityInfo       = syscall.NewLazyDLL("advapi32.dll").NewProc("GetSecurityInfo")
+	getACE                = syscall.NewLazyDLL("advapi32.dll").NewProc("GetAce")
+	ntOpenFile            = syscall.NewLazyDLL("ntdll.dll").NewProc("NtOpenFile")
+	rtlNtStatusToDosError = syscall.NewLazyDLL("ntdll.dll").NewProc("RtlNtStatusToDosError")
 )
+
+// openWindowsSkillDirectory opens an existing directory with ordinary ACL
+// enforcement. The caller has already validated and pinned the DOS path.
+func openWindowsSkillDirectory(path string) (syscall.Handle, error) {
+	const directoryRead = 0x00120089 // FILE_GENERIC_READ, including FILE_LIST_DIRECTORY.
+	return openWindowsDirectory(path, directoryRead, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE)
+}
+
+func openWindowsDirectory(path string, access, share uint32) (syscall.Handle, error) {
+	if err := errors.Join(ntOpenFile.Find(), rtlNtStatusToDosError.Find()); err != nil {
+		return 0, err
+	}
+	name, err := syscall.UTF16FromString(`\??\` + path)
+	if err != nil {
+		return 0, err
+	}
+	objectName := struct {
+		length, maximumLength uint16
+		buffer                *uint16
+	}{uint16((len(name) - 1) * 2), uint16(len(name) * 2), &name[0]}
+	var attributes struct {
+		length             uint32
+		rootDirectory      syscall.Handle
+		objectName         unsafe.Pointer
+		attributes         uint32
+		securityDescriptor uintptr
+		securityQoS        uintptr
+	}
+	const caseInsensitive = 0x40
+	attributes.length = uint32(unsafe.Sizeof(attributes))
+	attributes.objectName = unsafe.Pointer(&objectName)
+	attributes.attributes = caseInsensitive
+	var handle syscall.Handle
+	var ioStatus [2]uintptr
+	const directoryFile, openReparsePoint = 0x01, 0x00200000
+	status, _, _ := ntOpenFile.Call(uintptr(unsafe.Pointer(&handle)), uintptr(access),
+		uintptr(unsafe.Pointer(&attributes)), uintptr(unsafe.Pointer(&ioStatus)),
+		uintptr(share), directoryFile|openReparsePoint)
+	runtime.KeepAlive(name)
+	if uint32(status) != 0 {
+		code, _, _ := rtlNtStatusToDosError.Call(uintptr(uint32(status)))
+		return 0, syscall.Errno(code)
+	}
+	return handle, nil
+}
 
 type aclHeader struct {
 	revision, reserved uint8
@@ -138,6 +194,17 @@ func nativeSkillIdentity(file *os.File, _ bool) (skillIdentity, error) {
 }
 
 func moveAbsent(source *os.Root, oldName string, target *os.Root, newName string) error {
+	return moveWindowsAbsent(source, oldName, target, newName, nil)
+}
+
+type windowsStageRenameFailure struct {
+	*os.LinkError
+	failedAt time.Time
+}
+
+func (e *windowsStageRenameFailure) Unwrap() error { return e.LinkError }
+
+func moveWindowsAbsent(source *os.Root, oldName string, target *os.Root, newName string, before func(string, string) error) error {
 	return config.WithTrustedUserConfigParent(filepath.Join(source.Name(), oldName), func(oldPath string) error {
 		return config.WithTrustedUserConfigParent(filepath.Join(target.Name(), newName), func(newPath string) error {
 			if !sameWindowsDirectory(source) || !sameWindowsDirectory(target) {
@@ -148,9 +215,19 @@ func moveAbsent(source *os.Root, oldName string, target *os.Root, newName string
 			if err := errors.Join(fromErr, toErr); err != nil {
 				return err
 			}
+			if before != nil {
+				if err := before(oldPath, newPath); err != nil {
+					return err
+				}
+			}
 			// MoveFile rejects an existing destination, including an empty directory.
 			if err := syscall.MoveFile(from, to); err != nil {
-				return &os.LinkError{Op: "move absent skill", Old: oldPath, New: newPath, Err: err}
+				failedAt := time.Now()
+				linkErr := &os.LinkError{Op: "move absent skill", Old: oldPath, New: newPath, Err: err}
+				if oldName == stageName && newName == Name {
+					return &windowsStageRenameFailure{linkErr, failedAt}
+				}
+				return linkErr
 			}
 			return nil
 		})

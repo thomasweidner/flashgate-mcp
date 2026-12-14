@@ -256,7 +256,7 @@ func TestFailedPublicationPreservesExistingOrForeignTarget(t *testing.T) {
 				}
 				return moveAbsent(from, oldName, to, newName)
 			}
-			if err := executeTransaction(parent, state, "update", old, source, &result, move); err == nil {
+			if err := executeTransaction(parent, state, nil, "update", old, source, &result, move); err == nil {
 				t.Fatal("interrupted publication reported success")
 			}
 			if occupied {
@@ -432,7 +432,7 @@ func TestManagedTransactionChecksPoststate(t *testing.T) {
 				}
 				return nil
 			}
-			if err := executeTransaction(parent, state, operation, old, source, &result, move); err == nil {
+			if err := executeTransaction(parent, state, nil, operation, old, source, &result, move); err == nil {
 				t.Fatalf("%s reported a confirmed effect", action)
 			}
 			if action == "native denial" {
@@ -589,36 +589,62 @@ func TestInterruptionsPreservePreviousInstallationAndReceipt(t *testing.T) {
 
 func TestTransactionRejectsSubstitutedIdenticalStage(t *testing.T) {
 	requireNativeManager(t)
-	project := privateTestProject(t)
-	oldResult := installPriorRelease(t, project)
-	parent, state, previous := openSkillTestRoots(t, oldResult.Target)
 	source, err := embeddedBundle()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var transaction string
-	move := func(from *os.Root, oldName string, to *os.Root, newName string) error {
-		if oldName == stageName {
-			transaction = from.Name()
-			if err := moveAbsent(from, stageName, from, "retained-stage"); err != nil {
-				t.Fatal(err)
+	for _, row := range []struct {
+		name    string
+		moveErr error
+	}{
+		{"native move", nil},
+		{"native denial", fs.ErrPermission},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			project := privateTestProject(t)
+			oldResult := installPriorRelease(t, project)
+			parent, state, previous := openSkillTestRoots(t, oldResult.Target)
+			var transaction string
+			move := func(from *os.Root, oldName string, to *os.Root, newName string) error {
+				if oldName != stageName {
+					return moveAbsent(from, oldName, to, newName)
+				}
+				transaction = from.Name()
+				if err := moveAbsent(from, stageName, from, "retained-stage"); err != nil {
+					t.Fatal(err)
+				}
+				next := installation{manifestFormat, oldResult.Target, source.identity, source.files}
+				if err := prepare(from, next, source.payloads); err != nil {
+					t.Fatal(err)
+				}
+				if row.moveErr != nil {
+					return row.moveErr
+				}
+				if err := moveAbsent(from, oldName, to, newName); err != nil {
+					t.Fatalf("test requires a successful native move of the substituted stage: %v", err)
+				}
+				return nil
 			}
-			next := installation{manifestFormat, oldResult.Target, source.identity, source.files}
-			if err := prepare(from, next, source.payloads); err != nil {
-				t.Fatal(err)
+			err := manageAt(parent, state, "update", source, &oldResult, move)
+			if !errors.Is(err, ErrDrift) {
+				t.Fatalf("substituted stage did not report drift: %v", err)
 			}
-		}
-		return moveAbsent(from, oldName, to, newName)
+			if row.moveErr != nil {
+				if !errors.Is(err, row.moveErr) {
+					t.Fatalf("substituted stage lost the native denial: %v", err)
+				}
+				if err := confirmManaged(parent, state, nil); err != nil {
+					t.Fatalf("failed publication changed the live target or receipt: %v", err)
+				}
+			}
+			if err := withOwnedRoot(state, filepath.Base(transaction), func(root *os.Root) error {
+				return errors.Join(previous.confirm(root, backupName), previous.confirmReceipt(root, receiptName))
+			}); err != nil {
+				t.Fatalf("substituted stage lost recovery evidence: %v", err)
+			}
+			assertManageError(t, "status", project, ErrBusy)
+		})
 	}
-	if err := manageAt(parent, state, "update", source, &oldResult, move); !errors.Is(err, ErrDrift) {
-		t.Fatalf("substituted stage was admitted: %v", err)
-	}
-	if err := withOwnedRoot(state, filepath.Base(transaction), func(root *os.Root) error {
-		return errors.Join(previous.confirm(root, backupName), previous.confirmReceipt(root, receiptName))
-	}); err != nil {
-		t.Fatalf("substituted stage lost recovery evidence: %v", err)
-	}
-	assertManageError(t, "status", project, ErrBusy)
 }
 
 func TestTransactionRefusesUnrelatedManagementRoots(t *testing.T) {
@@ -649,7 +675,7 @@ func TestTransactionRefusesUnrelatedManagementRoots(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := executeTransaction(parent, state, "install", nil, source, &result, rejectMove); !errors.Is(err, ErrDrift) {
+		if err := executeTransaction(parent, state, nil, "install", nil, source, &result, rejectMove); !errors.Is(err, ErrDrift) {
 			t.Fatalf("unrelated management roots reported %v", err)
 		}
 	}
@@ -776,7 +802,7 @@ func TestReadOnlySkillTargetsCannotCreateFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer readOnly.Close()
-	if err := executeTransaction(readOnly, readOnly, "install", nil, bundle{}, &Result{}, moveAbsent); !errors.Is(err, fs.ErrPermission) {
+	if err := executeTransaction(readOnly, readOnly, nil, "install", nil, bundle{}, &Result{}, moveAbsent); !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("staging in a readonly directory reported %v", err)
 	}
 }

@@ -1112,6 +1112,22 @@ Version 1.0 protocol security includes:
 - no authorization implication from extension support, annotations, result metadata, or caches;
 - no architectural dependency on deprecated Roots, Sampling, or Logging.
 
+### Offline skill publication on Windows
+
+Skill installation and update can follow up a denied stage-to-live rename once
+within a 500 ms monotonic start budget. Only a direct native access-denied or
+sharing-violation result is eligible. Before the second no-replace move, verify
+the unchanged stage, content, receipts, applicable backup, held lock, scope,
+and absent live target and receipt. Under the caller's ordinary token, require
+delete access to the stage and add-subdirectory access at the bound target
+parent. Positive open checks are a prerequisite for the attempt. The rename
+still enforces the Windows access decision at the effect boundary.
+
+An ambiguous result, failed revalidation, or identity change preserves the
+original recovery objects and lock. Publication success still requires the
+same post-move identity, content verification, and receipt publication. This
+exception applies only to the Windows promotion of the prepared skill tree.
+
 ### Release and supply-chain security
 
 Local candidate/evidence stage promotion binds the original real directory and

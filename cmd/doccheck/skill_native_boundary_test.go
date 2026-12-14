@@ -11,6 +11,9 @@ func TestSkillManagementNativeBoundaries(t *testing.T) {
 	}{
 		{"owned file", windows, "windows/amd64", `var x = syscall.NewLazyDLL("advapi32.dll").NewProc("GetSecurityInfo")`, true},
 		{"ACL entry", windows, "windows/arm64", `var x = syscall.NewLazyDLL("advapi32.dll").NewProc("GetAce")`, true},
+		{"ordinary directory open", windows, "windows/amd64", `var x = syscall.NewLazyDLL("ntdll.dll").NewProc("NtOpenFile")`, true},
+		{"native status translation", windows, "windows/arm64", `var x = syscall.NewLazyDLL("ntdll.dll").NewProc("RtlNtStatusToDosError")`, true},
+		{"native security write", windows, "windows/amd64", `var x = syscall.NewLazyDLL("ntdll.dll").NewProc("NtSetSecurityObject")`, false},
 		{"other procedure", windows, "windows/amd64", `var x = syscall.NewLazyDLL("advapi32.dll").NewProc("SetSecurityInfo")`, false},
 		{"other library", windows, "windows/amd64", `var x = syscall.NewLazyDLL("other.dll").NewProc("GetAce")`, false},
 		{"other path", "internal/agentskill/other_windows.go", "windows/amd64", `var x = syscall.NewLazyDLL("advapi32.dll").NewProc("GetAce")`, false},

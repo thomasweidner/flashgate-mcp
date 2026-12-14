@@ -294,7 +294,8 @@ func allowedSystemProcedure(name, library, procedure string) bool {
 			(procedure == `"GetSecurityInfo"` || procedure == `"GetAce"` ||
 				procedure == `"ConvertStringSecurityDescriptorToSecurityDescriptorW"`)
 	case "internal/agentskill/native_windows.go":
-		return library == `"advapi32.dll"` && (procedure == `"GetSecurityInfo"` || procedure == `"GetAce"`)
+		return library == `"advapi32.dll"` && (procedure == `"GetSecurityInfo"` || procedure == `"GetAce"`) ||
+			library == `"ntdll.dll"` && (procedure == `"NtOpenFile"` || procedure == `"RtlNtStatusToDosError"`)
 	}
 	return false
 }

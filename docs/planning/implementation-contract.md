@@ -423,6 +423,18 @@ ambiguous transitions. Confirm the held native identity and expected bytes
 after a move. Retain the previous tree and receipt outside skill discovery
 for the operator to recover or reconcile.
 
+On Windows, the same authorized install or update may make one additional
+no-replace attempt to publish `staged` as `skills/flashgate` after a direct
+native error 5 or 32. The 500 ms monotonic start budget runs from the first
+native failure and includes the brief pause, reconciliation, and admission.
+Reconfirm the same scope, held lock, stage, manifest, bytes, receipts, and any
+backup. Require an absent live target and live receipt and verify ordinary
+delete access to the stage and ordinary add-subdirectory access at the bound
+target parent. A collision, drift, failed admission, ambiguous poststate, or
+expired budget bars a second attempt. An uncertain state retains the lock and
+original objects. A verified failed publication can use the existing recovery
+path. Backup, receipt, rollback, uninstall, and Linux moves retain one attempt.
+
 Validate one canonical entry with relative references. Use the existing
 approximate token method for the 150-token discovery and 1,500-token document
 budgets. Verify manifest and export parity, compare binary sizes, and exercise

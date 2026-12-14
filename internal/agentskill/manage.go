@@ -239,7 +239,7 @@ func manageAt(parent, state *os.Root, action string, source bundle, result *Resu
 		return err
 	}
 	defer locked.Close()
-	err = executeTransaction(parent, state, action, current, source, result, move)
+	err = executeTransaction(parent, state, locked, action, current, source, result, move)
 	if err != nil {
 		// Retain the operation lock after an uncertain transition. Later
 		// invocations cannot silently retry or dispose of recovery data.
@@ -499,7 +499,29 @@ func readOwned(root *os.Root, name string, maximum int) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(input, int64(maximum)+1))
 }
 
-func executeTransaction(parent, state *os.Root, action string, current *skillTree, source bundle, result *Result, moveEntry skillMove) error {
+type stagePublication struct {
+	parent, state, transaction, lock *os.Root
+	staged, current                  *skillTree
+	confirmScope                     func() error
+}
+
+func (p stagePublication) confirmStage() error {
+	return errors.Join(p.confirmScope(), p.staged.confirm(p.transaction, stageName),
+		p.staged.confirmReceipt(p.transaction, nextReceipt))
+}
+
+func (p stagePublication) firstMove(move skillMove) (err error, preserve bool) {
+	if err := p.confirmScope(); err != nil {
+		return err, true
+	}
+	err = move(p.transaction, stageName, p.parent, Name)
+	if scopeErr := p.confirmScope(); scopeErr != nil {
+		return errors.Join(err, scopeErr), true
+	}
+	return err, false
+}
+
+func executeTransaction(parent, state, lock *os.Root, action string, current *skillTree, source bundle, result *Result, moveEntry skillMove) error {
 	transactionName := ".flashgate-skill-" + rand.Text()
 	// Retained skill bytes must be outside the client skills discovery tree.
 	if err := state.Mkdir(transactionName, 0o700); err != nil {
@@ -567,7 +589,17 @@ func executeTransaction(parent, state *os.Root, action string, current *skillTre
 		if err := staged.confirmReceipt(transaction, nextReceipt); err != nil {
 			return err
 		}
-		if err := move(transaction, stageName, parent, Name); err != nil {
+		publication := stagePublication{parent: parent, state: state, transaction: transaction, lock: lock,
+			staged: staged, current: current, confirmScope: confirmScope}
+		if err, preserve := publication.moveStage(moveEntry); err != nil {
+			if preserve {
+				return err
+			}
+			// A failed publication can coincide with a changed stage. Preserve
+			// all recovery objects if the original preparation no longer binds.
+			if drift := publication.confirmStage(); drift != nil {
+				return errors.Join(err, drift)
+			}
 			if current != nil {
 				err = errors.Join(err, restorePrevious(parent, state, transaction, current, move))
 			}

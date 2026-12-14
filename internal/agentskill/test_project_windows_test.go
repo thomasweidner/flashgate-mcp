@@ -4,6 +4,7 @@ package agentskill
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -95,8 +96,15 @@ func TestWindowsSkillScopeVerifiesWriteTrust(t *testing.T) {
 
 func TestWindowsAttributesAloneCannotOpenSkillAnchor(t *testing.T) {
 	project := filepath.Join(t.TempDir(), "attributes-only")
-	// Allow reading attributes and traversing the fixture, but deny listing.
-	createWindowsFixtureDirectory(t, project, "0x001301a0", "")
+	const attributesOnly = 0x001301a0
+	// Allow reading attributes and traversing the fixture without listing.
+	createWindowsFixtureDirectory(t, project, fmt.Sprintf("0x%08x", attributesOnly), "")
+	if mask := windowsFixtureAccessMask(t, project); mask != attributesOnly {
+		t.Fatalf("fixture DACL grants %#x, want %#x", mask, attributesOnly)
+	}
+	if info, err := os.Stat(project); err != nil || !info.IsDir() {
+		t.Fatalf("directory attributes were unavailable: %v", err)
+	}
 	err := withNativeAnchor(project, func(*os.Root) error {
 		t.Fatal("an attributes-only directory was opened for skill management")
 		return nil
@@ -104,6 +112,63 @@ func TestWindowsAttributesAloneCannotOpenSkillAnchor(t *testing.T) {
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("attributes-only scope reported %v", err)
 	}
+}
+
+func TestWindowsSkillAnchorFailsClosedWhenNativeAdmissionIsUnavailable(t *testing.T) {
+	project := privateTestProject(t)
+	previous := ntOpenFile
+	ntOpenFile = syscall.NewLazyDLL("ntdll.dll").NewProc("FlashGateTestMissingDirectoryProcedure")
+	t.Cleanup(func() { ntOpenFile = previous })
+	err := withNativeAnchor(project, func(*os.Root) error {
+		t.Fatal("skill management reached a directory without a native admission check")
+		return nil
+	})
+	if !errors.Is(err, syscall.ERROR_PROC_NOT_FOUND) {
+		t.Fatalf("unavailable native admission reported %v", err)
+	}
+}
+
+func TestWindowsSkillDirectoryRejectsAnEmbeddedNUL(t *testing.T) {
+	project := privateTestProject(t)
+	handle, err := openWindowsSkillDirectory(project + "\x00trailing")
+	if handle != 0 {
+		_ = syscall.CloseHandle(handle)
+		t.Fatal("native admission opened a truncated path")
+	}
+	if !errors.Is(err, syscall.EINVAL) {
+		t.Fatalf("invalid native path reported %v", err)
+	}
+}
+
+func windowsFixtureAccessMask(t *testing.T, path string) uint32 {
+	t.Helper()
+	name, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := syscall.CreateFile(name, syscall.STANDARD_RIGHTS_READ, syscall.FILE_SHARE_READ,
+		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS|syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.CloseHandle(handle) }()
+	var dacl *aclHeader
+	var descriptor syscall.Handle
+	const fileObject, daclInformation = 1, 4
+	result, _, _ := getSecurityInfo.Call(uintptr(handle), fileObject, daclInformation, 0, 0,
+		uintptr(unsafe.Pointer(&dacl)), 0, uintptr(unsafe.Pointer(&descriptor)))
+	if descriptor != 0 {
+		defer func() { _, _ = syscall.LocalFree(descriptor) }()
+	}
+	if result != 0 || dacl == nil || dacl.count != 1 {
+		t.Fatalf("expected one fixture DACL entry, error %d", result)
+	}
+	var ace *aceHeader
+	ok, _, err := getACE.Call(uintptr(unsafe.Pointer(dacl)), 0, uintptr(unsafe.Pointer(&ace)))
+	if ok == 0 || ace == nil || ace.kind != 0 || ace.size < 16 {
+		t.Fatalf("expected an access-allowed fixture DACL entry: %v", err)
+	}
+	return ace.mask
 }
 
 func TestWindowsOpenMemberDoesNotCausePartialRemoval(t *testing.T) {
