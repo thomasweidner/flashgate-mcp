@@ -100,7 +100,9 @@ type aceHeader struct {
 	mask        uint32
 }
 
-var currentOwner = sync.OnceValues(func() (string, error) {
+var currentOwner = sync.OnceValues(readCurrentOwner)
+
+func readCurrentOwner() (string, error) {
 	token, err := syscall.OpenCurrentProcessToken()
 	if err != nil {
 		return "", err
@@ -111,7 +113,7 @@ var currentOwner = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	return user.User.Sid.String()
-})
+}
 
 func openOwned(root *os.Root, name string, directory bool) (*os.File, error) {
 	file, err := root.OpenFile(name, syscall.FILE_FLAG_OPEN_REPARSE_POINT, 0)
