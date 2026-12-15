@@ -2264,8 +2264,6 @@ candidate independently. Update public setup, migration and Unreleased notes
 with `VERSION` unchanged. Release candidates and publication use their
 existing separate owners.
 
-<a id="bl-233-central-runtime-configuration"></a>
-
 ## BL-223 native CLI and lifecycle contracts
 
 **Role and reuse.** Bind the host entry to the
@@ -2373,6 +2371,8 @@ bounded parsing per configured field, no work or budget extension on denial,
 unchanged audit fail behavior, and equivalent migration results from existing
 valid settings. Use existing authorization, protocol, catalog, and efficiency
 regressions on each actually affected route before activation.
+
+<a id="bl-233-central-runtime-configuration"></a>
 
 ## Typed runtime configuration
 
