@@ -744,8 +744,12 @@ template. The planned default is a verified temporary directory dedicated
 to the executing user, with initial root `work`, profile `write`,
 risk ceiling `mutation` and explicit `files.read` and `files.write` for
 that root. Setup will also support the explicit selection of another
-valid data directory. Temporary contents can disappear when the operating
-system cleans up. Startup fails safely if the root is missing.
+valid absolute data directory. Planned setup accepts optional `--root`, `--path`
+and `--config`. Their defaults are `work`, the verified dedicated temporary
+directory, and the role-specific configuration path. BL-395 decides the
+command spelling in coordination with BL-373. Temporary contents can
+disappear when the operating system cleans up. Startup fails safely if the
+root is missing and does not create setup state.
 
 The current manual configuration continues to use the documented
 [`read` profile fallback](#profiles) when no profile is specified.
@@ -763,6 +767,17 @@ access and tool availability explanations. [BL-397 registration](planning/implem
 will opt in the selected client and preserve unrelated settings. It consumes
 a valid FlashGate configuration. Follow [client setup](client-setup.md)
 for the current shipped workflow.
+
+## Planned duration input
+
+[BL-399](planning/implementation-contract.md#bl-399-unified-duration-input)
+will converge the endpoint and audit duration inputs on one typed grammar.
+For example, the future inputs `2000`, `"2 s"`, and `"2s"` mean the same
+duration. Use the current setting names and value types in the tables on
+this page with current FlashGate releases. The duration owner will publish
+the exact key placement, accepted spellings and migration for the delivered
+change. Request and connection timeouts, audit domain limits, and the
+absolute host-shutdown deadline serve different scopes.
 
 ## Managed runtime contract
 

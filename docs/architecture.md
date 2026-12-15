@@ -621,6 +621,14 @@ public tool and authorization contracts.
 
 One repository and one primary binary remain the baseline.
 
+The [accepted CLI target](adr/runtime-modes.md#native-cli-contract) gives
+that binary one typed invocation, argument validator and dispatcher.
+Selection runs at process entry. MCP calls continue through the shared
+request path behind each admitted transport. BL-223 delivers explicit direct
+STDIO and the typed exit contract. Managed roles activate under their own
+owners. BL-395 owns initial setup and BL-373 owns existing configuration
+administration.
+
 ![Direct STDIO reaches the local core today. Planned proxy or automatic mode reaches the system service through a named pipe or Unix socket.](../assets/diagrams/deployment.svg)
 
 Version 1.0 modes:
@@ -659,8 +667,9 @@ definitive EOF/transport-close, broken-pipe, negotiated protocol shutdown, OS
 stop, verified owner/control-channel loss, and explicitly negotiated lease
 expiry signals. The first signal stores a typed reason, stops intake, cancels
 session/connection-owned work, and performs bounded drain and cleanup. Host
-adapters report signals; Operations/Jobs and Managed Process cleanup remain
-with their respective domain owners and are invoked after root cancellation.
+adapters report signals. Operations/Jobs and Managed Process cleanup remain
+with their respective domain owners and use time remaining under one
+absolute host deadline after root cancellation.
 
 The direct baseline is one full FlashGate process per active MCP client
 transport. The shared-service baseline is one persistent full service plus one
@@ -671,7 +680,8 @@ classified.
 Lifecycle evidence is bounded and secret-safe. It records instance/mode/PID
 plus process-start identity, verified owner state, client identity where
 available, service generation or connection ID, activity/request counts,
-shutdown time/reason, cleanup result, and one of `ACTIVE_SESSION`,
+shutdown initiation, reason detail, scope, phase and outcome. It records
+service state and process exit separately. Instance classifications include `ACTIVE_SESSION`,
 `EXPECTED_PERSISTENT_SERVICE`, `SHUTTING_DOWN`, `DEFINITELY_ORPHANED`,
 `SUSPECTED_STALE`, `EXITED_CLEANLY`, or `EXITED_FORCED`. PID alone, process
 age, idle/CPU/request-count heuristics, or singleton assumptions never

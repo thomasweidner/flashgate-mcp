@@ -228,6 +228,21 @@ New clones use the current repository directly. Do not repeat historical
 repository-rename operations, rewrite Git history, or treat an old redirect as
 the canonical installation path.
 
+## Planned CLI and duration compatibility
+
+[BL-223](planning/implementation-contract.md#bl-223-native-cli-and-lifecycle-contracts)
+will retain no-argument direct STDIO and add the explicit form. Its eventual
+numerical exit cutover affects scripts consuming the CLI, including `check`.
+Use the exit contract documented for the installed binary when updating a
+caller. BL-223 owns the complete consumer cutover.
+
+[BL-399](planning/implementation-contract.md#bl-399-unified-duration-input)
+will replace unit-suffixed duration inputs and unify audit duration
+validation. Its delivery will document exact keys, supported forms, upgrade
+and rollback. It must preserve the effective defaults and ranges unless
+separately decided. Current configuration examples retain the current
+grammar.
+
 ## Root configuration
 
 The named-root schema replaces the former `[filesystem]` table. Before

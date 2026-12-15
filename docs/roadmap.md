@@ -25,9 +25,14 @@ can change independently of milestone scope. Earlier regular releases use the
 | Filesystem and search | `SPR-050`–`SPR-052` | Efficient inspection, hashes/content identities, bounded file/tree compare and expected-state verification, MIME/binary/large-result handling, safe edits/plans, bounded search built on final root/profile/backend contracts |
 | Process and execution | `SPR-054`–`SPR-057` | Threat models, observation, managed processes, typed allowlisted commands, OS isolation, cursor output |
 | System information | `SPR-058` | Scoped and redacted host information |
-| Service architecture | `SPR-059` | Multi-mode/IPC contracts, Variant A design, Variant B interfaces, and reuse of the SPR-053 execution-context and audit contracts |
+| Service architecture | `SPR-059` | Native CLI and typed exit contract, multi-mode/IPC, lifecycle ownership, Variant A design, Variant B interfaces, and reuse of the SPR-053 execution-context and audit contracts |
 | Native system services | `SPR-060` | Named Pipe/Unix socket, proxy/auto, Windows SCM, Linux systemd, service-account root backend |
 | Version 1.0 release gate | `SPR-061` | Multi-client/security validation, CI, cross-project benchmarks, verification and consumption of BL-262 supply-chain evidence, governance, documentation, packaging and rollback checks |
+
+BL-223 delivers the common CLI and explicit direct STDIO ahead of managed
+mode activation. BL-395 provisions portable STDIO independently. The
+[duration input migration](planning/implementation-contract.md#bl-399-unified-duration-input)
+is a separate release-unassigned requirement.
 
 <a id="spr-048-quality-and-version-prerequisites"></a>
 

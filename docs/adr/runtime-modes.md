@@ -21,6 +21,137 @@ FlashGate MCP will retain one repository, one shared local core, and one primary
 
 The current no-argument invocation remains direct STDIO for backward compatibility. Future client templates may recommend an explicit `--mode auto` only after the service deployment passes its security, compatibility, test, packaging, and benchmark gates.
 
+### Native CLI contract
+
+BL-223 adopts CLI Variant C as the permanent design. One native entry point
+uses the Go standard library and existing FlashGate abstractions to parse a
+typed invocation, validate its arguments centrally, and dispatch it once per
+process invocation. Parsing performs no domain, configuration, or host
+effects. The dispatcher selects an admitted command or host entry and stays
+outside the per-request MCP path. Preserve the existing information,
+diagnostic and offline `skill` commands. No transitional CLI architecture,
+additional command engine, or new dependency is required.
+
+| Flag | Meaning |
+|---|---|
+| `--root` | Logical root ID |
+| `--path` | Physical data path for the addressed object, with the command's documented absolute or root-relative constraint |
+| `--config` | Selected FlashGate configuration file |
+| `--mode` | Requested runtime mode |
+| `--json` | Structured output for commands that support it |
+| `--help` | Help for the selected command scope |
+
+Each flag retains one meaning. Reject unsupported, invalid, or contradictory
+arguments before dispatch. The CLI has no `--root-path` alias and provides no
+general override of TOML policy or root permissions. The requested mode,
+validated effective configuration, actual runtime role, authenticated caller,
+execution backend, and generation retain separate trusted bindings. ADR-015's
+execution-identity variants are independent of CLI Variant C.
+
+The shipped `skill` family uses `--client` for the supported client and
+`--project` for an explicit absolute project directory. When `--project`
+is absent, the admitted management command selects the executing account's
+user scope. These options identify a skill destination independent of the
+FlashGate data root and selected runtime configuration. BL-223 preserves
+the current command and output expectations while migrating its existing
+process outcomes through the common typed projection.
+
+BL-395 provisioning selects an absolute data directory. BL-392 active file
+diagnostics select a path relative to each admitted root. In both forms
+`--path` identifies the data object, `--root` selects a logical root ID
+where supported, and `--config` selects the FlashGate configuration. Validate
+the actual path form and protected operands before effects.
+
+BL-223 delivers no-argument direct STDIO compatibility and explicit
+`--mode stdio`. The selection table governs later activation.
+
+| Runtime selection | Admitted destination and failure behavior |
+|---|---|
+| No arguments or `--mode stdio` | Start only the direct STDIO host with its validated configuration. |
+| `--mode proxy` | Start only the edge for the selected compatible local endpoint. Report absence, denial, incompatibility, and a present but unavailable endpoint distinctly. Never start a direct or service host. |
+| `--mode auto` | Apply the [accepted discovery and fallback policy](../planning/runtime-modes.md#automatic-mode). Use the direct path only after positive absence and explicit fallback permission. |
+| `--mode service` | Enter the native supervised host only with its verified role, OS supervision, and selected configuration. Report failed prerequisites without starting a different host. |
+| Recognized mode before activation | Return `NOT_IMPLEMENTED` before host discovery, start, or mode switching. |
+| Unknown mode or invalid argument combination | Return `INVALID_ARGUMENT` without host execution. |
+
+BL-395 owns explicit first-run provisioning, and BL-373 owns administration of
+existing configuration. BL-223 does not create setup or administration
+commands or placeholders. Management, help, and diagnostic invocations never
+fall through to MCP startup.
+
+### Common service management
+
+BL-223 owns one CLI grammar and observable behavior for the planned
+`install`, `uninstall`, `start`, `stop`, and `status` service-management
+verbs. BL-230 and BL-231 implement and activate the common operations
+through native SCM and systemd adapters. The selected management scope
+identifies an explicit system service and its trusted installation or
+supervisor. Future user scopes require their own admission. The grammar uses
+the same flag meanings as other CLI commands. BL-223 settles the exact
+command nesting and option combinations during design.
+
+| Verb | Observable scope |
+|---|---|
+| `install` | Explicitly register the selected service using its bound artifact and validated configuration. It does not start the service. |
+| `uninstall` | Explicitly remove the selected installation. A running service requires an explicit stop before removal. |
+| `start` | Ask the native manager to start the selected installed service. Require its admitted configuration and supervisor. |
+| `stop` | Ask the native manager to stop the selected service. Observe the actual shutdown outcome and distinguish an unconfirmed request from observed incomplete host cleanup. |
+| `status` | Read the authorized service state without effects. A successful query can report a stopped service. |
+
+No command implicitly installs, starts, stops, elevates, or switches hosts.
+An unavailable management route is rejected before native effects. Native
+recovery uses an explicit bounded manager policy with finite retry limits and
+observable failure. An exit code supplies no authority to retry, recover, or
+fall back. Setup and existing configuration administration remain with
+BL-395 and BL-373.
+
+### Process exit contract
+
+The following target categories are LSB-oriented. They do not assert full LSB
+conformance or promise numerical compatibility with existing invocations.
+BL-223 owns the cutover of all current exit consumers, including CLI and
+`check`, tests, smoke scripts, CI, and documentation.
+
+| Process exit code | Category | Meaning and example |
+|---:|---|---|
+| 0 | `SUCCESS` | The selected operation completed successfully. Examples include normal STDIN EOF with verified host cleanup and a successful query that reports a stopped service. |
+| 1 | `FAILURE` | A known terminal failure has no more specific category. When `INTERNAL_FATAL` initiates shutdown, the host returns failure even if cleanup completes. |
+| 2 | `INVALID_ARGUMENT` | Central argument validation rejected the invocation, for example an unknown mode or contradictory flag selection. |
+| 3 | `NOT_IMPLEMENTED` | The requested mode or command is recognized and unavailable in this build or activation state. It has no effects. |
+| 4 | `INSUFFICIENT_PRIVILEGE` | The selected action was denied by its caller or native privilege boundary, for example an SCM or systemd access denial. |
+| 5 | `NOT_INSTALLED` | A route that requires an installation positively established its absence, for example when starting a service that is absent from the manager. |
+| 6 | `NOT_CONFIGURED` | An action that requires effective configuration found it missing or invalid. A malformed selected TOML file or a rejected effective profile produces this code before startup. |
+| 7 | `NOT_RUNNING` | An action that requires a live service verified that it is installed and stopped, for example a proxy connection to that service. |
+| 193 | `STATE_CONFLICT` | A verified precondition or generation conflict prevented the requested change. For example, a stale configuration preview fails its commit check before writing. |
+| 194 | `SHUTDOWN_INCOMPLETE` | FlashGate can report that host shutdown missed its deadline or left required cleanup incomplete, for example when a verified owned child remains after the deadline. |
+| 195 | `OPERATION_INCOMPLETE` | A management or other non-host operation started, and its effects are partial or unverified. For example, the service manager accepted an explicit uninstall request but the registration readback is unavailable. |
+| 196 | `TEMPORARILY_UNAVAILABLE` | A present destination is temporarily unable to accept the action. For example, a bound service is busy before a management request is admitted. |
+| 197 | `INCOMPATIBLE` | The selected route has a proven incompatible peer or protocol contract, for example an unsupported local IPC handshake. |
+| 198–199 | Reserved | Unassigned. No command emits these values as a FlashGate category. |
+
+A native service adapter projects typed outcomes to the applicable SCM or
+systemd interface. A status query has its own outcome and returns service state
+separately. A successful query can report a stopped service. An exit code
+grants no authority to retry, recover, or fall back.
+
+Project the first failing admission gate before an attempt. Validate command
+syntax and route activation before native work. Evaluate authorization before
+releasing protected state or attempting an effect. Use the most specific
+verified admission outcome for the selected route. A verified precondition
+conflict before effects projects 193. Once a non-host operation starts,
+verified partial effects or an unverified result project 195 before a generic
+failure or transient category. Keep bounded evidence of what was attempted.
+The auto owner evaluates the explicit fallback rule at selection time using
+positive absence evidence.
+
+The [host lifecycle contract](host-lifecycle.md#lifecycle-evidence-and-classification)
+distinguishes shutdown evidence from process exit. When FlashGate controls
+its exit and observes incomplete host shutdown, 194 takes precedence over
+the initiating failure. An internal fatal failure with verified cleanup
+projects 1. Normal termination with verified cleanup projects 0. Preserve
+externally observed termination and unknown outcomes separately. Record a
+FlashGate exit code only when one was actually returned.
+
 The [BL-220 host contract](../planning/tool-adapters.md#bl-220-host-and-transport)
 applies to each shipped role. Host integration uses native APIs, and BL-242
 tests the actual modes and packaged service assets without an interpreter.
@@ -224,8 +355,8 @@ The service boundary is security-sensitive. The implementation must:
 
 The following details remain implementation decisions within this accepted direction:
 
-- exact CLI subcommand syntax for service/user-host management;
-- exact endpoint names and the syntax for binding an alternate absolute configuration path;
+- exact nesting and option combinations for the common service-management grammar under BL-223, with later user-host activation owned separately;
+- exact endpoint names;
 - internal IPC framing/envelope format;
 - exact dedicated Windows/Linux service-account form and ACL deployment model within ADR-015;
 - future per-user worker launch/session/resource-isolation model;
