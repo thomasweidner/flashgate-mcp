@@ -56,7 +56,10 @@ negotiated lease expiry. The first definitive signal wins and drives one
 bounded path: stop intake, reject new session/connection work, cancel owned
 work, drain, invoke Operations/Job and Managed Process cleanup through their
 respective owners, terminate only actually owned child trees, remove temporary
-resources, emit bounded secret-safe evidence, and exit within a hard limit.
+resources, emit bounded secret-safe evidence, and exit under one absolute host
+deadline. Domain cleanup inherits the remaining time. ADR-017 defines the
+initiating reason, scope, phase and outcome evidence. ADR-014 defines the
+separate process exit and service-status projection.
 
 PID alone is never ownership authority. Process age, idle time, low CPU,
 absence of requests, and apparent duplicate instances are not orphan proof.
@@ -89,6 +92,8 @@ matrix. ADR-017 is normative.
 flashgate-mcp
 flashgate-mcp --mode stdio
 ```
+
+The no-argument form is available today. BL-223 delivers the explicit form.
 
 Requirements:
 
@@ -184,13 +189,10 @@ This is not required for Version 1.0 because direct STDIO already supports non-a
 
 ### User-worker execution backend
 
-Accepted later work uses the same binary in an internal worker role:
-
-```text
-flashgate-mcp --mode worker
-```
-
-This role is not a public Version 1.0 CLI commitment. Version 1.0 defines only its backend boundary and security contract.
+Accepted later work uses the same binary in an internal broker-owned role.
+Its activation owner defines and validates the private invocation under the
+common typed entry contract. Version 1.0 defines the backend boundary and
+security contract.
 
 ## Platform integration
 
@@ -443,19 +445,16 @@ Version 1.0 audit lifecycle defines:
 
 A mandatory heavy tracing runtime is not required. A compact internal trace context is sufficient; optional standard trace-context propagation may be added without becoming a core dependency.
 
-## CLI planning baseline
+## CLI delivery and management
 
-Version 1.0 runtime forms:
+The [native CLI decision](../adr/runtime-modes.md#native-cli-contract) owns
+invocation, flag meanings, mode rejection and process exits. BL-223 delivers
+the common dispatcher and direct mode. The managed-mode owners activate
+their own distinct destinations only after their native admission and
+lifecycle gates pass.
 
-```text
-flashgate-mcp
-flashgate-mcp --mode stdio
-flashgate-mcp --mode proxy
-flashgate-mcp --mode auto
-flashgate-mcp --mode service
-```
-
-Management covers explicit system scope:
+BL-223 owns the [common grammar and semantics for service management](../adr/runtime-modes.md#common-service-management).
+The planned verbs cover the explicit system service scope:
 
 ```text
 install
@@ -465,7 +464,17 @@ stop
 status
 ```
 
-Exact syntax remains a CLI contract task. State-changing commands are explicit, never auto-elevate, never print secrets, and return stable exit categories.
+BL-230 and BL-231 activate these same operations and map their typed outcomes
+to SCM and systemd. Both test explicit effects, status-query and service-state
+separation, and bounded native recovery without implicit effects or fallback.
+BL-395 and BL-373 retain their separate setup and administration commands.
+
+The implemented offline `skill` commands already use the native binary.
+BL-223 migrates them through the same entry as other explicit commands
+while preserving scope selection, outputs and native permissions. See the
+[skill retrofit](implementation-contract.md#bl-223-native-cli-and-lifecycle-contracts)
+for the owning acceptance. BL-398 separately defines negotiated Skills over
+MCP delivery of the embedded package.
 
 User-scope management and internal worker syntax require their respective owner acceptance.
 
@@ -501,6 +510,8 @@ Portable extraction and direct STDIO remain possible without an installer.
 - per-principal quotas and fairness;
 - single-file selection, trust checks, startup rejection, and redaction;
 - shutdown and cancellation;
+- typed exit projection, early rejection of unavailable modes, and mode
+  dispatch separate from MCP request handling;
 - unsupported user-worker configuration.
 
 ### Windows/Linux integration tests
@@ -517,6 +528,8 @@ Portable extraction and direct STDIO remain possible without an installer.
 - no elevation from client modes;
 - protocol-clean stdout;
 - child-process resource limits where supported;
+- one absolute host-shutdown deadline across domains and independent evidence
+  for regular, incomplete, forced and unknown shutdown outcomes;
 - no in-process impersonation path.
 
 BL-241 also covers normal STDIN EOF and transport closure; broken pipe; client

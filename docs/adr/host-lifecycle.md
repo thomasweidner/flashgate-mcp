@@ -54,20 +54,23 @@ write as terminal input or output conditions. Its connection-local handshake
 state is separate from the host ownership and shutdown coordinator described
 here. A host or peer must unblock a genuinely blocked read.
 
-Every session-scoped direct or proxy process has exactly one transport-neutral
-process-root lifecycle coordinator. Transport and host adapters report signals
-to that coordinator; they do not perform domain cleanup themselves. The first
-definitive signal wins, stores one typed shutdown reason, and makes subsequent
-signals idempotent observations of the same shutdown:
+Each host has exactly one transport-neutral process-root lifecycle coordinator.
+Transport and host adapters report signals to it. The first definitive signal
+for the affected scope fixes the initiating reason. Later signals are
+idempotent observations and cannot start another cleanup. A persistent host
+handles connection loss at connection scope while continuing to serve other
+connections. Definitive events include:
 
 1. normal STDIN EOF or normal transport closure;
 2. unrecoverable read- or write-pipe failure;
-3. explicit client/protocol shutdown when supported by the negotiated contract;
+3. an explicit client shutdown already supported by the negotiated contract,
+   if applicable. This plan adds no general MCP shutdown command;
 4. operating-system stop or termination signal;
 5. verified owner-process or control-channel loss when a reliable owner
    relationship was actually established;
 6. expiry of an explicitly versioned and negotiated session lease when both
-   sides support it.
+   sides support it;
+7. an internal fatal failure.
 
 The coordinator maintains an explicit current lifecycle/shutdown phase and a
 monotonic last-completed-shutdown phase. The minimum ordered shutdown phases
@@ -76,18 +79,21 @@ are `INTAKE_STOPPED`, `OWNED_WORK_CANCELLED`, `DOMAIN_CLEANUP_COMPLETED`,
 `EVIDENCE_FINALIZED`; `RUNNING` precedes shutdown and `EXITED` is terminal.
 The last-completed value advances only after the corresponding phase succeeds.
 If the hard deadline expires, evidence records both the phase in progress and
-the last successfully completed phase before forced exit. Deadline expiry can
-never be classified as a regularly completed graceful shutdown.
+the last successfully completed phase. Deadline expiry makes the outcome
+incomplete unless independent evidence establishes a forced termination.
 
-The minimum typed shutdown-reason taxonomy is `TRANSPORT_EOF`,
+The minimum typed initiating-reason taxonomy is `TRANSPORT_EOF`,
 `TRANSPORT_CLOSED`, `TRANSPORT_BROKEN`, `CLIENT_REQUESTED`, `OS_STOP`,
-`OWNER_LOST`, `CONTROL_CHANNEL_LOST`, `LEASE_EXPIRED`, `INTERNAL_FATAL`, and
-`SHUTDOWN_DEADLINE_EXCEEDED`. Adapters may add platform detail as bounded
-metadata, but they must map to one of these stable reasons. Deadline expiry may
-upgrade the final exit classification to `EXITED_FORCED`; it does not replace
-the first initiating reason in evidence.
+`OWNER_LOST`, `CONTROL_CHANNEL_LOST`, `LEASE_EXPIRED`, and `INTERNAL_FATAL`.
+Adapters map initiating events to these reasons and may attach bounded platform
+detail. `SHUTDOWN_DEADLINE_EXCEEDED` is a secondary outcome observation.
+Keep it alongside the initiating reason and phase evidence, without replacing
+or adding an initiating reason or running cleanup twice.
 
-The coordinator then:
+At host shutdown the coordinator captures one absolute deadline. Each domain
+cleanup uses the remaining time under that same deadline. A domain-specific
+limit can shorten its work and never extends the host deadline. Connection
+cleanup and transport request deadlines have their own scope. The coordinator:
 
 1. stops new protocol intake and new connection/session-owned work;
 2. cancels connection/session-owned operations;
@@ -97,8 +103,8 @@ The coordinator then:
 5. terminates only actually owned child trees and only within policy;
 6. removes owned temporary resources;
 7. emits bounded, secret-safe lifecycle and audit evidence; and
-8. exits the session-scoped host within one defined hard upper limit, using a
-   typed forced-exit result if graceful completion misses the bound.
+8. exits the host within the common bound when the process controls its exit.
+   A deadline breach or cleanup failure cannot be reported as regular success.
 
 Root cancellation is the integration signal. Operations/Jobs remain owned by
 their manager, managed children remain owned by the Managed Process component,
@@ -168,14 +174,31 @@ minimum record contains:
 - MCP client name/version from `initialize` when available;
 - service generation or proxy connection ID when applicable;
 - start time, last transport activity, and active request count;
-- shutdown initiation time, typed shutdown reason, current lifecycle/shutdown
-  phase, and last completed shutdown phase;
-- cleanup/owned-child-tree termination result; and
-- final exit classification.
+- shutdown initiation time and immutable initiating reason, with bounded reason
+  detail recorded separately;
+- shutdown scope, current phase, last completed phase, and host deadline when
+  the shutdown applies to the host;
+- cleanup and owned-child-tree evidence, including failure or missing
+  observations; and
+- separate shutdown outcome, service state where applicable, and process exit
+  code when one is known to have been returned by FlashGate.
+
+A regular shutdown outcome requires completion of all required phases. That
+outcome can accompany an internal fatal failure with a nonzero process exit.
+An incomplete outcome records a known unfinished phase, failed cleanup, or
+expired deadline. A self-reported incomplete host shutdown takes precedence
+over the initiating failure in the process projection.
+A forced outcome identifies observed forced termination, with external
+termination attributed separately from a FlashGate-returned exit code. Use
+an unknown outcome when the available observations cannot establish one.
+Service state describes the supervised instance and is independent of the
+status-query result. Use [ADR-014's CLI projection](runtime-modes.md#process-exit-contract)
+only at the process boundary.
 
 The minimum classifications are `ACTIVE_SESSION`,
 `EXPECTED_PERSISTENT_SERVICE`, `SHUTTING_DOWN`, `DEFINITELY_ORPHANED`,
-`SUSPECTED_STALE`, `EXITED_CLEANLY`, and `EXITED_FORCED`. Stale runtime-registry
+`SUSPECTED_STALE`, `EXITED_CLEANLY`, and `EXITED_FORCED`. The shutdown outcome
+above carries completion evidence separately. Stale runtime-registry
 entries must be deterministically removable, but registry state cannot replace
 operating-system ownership evidence.
 

@@ -464,6 +464,13 @@ Conformance must exercise discovery and complete admitted retrieval, inactive
 extensions, denied resources, stale manifests, path confinement and clients
 without extension support. Client activation remains client-controlled.
 
+Consume the embedded package independently from the offline CLI dispatcher
+and its native exit projection. Negotiated reads derive their authority from
+the actual transport, caller, role, backend and generation. A CLI install,
+update, export or receipt conveys no extension permission. Validate exact
+member bytes on an admitted session and deny stale or foreign state before
+content release. The extension adds no skill-management effect.
+
 ### BL-216 server instructions
 
 BL-216 owns the typed text projection from the already activated catalog
@@ -2259,6 +2266,114 @@ existing separate owners.
 
 <a id="bl-233-central-runtime-configuration"></a>
 
+## BL-223 native CLI and lifecycle contracts
+
+**Role and reuse.** Bind the host entry to the
+[native CLI and exit decisions](../adr/runtime-modes.md#native-cli-contract)
+and [host lifecycle](../adr/host-lifecycle.md). Reuse the native binary and
+information switches from BL-007, trusted configuration from BL-233/374,
+BL-236 caller and backend binding, BL-380 diagnostic selection, and BL-166
+protected correlation. Respect BL-220's native adapter boundary. The CLI
+dispatcher runs once per invocation and adds no layer to shared MCP dispatch.
+
+**Retrofit and public delta.** Converge normal startup, help, information and
+`check` in `cmd/server` on one typed invocation, validation, and dispatch
+path. Deliver explicit `--mode stdio` with no-argument parity. Apply the
+accepted exit categories across the CLI, diagnostic, startup, native smoke,
+CI and documentation consumers. Preserve structured diagnostic outcomes and
+STDIO purity. Own the common grammar, argument rules and observable semantics
+for service installation, removal, start, stop and status. BL-230/231
+activate and map those operations to the native managers. Leave setup with
+BL-395 and administration with BL-373. BL-224 owns the coordinator,
+BL-341 the cross-mode implementation, and BL-094/129 their domain cleanup.
+The planned BL-399 duration migration is independent.
+
+**Shipped skill retrofit.** The current CLI dispatches `skill` through
+`cmd/server/skill_cli.go`. Retrofit its status, install, update, uninstall,
+export and help paths together with `cmd/server/cli.go`. Retain the five
+documented `--client` values and `--project` selection of one existing
+absolute project directory or, when omitted, the executing account's user
+scope. Preserve the existing management JSON, binary-safe export stream and
+scoped help. Exercise malformed invocation, protected or foreign target,
+verified pre-effect drift, temporary admission failure, and incomplete or
+unverified effects through the common exit projection. Preserve receipt and
+manifest verification, native ownership, bounded recovery and explicit
+effects. Accepted or denied skill management cannot start an MCP host.
+Retrofit the native CLI and candidate tests, doccheck acceptance, client
+setup guidance and bundled platform and storage references when BL-223
+delivers the new projection. The completed BL-350 delivery remains historical.
+
+**Acceptance.** Exercise actual native startup and retained information and
+check workflows on Windows and Linux. Assert scoped help, exact argument
+meanings, early denial with zero effects, no fallthrough, fail-closed
+configuration, known-disabled versus invalid modes, and role, caller,
+backend and generation isolation. Verify exit outcomes against native
+process results and keep service state and status interrogation distinct.
+Test projection from independently observed cleanup and forced/unknown
+outcomes at the applicable integration seams. Exercise the full ADR-014
+process exit table and its precedence. Distinguish invalid configuration or
+profile from CLI syntax errors, a fatal failure with fully completed cleanup
+from normal success, and a verified pre-effect conflict from an attempted
+operation with an unconfirmed outcome. Prove a deadline observation retains
+the initial reason and changes the host result without authorizing another
+cleanup or fallback. Validate the common service-management semantics with
+positive and refused fixtures, including an independently stopped service
+queried successfully. Inventory every old numeric assumption and change it
+with the producer. Inspect dispatch parity and measure startup without
+additional dispatch cost per MCP request.
+
+Affected consumer families apply these contracts at their own route. Job,
+Managed Process and command owners retain their domain outcomes and owned
+effects. Native host and transport owners observe real mode, supervision,
+peer and generation bindings. Diagnostics and administration keep typed
+outcomes, admitted callers and deliberate effects separate. Validation and
+release owners exercise the actual executable and applicable launch and
+shutdown projections. See each canonical backlog row for its exact retrofit
+or acceptance.
+
+## BL-399 unified duration input
+
+**Role and reuse.** Own the transport-neutral input and typed validation for
+configurable durations. Extend `internal/resource.ParseDuration` and integrate
+the shared type through the BL-233 configuration model and BL-166 audit input
+boundary. Apply BL-387 name, reserved-key and exact schema rules. Use the
+existing standard library and dependencies.
+
+**Input contract.** Public duration parameters use semantic names without an
+embedded unit such as `_ms`. A positive integer denotes milliseconds. A
+string uses a positive integer magnitude and an explicit `ms`, `s`,
+`min`, `h`, or `d` unit with or without a space between the magnitude and
+unit. The forms `2000`, `"2 s"`, and `"2s"` produce the same exact value.
+Days remain fixed 24-hour intervals. Check conversion for overflow before
+arithmetic and reject malformed values, unsupported units, negative values,
+and zero or null unless the field contract explicitly permits it. Preserve
+absence/default behavior, field ranges, and effective defaults unless separately
+decided. Transport framing and configuration decoding preserve the input type
+before dispatch to the shared validator. They do not reinterpret units.
+
+**Retrofit and placement decision.** Inventory the complete duration input
+surface. Existing configuration targets include `connect_timeout_ms`,
+`request_timeout_ms`, and `shutdown_timeout_ms`, and audit `retention`,
+`flush_interval`, `flush_timeout`, and `required_intent_timeout`.
+BL-399 decides exact timeout placement and migration with each affected
+consumer. Keep transport timeouts, the absolute host-shutdown budget, and
+domain time limits distinct. Apply each bound once in its true scope. Carry
+the cutover through consumers, the current template, schema, documentation,
+migration and version-matched fixtures. Reject ambiguous coexistence of old
+and new keys. Timestamps, output units and benchmark metric formats retain
+their separate contracts. This item is release-unassigned.
+
+**Security and acceptance.** Parse before affected runtime configuration or
+authorized effects can activate. Verify native Windows and Linux parity with
+positive integer and unit-string equivalence, all supported unit scales,
+boundary and overflow cases, absent/default/zero/null handling, denied
+configuration, and redacted errors. Cover parser, schema, TOML, audit policy
+and consumer regression paths. Verify comparable limits for identical sources,
+bounded parsing per configured field, no work or budget extension on denial,
+unchanged audit fail behavior, and equivalent migration results from existing
+valid settings. Use existing authorization, protocol, catalog, and efficiency
+regressions on each actually affected route before activation.
+
 ## Typed runtime configuration
 
 Backlog applicability: BL-233.
@@ -2325,7 +2440,13 @@ future packaging adapters. Derive the archive template and setup inputs from
 the same versioned configuration authority. Ship the version-matched template
 in each of the four existing native archives and verify it through the
 existing packaging and artifact checks. Do not duplicate defaults or add a
-download asset. Decide interface spelling during implementation.
+download asset. Decide between `init` and `config init` during BL-395 design
+with the BL-373 command family in view. Optional `--root` defaults to
+`work`, optional `--path` to the verified temporary child described below,
+and optional `--config` to the role-specific default configuration path.
+An explicit `--path` selects an absolute data directory. Preserve existing
+valid configurations and data. A conflicting target fails
+without implicit replacement or setup during runtime startup.
 
 **Security and lifecycle.** Use the actual executing user's runtime context
 and verified effective temporary directory. On Windows use the dedicated

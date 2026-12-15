@@ -1276,6 +1276,21 @@ at execution when earlier validation cannot bind the object.
 
 ### Host and transport acceptance
 
+BL-223 supplies the [typed process-entry contract](../adr/runtime-modes.md#native-cli-contract).
+Host owners consume the validated invocation and their actual trusted role.
+Transport adapters retain the shared per-request dispatch path. Each
+planned host proves admission only for its own mode, rejection before start
+for an unavailable or unauthorized mode, and no implicit alternate host.
+SCM and systemd consume the [same five management verbs](../adr/runtime-modes.md#common-service-management)
+and map their typed results through their own service interfaces. Test the
+query result, reported service state and observed process exit independently.
+Forward lifecycle signals once to BL-224/341. Record a missed host deadline
+as secondary evidence while keeping the initiating reason. Transport
+deadlines keep their own scope and domain cleanup accepts the remaining
+host deadline.
+Duration parameters follow the [BL-399 input contract](implementation-contract.md#bl-399-unified-duration-input)
+when the owning route introduces or migrates them.
+
 Backlog applicability: BL-220.
 
 **Applicable owners** BL-221–BL-235, BL-237–BL-238, BL-240–BL-244, BL-341, BL-370, BL-388–BL-389, BL-391

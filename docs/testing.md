@@ -1122,6 +1122,60 @@ Currently tested:
 The sections below define acceptance for current shared filesystem controls
 and additional Version 1.0 gates.
 
+### Planned CLI, exit, and duration acceptance
+
+BL-223 exercises the real Windows and Linux executable for zero-argument and
+explicit STDIO parity, existing information and diagnostic commands, scoped
+help, invalid arguments, known disabled modes, and typed exit status. Assert
+no file or host effects on rejection, no alternate mode selection, and no
+additional per-request dispatch. Retrofit the direct process callers, checks,
+smoke scripts, CI, and documentation against the same category table.
+Exercise successful service-state queries independently of the state they
+observe in the native service owners' tests.
+
+Use the [ADR-014 exit table and precedence](adr/runtime-modes.md#process-exit-contract)
+to exercise these planned native distinctions:
+
+- Normal transport closure with verified cleanup returns 0. Internal fatal
+  initiation with verified cleanup returns 1. Failed or late cleanup that
+  FlashGate can report returns 194 even when initiated by a fatal failure.
+  Assert the first initiating reason, secondary deadline evidence and one
+  observed cleanup. Keep externally forced or unknown termination separate
+  from any FlashGate-returned exit code.
+- Missing configuration, malformed selected configuration and rejected
+  effective profile return 6. Invalid invocation syntax returns 2.
+  A recognized disabled route returns 3. Prove no alternate launch or
+  protected effects in each rejection.
+- A verified pre-effect conflict returns 193. An attempted management request
+  with partial or unverified effects returns 195. No process status authorizes
+  retry or fallback.
+- Exercise the common service-management grammar on SCM and systemd when
+  separately enabled. Use authorized install, uninstall, start, stop and
+  status fixtures and test denial before effects. A successful status query
+  of an installed stopped service returns 0 and reports the stopped state.
+  Test a live-service requirement against a stopped target and verify its
+  distinct exit. Verify the approved bounded manager recovery and zero
+  implicit service changes across packaged modes.
+- In the actual setup and active-file diagnostic flows, assert that the
+  same `--path` meaning applies to the absolute setup directory and the
+  relative diagnostic operand. Reject the wrong form before effects while
+  keeping logical root selection and configuration selection independent.
+- Exercise all six shipped `skill` routes through the new dispatcher on
+  Windows and Linux. Cover all accepted client selectors, executing-account
+  scope and an explicit absolute project. Assert management JSON, exact
+  binary export and scoped help alongside denied syntax, protected or foreign
+  targets, verified conflicts and incomplete effects. Preserve native skill
+  receipt, recovery and no-startup-effect checks. Verify client guidance
+  and bundled examples against the actual installed binary and typed exits.
+
+BL-399 tests typed duration equivalence and exact conversion across parser,
+schema, config and the audit consumer on native Windows and Linux. Cover all
+units, field bounds, default preservation, malformed input, overflow, and
+zero and null policy. Prove that migrated settings produce the same effective
+limits and that invalid input produces no activation or effect. Preserve
+the output and benchmark contracts. Run affected authorization and
+configuration protection gates with negative fixtures before activation.
+
 ### Planned first-run readiness acceptance
 
 BL-395 and BL-263 bind clean installation to the exact release archive,

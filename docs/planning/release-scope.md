@@ -58,6 +58,12 @@ follows BL-214 and BL-218. Later domains consume the applicable foundations.
 [Architecture traceability](architecture-traceability.md) records hard edges
 and closure obligations. BL-305/306/315 apply at every owner closure.
 
+For enabled runtime modes, BL-263 consumes BL-241/242/244 native evidence for
+typed CLI selection, actual service/exit projections and bounded lifecycle.
+Portable setup can qualify independently under BL-395. BL-399 duration
+migration remains release-unassigned. Any later delivery includes the
+matching template, configuration, migration and affected consumer acceptance.
+
 ## Local pre-release promotion
 
 BL-255 may promote a fully BL-248-verified current-version candidate for local use before Version 1.0. Promotion reuses exactly the verified artifact bytes; it never rebuilds or mutates them. Immutable identity includes `VERSION + SourceCommitSHA + ArtifactSHA256`. An optional mutable `current` convenience alias may select the latest verified local set but never replaces immutable identity or silently overwrites different bytes under one identity. The earlier candidate CI may upload transient verification artifacts as evidence. Local promotion itself creates no additional remote upload, Git tag, GitHub Release, remote publication, or external release claim. Root `VERSION` remains the canonical BL-245 source; no SemVer pre-release suffix is generated merely for local promotion. Completed BL-363 established public pre-1.0 prerelease publication. BL-263 owns the stable Version 1.0 gate and stable publication. BL-243 later owns complete installation, removal, and operation guidance across direct, service, and proxy modes; local promotion does not imply those modes already work.

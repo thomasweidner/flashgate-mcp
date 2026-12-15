@@ -1345,6 +1345,18 @@ PID alone and registry/state records are never authority. Ambiguous live
 process/transport/owner cases are `SUSPECTED_STALE`, remain diagnostic, and are
 not killed. Instance evidence is bounded and secret-safe; it excludes command
 lines, credentials, and unnecessary host paths. See ADR-017 and BL-341.
+
+At native process entry, a requested CLI mode has no authority over the
+bound role, effective snapshot, caller, backend or generation. Unavailable
+or denied selections stop before host effects. An exit code confers no
+retry, recovery or fallback right. Administrative and setup actions retain
+their own explicit authorization and protected-source boundaries.
+
+The [planned duration input boundary](planning/implementation-contract.md#bl-399-unified-duration-input)
+requires exact bounded conversion and field-specific ranges before runtime
+use or any affected action. A request cap, a domain timer and the remaining
+host shutdown budget are separate constraints. Invalid values never widen
+the effective budget or cause an alternate configuration source to load.
 ## Version 1.0 Security Acceptance
 
 Version 1.0 cannot release until:

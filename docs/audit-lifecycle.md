@@ -17,6 +17,14 @@ configuration take effect only after previous policy holders exit and the new
 policy is admitted under native coordination. A content edit or restart does
 not change the configuration identity.
 
+The [planned duration migration](planning/implementation-contract.md#bl-399-unified-duration-input)
+will validate audit retention, interval, flush and intent settings through
+the shared typed input while preserving their effective limits and failure
+policy. In the [planned host lifecycle](adr/host-lifecycle.md), audit
+finalization uses the time remaining under the host's absolute deadline and
+its own tighter cap where applicable. A missed deadline or failed
+finalization stays visible in the shutdown outcome.
+
 ## Event and correlation
 
 Invalid frames and protocol requests never enter native operation dispatch.
