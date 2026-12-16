@@ -87,6 +87,8 @@ type Recorder struct {
 	wake      chan struct{}
 	stop      chan struct{}
 	done      chan struct{}
+	stopScope context.Context // published by closing stop
+	closeErr  error           // published by closing done
 }
 
 func NewRecorder(limits Limits, namespace string, key [32]byte, sink Sink, report func(Health)) (*Recorder, error) {
@@ -263,7 +265,7 @@ func (r *Recorder) take(batch []record) []record {
 
 func (r *Recorder) run() {
 	defer close(r.done)
-	defer r.sink.Close()
+	defer func() { r.closeErr = errors.Join(r.closeErr, r.sink.Close()) }()
 	timer := time.NewTicker(r.limits.FlushInterval)
 	defer timer.Stop()
 	maintenance := time.NewTicker(time.Minute)
@@ -274,17 +276,21 @@ func (r *Recorder) run() {
 	for {
 		select {
 		case <-r.stop:
-			ctx, cancel := context.WithTimeout(context.Background(), r.limits.Shutdown)
+			ctx, cancel := context.WithTimeout(r.stopScope, r.limits.Shutdown)
 			for ctx.Err() == nil {
 				batch = r.take(batch[:0])
 				if len(batch) == 0 {
 					break
 				}
-				r.write(ctx, batch, lines[:0])
+				if err := r.write(ctx, batch, lines[:0]); err != nil {
+					r.closeErr = ErrUnavailable
+				}
 				clear(batch)
 				clear(lines[:cap(lines)])
 			}
-			r.discard()
+			if r.discard() {
+				r.closeErr = ErrUnavailable
+			}
 			cancel()
 			return
 		case <-maintenance.C:
@@ -295,7 +301,7 @@ func (r *Recorder) run() {
 		batch = r.take(batch[:0])
 		if len(batch) != 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), r.limits.Shutdown)
-			r.write(ctx, batch, lines[:0])
+			r.noteShutdownFailure(r.write(ctx, batch, lines[:0]))
 			cancel()
 			clear(batch)
 			clear(lines[:cap(lines)])
@@ -312,17 +318,28 @@ func (r *Recorder) run() {
 	}
 }
 
+// The recorder worker also observes writes that straddle the stop signal.
+func (r *Recorder) noteShutdownFailure(err error) {
+	if err != nil {
+		select {
+		case <-r.stop:
+			r.closeErr = ErrUnavailable
+		default:
+		}
+	}
+}
+
 func (r *Recorder) maintain(ctx context.Context, first bool) {
 	bounded, cancel := context.WithTimeout(ctx, r.limits.Shutdown)
 	defer cancel()
 	err := r.sink.Maintain(bounded)
 	r.setHealth(err == nil, first)
 	if err == nil {
-		r.writeLoss(bounded)
+		r.noteShutdownFailure(r.writeLoss(bounded))
 	}
 }
 
-func (r *Recorder) write(ctx context.Context, batch []record, lines [][]byte) {
+func (r *Recorder) write(ctx context.Context, batch []record, lines [][]byte) error {
 	durable := false
 	for _, entry := range batch {
 		lines = append(lines, entry.data)
@@ -358,8 +375,9 @@ func (r *Recorder) write(ctx context.Context, batch []record, lines [][]byte) {
 	}
 	r.setHealth(err == nil, false)
 	if err == nil {
-		r.writeLoss(ctx)
+		return r.writeLoss(ctx)
 	}
+	return err
 }
 
 func (r *Recorder) setHealth(available, first bool) {
@@ -373,12 +391,12 @@ func (r *Recorder) setHealth(available, first bool) {
 	}
 }
 
-func (r *Recorder) writeLoss(ctx context.Context) {
+func (r *Recorder) writeLoss(ctx context.Context) error {
 	r.mu.Lock()
 	snapshot := r.pending
 	r.mu.Unlock()
 	if snapshot == (LossCounts{}) {
-		return
+		return nil
 	}
 	at := time.Now().UTC()
 	data, err := encode(event{
@@ -386,7 +404,7 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 		Phase: Loss, Losses: &snapshot,
 	}, r.limits.EventBytes)
 	if err != nil {
-		return
+		return err
 	}
 	if store, ok := r.sink.(*FileStore); ok {
 		err = store.appendRecords(ctx, []record{{data: data, at: at}}, false, nil)
@@ -395,7 +413,7 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 	}
 	if err != nil {
 		r.setHealth(false, false)
-		return
+		return err
 	}
 	r.mu.Lock()
 	for p := range r.pending {
@@ -404,11 +422,13 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 		}
 	}
 	r.mu.Unlock()
+	return nil
 }
 
-func (r *Recorder) discard() {
+func (r *Recorder) discard() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	pending := len(r.queue) != 0
 	for _, entry := range r.queue {
 		r.addLoss(entry.priority, shutdown)
 		if entry.ack != nil {
@@ -418,6 +438,7 @@ func (r *Recorder) discard() {
 	clear(r.queue)
 	r.queue = r.queue[:0]
 	r.bytes = 0
+	return pending
 }
 
 func (r *Recorder) Close(ctx context.Context) error {
@@ -427,16 +448,19 @@ func (r *Recorder) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if !r.closing {
 		r.closing = true
+		r.stopScope = ctx
 		close(r.stop)
 	}
 	r.mu.Unlock()
 	r.start.Do(func() {
-		_ = r.sink.Close()
-		close(r.done)
+		go func() {
+			r.closeErr = r.sink.Close()
+			close(r.done)
+		}()
 	})
 	select {
 	case <-r.done:
-		return nil
+		return r.closeErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}

@@ -621,11 +621,12 @@ public tool and authorization contracts.
 
 One repository and one primary binary remain the baseline.
 
-The [accepted CLI target](adr/runtime-modes.md#native-cli-contract) gives
+The [native CLI contract](adr/runtime-modes.md#native-cli-contract) gives
 that binary one typed invocation, argument validator and dispatcher.
 Selection runs at process entry. MCP calls continue through the shared
 request path behind each admitted transport. BL-223 delivers explicit direct
-STDIO and the typed exit contract. Managed roles activate under their own
+STDIO, the typed exit contract and the common `service <verb>` grammar.
+Managed roles activate under their own
 owners. BL-395 owns initial setup and BL-373 owns existing configuration
 administration.
 
@@ -650,8 +651,10 @@ The endpoint is local-only. No TCP/HTTP/remote-host listener is included. `auto`
 
 ![Version 1.0 target. Definitive loss ends client-owned sessions or proxy edges, while SCM or systemd owns persistent service lifetime.](../assets/diagrams/host-lifecycle.svg)
 
-This section is an accepted Version 1.0 target; BL-341 remains `Planned` and
-the behavior is not implemented yet.
+This section defines the accepted Version 1.0 target. The current direct STDIO
+entry projects its loop termination and audit cleanup with one host deadline.
+BL-224 and BL-341 own the remaining process-root coordination and cross-mode
+lifecycle behavior.
 
 | Mode or role | Authoritative owner | Lifetime | Loss behavior |
 |---|---|---|---|

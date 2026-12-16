@@ -286,7 +286,7 @@ func TestStartupRejectsUnmeasuredExplicitGrants(t *testing.T) {
 		exitCode := runMain(context.Background(), nil, &stdout, &stderr, func(ctx context.Context, _ string) error {
 			return runWithIO(ctx, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`), &stdout, io.Discard, deps)
 		})
-		if exitCode != 3 || stdout.Len() != 0 || stderr.String() != "flashgate-mcp: startup failed ("+string(config.CategoryInvalidProfile)+")\n" {
+		if exitCode != 6 || stdout.Len() != 0 || stderr.String() != "flashgate-mcp: startup failed ("+string(config.CategoryInvalidProfile)+")\n" {
 			t.Fatalf("unmeasured profile produced exit=%d, stdout=%q, stderr=%q", exitCode, stdout.String(), stderr.String())
 		}
 	}

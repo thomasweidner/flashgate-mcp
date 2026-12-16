@@ -4,9 +4,29 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func runCLI(ctx context.Context, args []string, out io.Writer, runServer serverRunner) (int, error) {
+	return runCLIWithDiagnostics(ctx, args, out, io.Discard, runServer)
+}
+
+func runCLIWithDiagnostics(ctx context.Context, args []string, out, diagnostics io.Writer, runServer serverRunner) (int, error) {
+	result := executeInvocation(ctx, args, out, diagnostics, runServer)
+	result.writeDiagnostic(diagnostics)
+	return int(result.category), result.err
+}
+
+func runCheckCLI(ctx context.Context, args []string, out, diagnostics io.Writer) (int, error) {
+	return runCLIWithDiagnostics(ctx, append([]string{"check"}, args...), out, diagnostics, nil)
+}
+
+func runSkillCLI(args []string, out, diagnostics io.Writer) (int, error) {
+	return runCLIWithDiagnostics(context.Background(), append([]string{"skill"}, args...), out, diagnostics, nil)
+}
 
 func TestRunCLIHelp(t *testing.T) {
 	var stdout bytes.Buffer
@@ -23,12 +43,13 @@ func TestRunCLIHelp(t *testing.T) {
 
 	output := stdout.String()
 	expectedParts := []string{
-		"flashgate-mcp",
 		"Usage:",
+		"\n  flashgate-mcp\n",
+		"\n  flashgate-mcp --config <absolute-path>\n",
+		"\n  flashgate-mcp --mode stdio [--config <absolute-path>]\n",
 		"flashgate-mcp --version",
 		"flashgate-mcp --version --verbose",
 		"flashgate-mcp --help",
-		"flashgate-mcp --config <absolute-path>",
 	}
 
 	for _, part := range expectedParts {
@@ -124,7 +145,7 @@ func TestRunCLIUnknownArgument(t *testing.T) {
 		t.Fatalf("expected exit code 2, got %d", exitCode)
 	}
 
-	if !strings.Contains(err.Error(), "unknown argument") {
+	if !strings.Contains(err.Error(), "Use --help") {
 		t.Fatalf("expected unknown argument error, got %v", err)
 	}
 	if strings.Contains(err.Error(), "--unknown") {
@@ -153,7 +174,7 @@ func TestRunCLIUnsupportedArgumentCombination(t *testing.T) {
 		t.Fatalf("expected exit code 2, got %d", exitCode)
 	}
 
-	if !strings.Contains(err.Error(), "unsupported argument combination") {
+	if !strings.Contains(err.Error(), "Use --help") {
 		t.Fatalf("expected unsupported combination error, got %v", err)
 	}
 
@@ -179,7 +200,7 @@ func TestRunCLITooManyArguments(t *testing.T) {
 		t.Fatalf("expected exit code 2, got %d", exitCode)
 	}
 
-	if !strings.Contains(err.Error(), "too many arguments") {
+	if !strings.Contains(err.Error(), "Use --help") {
 		t.Fatalf("expected too many arguments error, got %v", err)
 	}
 
@@ -277,7 +298,7 @@ func failIfServerRuns(t *testing.T) serverRunner {
 
 func TestRunCLIForwardsOneExplicitPath(t *testing.T) {
 	var stdout bytes.Buffer
-	path := "test absolute path.toml"
+	path := filepath.Join(t.TempDir(), "test absolute path.toml")
 	exit, err := runCLI(context.Background(), []string{"--config", path}, &stdout, func(_ context.Context, got string) error {
 		if got != path {
 			t.Fatalf("expected original path, got %q", got)
@@ -287,7 +308,7 @@ func TestRunCLIForwardsOneExplicitPath(t *testing.T) {
 	if err != nil || exit != 0 || stdout.Len() != 0 {
 		t.Fatalf("unexpected launch behavior: exit=%d error=%v stdout=%q", exit, err, stdout.String())
 	}
-	for _, args := range [][]string{{"--config"}, {"--config", ""}, {"--config", path, "--help"}} {
+	for _, args := range [][]string{{"--config"}, {"--config", ""}, {"--config", "relative.toml"}, {"--config", path, "--help"}} {
 		exit, err := runCLI(context.Background(), args, &stdout, failIfServerRuns(t))
 		if exit != 2 || !errors.Is(err, errInvalidCLIArguments) {
 			t.Fatalf("malformed override accepted: exit=%d error=%v", exit, err)

@@ -44,7 +44,10 @@ PathGuard confines each relative path to the root identified by that operand.
 Every `files.<id>.path` must be absolute, exist, pass policy and resolve to
 a directory. An invalid root anywhere in the configuration stops startup.
 
-Expected configuration/root failures use safe categories on stderr and exit code `3`; stdout remains empty. Unexpected bootstrap failures use `startup_failed` and exit code `1`. Raw roots and operating-system errors are not emitted.
+Expected configuration and root failures use safe categories on stderr and
+exit code `6`. Stdout remains empty. Unexpected bootstrap failures use
+`startup_failed` and exit code `1`. Diagnostics keep raw roots and
+operating-system errors private.
 
 The registry checks the effective profile's grants and risk ceiling and each
 operand's required [root access](configuration.md#named-policies) before

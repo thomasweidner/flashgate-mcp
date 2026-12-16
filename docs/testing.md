@@ -1015,6 +1015,10 @@ simulated lost mutation receipt reconciled with an admitted read. Coverage of
 consumer behavior with and without guidance uses deterministic fixtures.
 Agent evaluation and actual client loading require their own evidence.
 
+The native candidate test also runs all six offline CLI forms, checks their
+management JSON and binary ZIP bytes, and exercises typed refusals before
+effects. Run it alongside the process projection and STDIO parity fixtures.
+
 ### Profile instructions
 
 The BL-216 native coverage and budget tests use independently specified
@@ -1053,6 +1057,10 @@ Run `TestCheckCLI`, `TestBL380Coverage` and `TestBL380Budget` in
 The BL-323 Go proof binds `BenchmarkBL380Runtime` and the named
 `check:passive` and `check:files` subtests to independently expected
 revision, backend, effective admission, bytes, finalization and poststate.
+The BL-223 proof runs `check:trusted-configuration-override` through
+`BenchmarkBL223TrustedConfig`, `TestBL223Coverage` and `TestBL223Budget`.
+It verifies an explicitly selected trusted configuration and fail-closed
+admission of an absent override within the diagnostic collection budget.
 The active coverage workload tests the recorded audit denial and the
 aggregate safety findings beyond the detail limit. The one-root fixture
 budget is ten seconds and 4096 bytes of output. Never exercise active
@@ -1122,7 +1130,7 @@ Currently tested:
 The sections below define acceptance for current shared filesystem controls
 and additional Version 1.0 gates.
 
-### Planned CLI, exit, and duration acceptance
+### CLI, exit, and duration acceptance
 
 BL-223 exercises the real Windows and Linux executable for zero-argument and
 explicit STDIO parity, existing information and diagnostic commands, scoped
@@ -1134,14 +1142,17 @@ Exercise successful service-state queries independently of the state they
 observe in the native service owners' tests.
 
 Use the [ADR-014 exit table and precedence](adr/runtime-modes.md#process-exit-contract)
-to exercise these planned native distinctions:
+to exercise these native distinctions:
 
 - Normal transport closure with verified cleanup returns 0. Internal fatal
   initiation with verified cleanup returns 1. Failed or late cleanup that
   FlashGate can report returns 194 even when initiated by a fatal failure.
   Assert the first initiating reason, secondary deadline evidence and one
   observed cleanup. Keep externally forced or unknown termination separate
-  from any FlashGate-returned exit code.
+  from any FlashGate-returned exit code. The direct host passes its one
+  absolute deadline to the current audit cleanup. The audit flush budget can
+  shorten that cleanup. Domain and cross-mode phases remain with their
+  respective owners.
 - Missing configuration, malformed selected configuration and rejected
   effective profile return 6. Invalid invocation syntax returns 2.
   A recognized disabled route returns 3. Prove no alternate launch or
@@ -1149,7 +1160,9 @@ to exercise these planned native distinctions:
 - A verified pre-effect conflict returns 193. An attempted management request
   with partial or unverified effects returns 195. No process status authorizes
   retry or fallback.
-- Exercise the common service-management grammar on SCM and systemd when
+- Exercise service grammar and status-result fixtures before native
+  activation. Verify that every recognized management verb returns 3
+  without reaching a native manager. Exercise SCM and systemd when
   separately enabled. Use authorized install, uninstall, start, stop and
   status fixtures and test denial before effects. A successful status query
   of an installed stopped service returns 0 and reports the stopped state.

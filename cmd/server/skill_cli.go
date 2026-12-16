@@ -25,71 +25,58 @@ absolute project directory is specified. Select one scope and client explicitly.
 Export writes the portable skill ZIP to standard output.
 `
 
-func runSkillCLI(args []string, stdout, stderr io.Writer) (int, error) {
-	usageError := fmt.Errorf("%w: invalid skill arguments\nUse skill --help for usage.", errInvalidCLIArguments)
-	if len(args) == 1 {
-		switch args[0] {
-		case "--help":
-			if _, err := io.WriteString(stdout, skillHelp); err != nil {
-				return 1, err
-			}
-			return 0, nil
-		case "export":
-			if err := agentskill.Export(stdout); err != nil {
-				return reportSkillError(stderr, err)
-			}
-			return 0, nil
-		}
+func executeSkill(options skillOptions, stdout io.Writer) processResult {
+	output := &skillOutput{writer: stdout}
+	if options.verb == skillExport {
+		return skillOutputResult(agentskill.Export(output), output.written)
 	}
-	if len(args) != 3 && len(args) != 5 {
-		return 2, usageError
-	}
-	action := args[0]
-	switch action {
-	case "status", "install", "update", "uninstall":
-	default:
-		return 2, usageError
-	}
-	var client, project string
-	for index := 1; index < len(args); index += 2 {
-		option, value := args[index], args[index+1]
-		if value == "" {
-			return 2, usageError
-		}
-		switch {
-		case option == "--client" && client == "":
-			client = value
-		case option == "--project" && project == "":
-			project = value
-		default:
-			return 2, usageError
-		}
-	}
-	if client == "" {
-		return 2, usageError
-	}
-	result, err := agentskill.Manage(action, client, project)
+	result, err := agentskill.Manage(string(options.verb), options.client, options.project)
 	if err != nil {
-		return reportSkillError(stderr, err)
+		return skillResult(err)
 	}
-	if err := json.NewEncoder(stdout).Encode(result); err != nil {
-		return reportSkillError(stderr, err)
-	}
-	return 0, nil
+	return skillOutputResult(json.NewEncoder(output).Encode(result), result.Changed || output.written)
 }
 
-func reportSkillError(stderr io.Writer, err error) (int, error) {
+type skillOutput struct {
+	writer  io.Writer
+	written bool
+}
+
+func (w *skillOutput) Write(data []byte) (int, error) {
+	n, err := w.writer.Write(data)
+	w.written = w.written || n > 0
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	return n, err
+}
+
+func skillOutputResult(err error, effects bool) processResult {
+	if err == nil {
+		return processResult{}
+	}
+	if effects {
+		return skillResult(errors.Join(agentskill.ErrIncomplete, err))
+	}
+	return processResult{category: failure, err: err, message: "flashgate-mcp skill: output failed"}
+}
+
+func skillResult(err error) processResult {
+	category := failure
 	message := "operation failed; inspect the selected installation before retrying"
 	switch {
+	case errors.Is(err, agentskill.ErrIncomplete):
+		category, message = operationIncomplete, agentskill.ErrIncomplete.Error()
 	case errors.Is(err, agentskill.ErrBusy):
-		message = agentskill.ErrBusy.Error()
+		category, message = temporarilyUnavailable, agentskill.ErrBusy.Error()
 	case errors.Is(err, agentskill.ErrDrift):
-		message = agentskill.ErrDrift.Error()
-	case errors.Is(err, agentskill.ErrTarget):
-		message = agentskill.ErrTarget.Error()
+		category, message = stateConflict, agentskill.ErrDrift.Error()
+	case errors.Is(err, agentskill.ErrNotInstalled):
+		category, message = notInstalled, agentskill.ErrNotInstalled.Error()
 	case errors.Is(err, os.ErrPermission):
-		message = "the selected path could not be verified as owned and safe"
+		category, message = insufficientPrivilege, "the selected path could not be verified as owned and safe"
+	case errors.Is(err, agentskill.ErrTarget), errors.Is(err, os.ErrNotExist):
+		category, message = invalidArgument, agentskill.ErrTarget.Error()
 	}
-	_, writeErr := fmt.Fprintf(stderr, "flashgate-mcp skill: %s\n", message)
-	return 1, writeErr
+	return processResult{category: category, err: err, message: fmt.Sprintf("flashgate-mcp skill: %s", message)}
 }

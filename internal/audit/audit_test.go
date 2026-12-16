@@ -277,11 +277,149 @@ func TestRecorderDurableIntentAndDegradedOperation(t *testing.T) {
 	if id := recorder.Record(o); id == "" {
 		t.Fatal("ordinary runtime observation could not enter queue")
 	}
-	if err := recorder.Close(ctx); err != nil {
+	if err := recorder.Close(ctx); err != nil && !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
 	if h := recorder.Health(); h.Available || h.Lost[Low][writeFailure] < 2 {
 		t.Fatalf("expected audited write loss: %+v", h)
+	}
+}
+
+type closeFailureSink struct {
+	captureSink
+	failure error
+}
+
+func (s *closeFailureSink) Close() error { return s.failure }
+
+func TestRecorderPublishesCleanupFailure(t *testing.T) {
+	failure := errors.New("fixture close failure")
+	for _, start := range []bool{false, true} {
+		sink := &closeFailureSink{failure: failure}
+		recorder, err := NewRecorder(recorderLimits(), "shutdown-fixture", [32]byte{1}, sink, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if start {
+			recorder.Start()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		if err := recorder.Close(ctx); !errors.Is(err, failure) {
+			t.Errorf("started=%t cleanup returned %v", start, err)
+		}
+		cancel()
+	}
+}
+
+type shutdownAppendSink struct {
+	captureSink
+	appendRecord func(context.Context, [][]byte) error
+}
+
+func (s *shutdownAppendSink) Append(ctx context.Context, records [][]byte, _ bool) error {
+	return s.appendRecord(ctx, records)
+}
+
+func TestRecorderPublishesInFlightAppendFailureDuringClose(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"failed append", ErrUnavailable},
+		{"successful append", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entered := make(chan struct{})
+			var stop <-chan struct{}
+			sink := &shutdownAppendSink{appendRecord: func(ctx context.Context, _ [][]byte) error {
+				close(entered)
+				select {
+				case <-stop:
+					return tc.err
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}}
+			limits := recorderLimits()
+			limits.Shutdown = 3 * time.Second
+			recorder, err := NewRecorder(limits, "shutdown-fixture", [32]byte{1}, sink, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop = recorder.stop
+			recorder.Start()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			defer func() { _ = recorder.Close(ctx) }()
+			if recorder.Record(Observation{Request: Reference{"test", 1}, Phase: Decision,
+				Reason: Allowed, Operation: "synthetic", Variant: "default"}) == "" {
+				t.Fatal("fixture observation was not recorded")
+			}
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("append did not start before shutdown")
+			}
+			if err := recorder.Close(ctx); !errors.Is(err, tc.err) {
+				t.Fatalf("Close returned %v, want %v", err, tc.err)
+			}
+		})
+	}
+}
+
+func TestRecorderPublishesLossNoticeFailureDuringClose(t *testing.T) {
+	batchStarted := make(chan struct{})
+	var stop <-chan struct{}
+	var lossAttempts int
+	sink := &shutdownAppendSink{appendRecord: func(ctx context.Context, records [][]byte) error {
+		var entry event
+		if len(records) != 1 || json.Unmarshal(records[0], &entry) != nil {
+			return ErrLimits
+		}
+		switch entry.Phase {
+		case Decision:
+			close(batchStarted)
+			select {
+			case <-stop:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		case Loss:
+			lossAttempts++
+			return ErrUnavailable
+		default:
+			return ErrLimits
+		}
+	}}
+	limits := recorderLimits()
+	limits.Shutdown = 3 * time.Second
+	recorder, err := NewRecorder(limits, "shutdown-fixture", [32]byte{1}, sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop = recorder.stop
+	recorder.Start()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	defer func() { _ = recorder.Close(ctx) }()
+	if recorder.Record(Observation{Request: Reference{"test", 1}, Phase: Decision,
+		Reason: Allowed, Operation: "synthetic", Variant: "default"}) == "" {
+		t.Fatal("fixture observation was not recorded")
+	}
+	select {
+	case <-batchStarted:
+	case <-ctx.Done():
+		t.Fatal("batch did not start before shutdown")
+	}
+	if recorder.Record(Observation{}) != "" {
+		t.Fatal("invalid fixture observation did not register a projection loss")
+	}
+	if err := recorder.Close(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Close returned %v after the loss notice was rejected", err)
+	}
+	if lossAttempts != 1 {
+		t.Fatalf("loss notice attempts = %d, want 1", lossAttempts)
 	}
 }
 
@@ -462,12 +600,16 @@ func TestFailedLossNoticeRetainsCountersForRecovery(t *testing.T) {
 	defer func() { _ = r.Close(t.Context()) }()
 	r.addLoss(Critical, pressure)
 	r.setHealth(true, false)
-	r.writeLoss(t.Context())
+	if err := r.writeLoss(t.Context()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("failed notice returned %v", err)
+	}
 	if r.Health().Available || r.pending[Critical][pressure] != 1 {
 		t.Fatal("failed notice cleared the pending loss record")
 	}
 	sink.unavailable = false
-	r.writeLoss(t.Context())
+	if err := r.writeLoss(t.Context()); err != nil {
+		t.Fatalf("recovered notice returned %v", err)
+	}
 	if r.pending[Critical][pressure] != 0 || r.Health().Lost[Critical][pressure] != 1 {
 		t.Fatal("reported loss lost its cumulative health count")
 	}
@@ -1297,7 +1439,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 			contended = true
 			cancel()
 		}}
-		recorder.write(wait, recorder.take(nil), nil)
+		if err := recorder.write(wait, recorder.take(nil), nil); err == nil {
+			t.Fatal("contended write reported success")
+		}
 	}()
 	lossPriority := priority(observation)
 	if health := recorder.Health(); !contended || health.Available || health.Lost[lossPriority][writeFailure] != 1 {
@@ -1307,7 +1451,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 	observation.Phase, observation.Parent = Intent, decision
 	ack := make(chan error, 1)
 	intent := recorder.record(observation, t.Context(), ack)
-	recorder.write(t.Context(), recorder.take(nil), nil)
+	if err := recorder.write(t.Context(), recorder.take(nil), nil); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case err := <-ack:
 		if err != nil || intent == "" {
@@ -1318,7 +1464,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 	}
 	observation.Phase, observation.Reason, observation.Parent = Outcome, Cancelled, intent
 	outcome := recorder.Record(observation)
-	recorder.write(t.Context(), recorder.take(nil), nil)
+	if err := recorder.write(t.Context(), recorder.take(nil), nil); err != nil {
+		t.Fatal(err)
+	}
 	if health := recorder.Health(); outcome == "" || !health.Available || health.Lost[lossPriority][writeFailure] != 1 {
 		t.Fatalf("health after recovery = %+v", health)
 	}

@@ -96,7 +96,7 @@ func TestClientScopesAndPreconditions(t *testing.T) {
 		t.Fatalf("could not bind documented user scope: %q, %v, %v", home, parts, err)
 	}
 	assertManageError(t, "unknown", project, ErrTarget)
-	assertManageError(t, "update", project, ErrTarget)
+	assertManageError(t, "update", project, ErrNotInstalled)
 	assertManageError(t, "status", filepath.Join(project, "nonexistent"), fs.ErrNotExist)
 	file := filepath.Join(project, "ordinary-file")
 	if err := os.WriteFile(file, []byte("test"), 0o600); err != nil {
@@ -104,9 +104,9 @@ func TestClientScopesAndPreconditions(t *testing.T) {
 	}
 	assertManageError(t, "status", file, ErrTarget)
 	installPriorRelease(t, project)
-	assertManageError(t, "install", project, ErrTarget)
+	assertManageError(t, "install", project, ErrDrift)
 	manageState(t, project, "uninstall", stateRemoved)
-	assertManageError(t, "update", project, ErrTarget)
+	assertManageError(t, "update", project, ErrNotInstalled)
 	manageState(t, project, "uninstall", stateAbsent)
 }
 

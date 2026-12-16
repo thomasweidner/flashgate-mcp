@@ -29,7 +29,18 @@ func createToolRegistry(registry *roots.Registry, maxFileSize int64, profile con
 
 type startAudit struct {
 	start func()
-	stop  func()
+	close func(context.Context) error
+}
+
+func (a startAudit) closeWithin(ctx context.Context) error {
+	if a.close == nil {
+		return nil
+	}
+	return a.close(ctx)
+}
+
+func (a startAudit) stop() {
+	_ = a.closeWithin(context.Background())
 }
 
 func createRuntimeToolRegistry(registry *roots.Registry, cfg config.Config, logger *diagnostics.Logger) (*tools.Registry, startAudit, error) {
@@ -38,10 +49,6 @@ func createRuntimeToolRegistry(registry *roots.Registry, cfg config.Config, logg
 		return nil, lifecycle, err
 	}
 	result, err := registryForApplication(application, cfg.Files().MaxFileSize())
-	if err != nil && lifecycle.stop != nil {
-		lifecycle.stop()
-		return nil, startAudit{}, err
-	}
 	return result, lifecycle, err
 }
 
@@ -65,14 +72,14 @@ func createRuntimeApplication(registry *roots.Registry, cfg config.Config, logge
 	if err != nil {
 		return nil, startAudit{}, err
 	}
-	stop := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), settings.Recorder.Shutdown)
+	stop := func(parent context.Context) error {
+		ctx, cancel := context.WithTimeout(parent, settings.Recorder.Shutdown)
 		defer cancel()
-		_ = recorder.Close(ctx)
+		return recorder.Close(ctx)
 	}
 	application, err := fsapp.NewAuditedDirect(registry, cfg.Profile(), namespace, recorder, settings.RequiredOperations)
 	if err != nil {
-		stop()
+		_ = stop(context.Background())
 		return nil, startAudit{}, err
 	}
 	return application, startAudit{recorder.Start, stop}, nil

@@ -87,8 +87,10 @@ verbs. BL-230 and BL-231 implement and activate the common operations
 through native SCM and systemd adapters. The selected management scope
 identifies an explicit system service and its trusted installation or
 supervisor. Future user scopes require their own admission. The grammar uses
-the same flag meanings as other CLI commands. BL-223 settles the exact
-command nesting and option combinations during design.
+the same flag meanings as other CLI commands. Use
+`service <install|uninstall|start|stop|status> [--json]`. Install alone accepts
+`--config <absolute-path>` to bind the installed service's configuration.
+`service --help` displays this scope without calling a native manager.
 
 | Verb | Observable scope |
 |---|---|

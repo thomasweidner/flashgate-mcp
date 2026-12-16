@@ -31,9 +31,11 @@ const (
 )
 
 var (
-	ErrTarget = errors.New("unsupported client or invalid skill target")
-	ErrBusy   = errors.New("skill operation already in progress or requires reconciliation")
-	ErrDrift  = errors.New("existing skill is foreign, modified, or incomplete")
+	ErrTarget       = errors.New("unsupported client or invalid skill target")
+	ErrBusy         = errors.New("skill operation already in progress or requires reconciliation")
+	ErrDrift        = errors.New("existing skill is foreign, modified, or incomplete")
+	ErrNotInstalled = errors.New("install the skill first")
+	ErrIncomplete   = errors.New("skill operation did not confirm its effects")
 )
 
 type installation struct {
@@ -50,6 +52,7 @@ type Result struct {
 	BundledSHA256   string `json:"bundled_sha256"`
 	InstalledSHA256 string `json:"installed_sha256,omitempty"`
 	RecoveryPath    string `json:"recovery_path,omitempty"`
+	Changed         bool   `json:"-"`
 }
 
 // Manage operates on the documented user path, or on exactly one explicit
@@ -90,27 +93,40 @@ func manage(action, client, project string, source bundle) (Result, error) {
 			return err
 		})
 	})
-	if errors.Is(err, errMissingParent) {
+	if errors.Is(err, errMissingParent) && !errors.Is(err, ErrIncomplete) {
 		if action == "update" {
-			return result, fmt.Errorf("%w: install the skill first", ErrTarget)
+			return result, ErrNotInstalled
 		}
 		return result, nil
 	}
 	return result, err
 }
 
-func location(client, project string) (string, []string, error) {
-	var directory string
+func clientDirectory(client string) string {
 	switch client {
-	case "codex", "cline":
-		directory = ".agents"
+	case "codex", "cline", "vscode":
+		return ".agents"
 	case "claude-code":
-		directory = ".claude"
+		return ".claude"
 	case "cursor":
-		directory = ".cursor"
-	case "vscode":
-		directory = ".agents"
+		return ".cursor"
 	default:
+		return ""
+	}
+}
+
+func ValidClient(client string) bool { return clientDirectory(client) != "" }
+
+// ValidProjectPath checks operand syntax. The native manager still verifies
+// the selected directory, ownership and anchor before accessing it.
+func ValidProjectPath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		filepath.Dir(path) != path && !strings.ContainsAny(path, "\x00\r\n")
+}
+
+func location(client, project string) (string, []string, error) {
+	directory := clientDirectory(client)
+	if directory == "" {
 		return "", nil, ErrTarget
 	}
 	anchor := project
@@ -121,8 +137,7 @@ func location(client, project string) (string, []string, error) {
 		}
 		anchor = account.HomeDir
 	}
-	if !filepath.IsAbs(anchor) || filepath.Clean(anchor) != anchor ||
-		filepath.Dir(anchor) == anchor || strings.ContainsAny(anchor, "\x00\r\n") {
+	if !ValidProjectPath(anchor) {
 		return "", nil, ErrTarget
 	}
 	return anchor, []string{directory, "skills"}, nil
@@ -134,7 +149,10 @@ func validateAnchor(anchor string) error {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fs.ErrPermission
+		}
+		if !info.IsDir() {
 			return ErrTarget
 		}
 		if filepath.Dir(current) == current {
@@ -156,6 +174,7 @@ func visitParent(root *os.Root, components []string, create bool, use func(*os.R
 	defer anchor.Close()
 	name := components[0]
 	child, err := ownedRoot(root, name)
+	created := false
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {
 			return errMissingParent
@@ -163,13 +182,21 @@ func visitParent(root *os.Root, components []string, create bool, use func(*os.R
 		if err = root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
+		created = err == nil
 		child, err = ownedRoot(root, name)
 	}
 	if err != nil {
+		if created {
+			return errors.Join(ErrIncomplete, err)
+		}
 		return err
 	}
 	defer child.Close()
-	return visitParent(child, components[1:], create, use)
+	err = visitParent(child, components[1:], create, use)
+	if created && err != nil {
+		return errors.Join(ErrIncomplete, err)
+	}
+	return err
 }
 
 func ownedRoot(root *os.Root, name string) (*os.Root, error) {
@@ -223,9 +250,9 @@ func manageAt(parent, state *os.Root, action string, source bundle, result *Resu
 		action == "uninstall" && current == nil:
 		return nil
 	case action == "install" && current != nil:
-		return fmt.Errorf("%w: use skill update for an older installation", ErrTarget)
+		return fmt.Errorf("%w: use skill update for an older installation", ErrDrift)
 	case action == "update" && current == nil:
-		return fmt.Errorf("%w: install the skill first", ErrTarget)
+		return ErrNotInstalled
 	}
 
 	if err := parent.Mkdir(lockName, 0o700); err != nil {
@@ -236,16 +263,20 @@ func manageAt(parent, state *os.Root, action string, source bundle, result *Resu
 	}
 	locked, err := ownedRoot(parent, lockName)
 	if err != nil {
-		return err
+		return errors.Join(ErrIncomplete, err)
 	}
 	defer locked.Close()
 	err = executeTransaction(parent, state, locked, action, current, source, result, move)
 	if err != nil {
 		// Retain the operation lock after an uncertain transition. Later
 		// invocations cannot silently retry or dispose of recovery data.
-		return err
+		return errors.Join(ErrIncomplete, err)
 	}
-	return unlock(parent, locked, nil)
+	if err := unlock(parent, locked, nil); err != nil {
+		return errors.Join(ErrIncomplete, err)
+	}
+	result.Changed = true
+	return nil
 }
 
 func requireAbsent(root *os.Root, name string) error {

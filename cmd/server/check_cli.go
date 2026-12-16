@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
@@ -28,37 +27,33 @@ Options:
   --help            Print this help without running checks.
 `
 
-func runCheckCLI(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
-	if len(args) == 1 && args[0] == "--help" {
-		if _, err := io.WriteString(stdout, checkHelp); err != nil {
-			return 1, err
-		}
-		return 0, nil
+func executeCheck(ctx context.Context, inv invocation, stdout, stderr io.Writer) processResult {
+	var active runtimecheck.ComponentID
+	var cleanupErr error
+	if inv.check.active {
+		active = fsapp.FilesDiagnostic
 	}
-	options, err := parseCheckOptions(args)
-	if err != nil {
-		return 2, err
-	}
-	common := runtimecheck.Run(ctx, options.active, runtimecheck.Runtime{
+	common := runtimecheck.Run(ctx, active, runtimecheck.Runtime{
 		Role: config.Direct,
 		Configuration: func() (config.Config, error) {
-			return config.Load(config.Source{Role: config.Direct, Path: options.configPath, LocalStorageOnly: true})
+			return config.Load(config.Source{Role: config.Direct, Path: inv.config, LocalStorageOnly: true})
 		},
 		Revisions: revision.ProductionPolicy().Supported(), RootError: categorizeRootError,
 		Compose: func(registry *roots.Registry, cfg config.Config, active runtimecheck.ComponentID) (runtimecheck.Composition, func(), error) {
 			var selection *fsapp.FilesSelection
 			if active == fsapp.FilesDiagnostic {
-				selection = &options.FilesSelection
+				selection = &inv.check.FilesSelection
 			}
 			application, audit, err := createRuntimeApplication(registry, cfg, serverOptionsFromConfig(cfg, stderr).Diagnostics, selection != nil)
+			stop := func() { cleanupErr = audit.closeWithin(context.Background()) }
 			if err != nil {
-				return runtimecheck.Composition{}, audit.stop, err
+				return runtimecheck.Composition{}, stop, err
 			}
 			files, err := application.DiagnosticFiles(cfg.Files().DefaultID(), selection)
 			if err == nil && audit.start != nil {
 				audit.start()
 			}
-			return runtimecheck.Composition{Binding: files.Binding, Components: []runtimecheck.Component{files}}, audit.stop, err
+			return runtimecheck.Composition{Binding: files.Binding, Components: []runtimecheck.Component{files}}, stop, err
 		},
 	})
 	report := checkReport{Report: common, Files: "not_checked", FilesProbe: "not_checked"}
@@ -66,76 +61,65 @@ func runCheckCLI(ctx context.Context, args []string, stdout, stderr io.Writer) (
 		report.Files, report.FilesAdmission, report.FilesProbe = files.Support, &files.Admission, files.Probe
 		report.ActiveFiles, _ = files.Detail.(*fsapp.FilesReport)
 	}
-	if options.asJSON {
+	return reportCheck(report, cleanupErr, inv.json, stdout)
+}
+
+func reportCheck(report checkReport, cleanupErr error, asJSON bool, stdout io.Writer) processResult {
+	if cleanupErr != nil {
+		report.Audit = "cleanup_incomplete"
+		if report.ActiveFiles != nil && report.ActiveFiles.NativeEffects > 0 {
+			report.Code = "audit_cleanup_incomplete"
+		}
+	}
+	var err error
+	if asJSON {
 		err = json.NewEncoder(stdout).Encode(report)
 	} else {
 		err = writeCheckText(stdout, report)
 	}
 	if err != nil {
-		return 1, err
+		if report.ActiveFiles != nil && report.ActiveFiles.NativeEffects > 0 {
+			return processResult{category: operationIncomplete, err: err, message: "flashgate-mcp check: incomplete operation; output failed"}
+		}
+		return outputResult(err)
 	}
-	if report.Config != "ok" || report.Roots != "bound" {
-		return 3, nil
-	}
-	if report.Code != "ok" {
-		return 1, nil
-	}
-	return 0, nil
+	return processResult{category: checkExit(report)}
 }
 
 type checkOptions struct {
 	fsapp.FilesSelection
-	active     runtimecheck.ComponentID
-	configPath string
-	asJSON     bool
+	active bool
 }
 
-func parseCheckOptions(args []string) (checkOptions, error) {
-	var options checkOptions
-	invalid := fmt.Errorf("%w: invalid check options\nUse check --help for usage.", errInvalidCLIArguments)
-	seen := make(map[string]bool)
-	for len(args) > 0 {
-		option := args[0]
-		args = args[1:]
-		if seen[option] {
-			return options, invalid
+func checkExit(report checkReport) exitCategory {
+	switch {
+	case report.Code == "audit_cleanup_incomplete":
+		return operationIncomplete
+	case report.Code == "ok":
+		return success
+	case report.Config != "ok":
+		return configurationExit(config.ErrorCategory(report.Config))
+	case report.Roots != "bound":
+		return configurationExit(config.ErrorCategory(report.Roots))
+	case report.ActiveFiles != nil:
+		active := report.ActiveFiles
+		if active.ResidualObjects > 0 || active.UnknownPoststate > 0 || active.UncertainEffects > 0 {
+			return operationIncomplete
 		}
-		seen[option] = true
-		switch option {
-		case "--json":
-			options.asJSON = true
-		case "--all_roots":
-			options.AllRoots = true
-		case "--active", "--root", "--config":
-			if len(args) == 0 || !setCheckValue(&options, option, args[0]) {
-				return options, invalid
-			}
-			args = args[1:]
-		default:
-			return options, invalid
+		if active.Checked > 0 && active.NativeEffects == 0 && active.AuditUnavailable == active.Checked {
+			return temporarilyUnavailable
 		}
-	}
-	if options.active == "" && (options.Root != "" || options.AllRoots) {
-		return options, invalid
-	}
-	return options, nil
-}
-
-func setCheckValue(options *checkOptions, name, value string) bool {
-	switch name {
-	case "--active":
-		if fsapp.FilesDiagnostic == runtimecheck.ComponentID(value) {
-			options.active = fsapp.FilesDiagnostic
-			return true
+		if active.Checked > 0 && active.Checked == active.Selected && active.DeniedWithoutEffect == active.Checked {
+			return insufficientPrivilege
 		}
-	case "--root":
-		options.Root = config.RootID(value)
-		return options.Root.Valid()
-	case "--config":
-		options.configPath = value
-		return filepath.IsAbs(value)
+	case report.Code == "unknown_root":
+		return invalidArgument
+	case report.Code == "missing_default_root":
+		return notConfigured
+	case report.Code == "unsupported":
+		return notImplemented
 	}
-	return false
+	return configurationExit(config.ErrorCategory(report.Code))
 }
 
 type checkReport struct {

@@ -56,7 +56,7 @@ func runWithIO(
 	stdout io.Writer,
 	stderr io.Writer,
 	dependencies bootstrapDependencies,
-) error {
+) (result error) {
 	if err := validateBootstrapDependencies(dependencies); err != nil {
 		return err
 	}
@@ -75,9 +75,14 @@ func runWithIO(
 	}
 	options := serverOptionsFromConfig(cfg, stderr)
 	toolRegistry, lifecycle, err := dependencies.newToolRegistry(rootRegistry, cfg, options.Diagnostics)
-	if lifecycle.stop != nil {
-		defer lifecycle.stop()
-	}
+	var shutdown *directShutdown
+	defer func() {
+		if shutdown != nil {
+			result = shutdown.finish(result, lifecycle.closeWithin)
+			return
+		}
+		lifecycle.stop()
+	}()
 	if err != nil {
 		if category, ok := config.CategoryOf(err); ok && category == config.CategoryInvalidConfig {
 			return err
@@ -102,6 +107,7 @@ func runWithIO(
 	if lifecycle.start != nil {
 		lifecycle.start()
 	}
+	shutdown = &directShutdown{budget: cfg.Endpoints().ShutdownTimeout}
 	return mcpServer.Run(ctx)
 }
 

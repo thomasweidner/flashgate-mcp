@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -57,12 +58,30 @@ func TestBL350InstalledBinary(t *testing.T) {
 	if absent := status("status", "absent"); fileExists(filepath.Dir(absent.Target)) {
 		t.Fatal("status created a skills directory")
 	}
+	if help := runSkillCandidate(t, binary, project, nil, "skill", "--help"); !bytes.Contains(help, []byte("skill update")) {
+		t.Fatal("native skill help is missing the update route")
+	}
+	checkCandidateRefusal(t, binary, project, 5, "skill", "update", "--client", "codex", "--project", project)
+	checkCandidateRefusal(t, binary, project, 2, "skill", "install", "--client", "invalid", "--project", project)
+	checkCandidateRefusal(t, binary, project, 2, "skill", "install", "--client", "codex", "--project", "relative")
+	for _, mode := range []string{"proxy", "auto", "service"} {
+		checkCandidateRefusal(t, binary, project, 3, "--mode", mode)
+	}
+	checkCandidateRefusal(t, binary, project, 3, "service", "status", "--json")
+	checkCandidateRefusal(t, binary, project, 6, "--mode", "stdio", "--config", filepath.Join(project, "absent.toml"))
+	if fileExists(filepath.Join(project, ".agents")) {
+		t.Fatal("early refusals changed the project scope")
+	}
 	profiles := installedSkillReadProfiles(t)
+	assertInstalledStdioParity(t, binary, project, profiles[0].config)
 	baseline := checkInstalledReadExample(t, binary, project, profiles,
 		`{"root_id":"work","path":"notes.txt","max_bytes":64}`, false)
 	installed := status("install", "installed")
 	if got := status("install", "current"); got.InstalledSHA256 != installed.InstalledSHA256 {
 		t.Fatal("reused installation digest changed")
+	}
+	if got := status("update", "current"); got.InstalledSHA256 != installed.InstalledSHA256 {
+		t.Fatal("current update changed the installation digest")
 	}
 	readReference, err := os.ReadFile(filepath.Join(installed.Target, "references", "filesystem.md"))
 	if err != nil {
@@ -74,6 +93,10 @@ func TestBL350InstalledBinary(t *testing.T) {
 		t.Fatal("no bounded JSON example in the installed skill")
 	}
 	archive := runSkillCandidate(t, binary, "", nil, "skill", "export")
+	var expectedArchive bytes.Buffer
+	if err := agentskill.Export(&expectedArchive); err != nil || !bytes.Equal(archive, expectedArchive.Bytes()) {
+		t.Fatalf("native export differs from the deterministic binary archive: %v", err)
+	}
 	zipped, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +146,40 @@ func runSkillCandidate(t *testing.T, binary, cwd string, input io.Reader, args .
 		t.Fatalf("candidate %v: %v, diagnostics %q", args, err, diagnostics.String())
 	}
 	return out
+}
+
+func checkCandidateRefusal(t *testing.T, binary, cwd string, expected int, args ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, binary, args...)
+	command.Dir = cwd
+	var diagnostics bytes.Buffer
+	command.Stderr = &diagnostics
+	output, err := command.Output()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != expected || len(output) != 0 ||
+		diagnostics.Len() == 0 || bytes.Contains(diagnostics.Bytes(), []byte(cwd)) {
+		t.Fatalf("candidate refusal %v: exit=%v, stdout=%q, stderr=%q", args, err, output, &diagnostics)
+	}
+}
+
+func assertInstalledStdioParity(t *testing.T, binary, project, config string) {
+	t.Helper()
+	const request = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n"
+	var first []byte
+	for _, args := range [][]string{{"--config", config}, {"--mode", "stdio", "--config", config}} {
+		output := runSkillCandidate(t, binary, project, legacySession(strings.NewReader(request)), args...)
+		frames, err := afterLegacyHandshake(output)
+		if err != nil || mcpResponses(t, frames, 1)[0]["result"] == nil {
+			t.Fatalf("STDIO launch %v failed: %v", args, err)
+		}
+		if first == nil {
+			first = output
+		} else if !bytes.Equal(first, output) {
+			t.Fatal("explicit STDIO changed the response stream")
+		}
+	}
 }
 
 func installedSkillSession(t *testing.T, binary, cwd, config string, requests ...string) (map[string]json.RawMessage, []map[string]json.RawMessage) {

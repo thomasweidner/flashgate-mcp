@@ -19,6 +19,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/fsapp"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
+	"github.com/thomasweidner/flashgate-mcp/internal/runtimecheck"
 )
 
 func checkFixture(t testing.TB, writable bool, audit string) (string, string, string) {
@@ -83,11 +84,11 @@ func TestCheckCLISelectionAndRedaction(t *testing.T) {
 	}{
 		{"default", nil, 0, "ok", 1, 1, 0},
 		{"explicit", []string{"--root", "work"}, 0, "ok", 1, 1, 0},
-		{"denied", []string{"--root", "other"}, 1, "files_check_failed", 1, 0, 1},
+		{"denied", []string{"--root", "other"}, 4, "files_check_failed", 1, 0, 1},
 		{"all", []string{"--all_roots"}, 1, "files_check_failed", 2, 1, 1},
 		{"all-first", []string{"--all_roots", "--root", "unknown"}, 1, "files_check_failed", 2, 1, 1},
 		{"root-first", []string{"--root", "work", "--all_roots"}, 1, "files_check_failed", 2, 1, 1},
-		{"unknown", []string{"--root", "unknown"}, 1, "unknown_root", 0, 0, 0},
+		{"unknown", []string{"--root", "unknown"}, 2, "unknown_root", 0, 0, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := append([]string{"--config", source, "--active", "files"}, tt.options...)
@@ -127,7 +128,7 @@ func TestCheckCLIInvalidAndUnavailable(t *testing.T) {
 	} {
 		var out, diagnostics bytes.Buffer
 		exit := runMain(t.Context(), append([]string{"check"}, args...), &out, &diagnostics, nil)
-		if exit != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "invalid check options") {
+		if exit != 2 || out.Len() != 0 || !strings.Contains(diagnostics.String(), "Use check --help") {
 			t.Fatalf("arguments %q were not rejected safely: exit=%d, stderr=%s", args, exit, diagnostics.String())
 		}
 	}
@@ -139,7 +140,7 @@ func TestCheckCLIInvalidAndUnavailable(t *testing.T) {
 	invalid := writeConfig(t, "[invalid]")
 	for _, item := range []struct{ file, category string }{{missing, "missing_config"}, {invalid, "invalid_config"}} {
 		exit, report, _ := invokeCheck(t, "--config", item.file)
-		if exit != 3 || report.Config != item.category || report.Roots != "not_checked" {
+		if exit != 6 || report.Config != item.category || report.Roots != "not_checked" {
 			t.Fatalf("unsafe config classification: exit=%d, report=%+v", exit, report)
 		}
 	}
@@ -187,7 +188,7 @@ func TestCheckCLIAuditAndReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	exit, report, _ := invokeCheck(t, "--config", source, "--active", "files")
-	if exit != 1 || report.ActiveFiles == nil || report.ActiveFiles.Results[0].Code != "audit_unavailable" ||
+	if exit != 196 || report.ActiveFiles == nil || report.ActiveFiles.Results[0].Code != "audit_unavailable" ||
 		report.ActiveFiles.Results[0].Effect != fs.IONoEffect {
 		t.Fatalf("required audit was bypassed: %+v", report.ActiveFiles)
 	}
@@ -207,7 +208,7 @@ func TestCheckCLIAuditAndReadOnly(t *testing.T) {
 		t.Fatalf("passive authorization opened the audit store: %v", err)
 	}
 	exit, report, _ = invokeCheck(t, "--config", readOnly, "--active", "files")
-	if exit != 1 || report.ActiveFiles == nil || report.ActiveFiles.Results[0].Admission != "denied" {
+	if exit != 4 || report.ActiveFiles == nil || report.ActiveFiles.Results[0].Admission != "denied" {
 		t.Fatalf("read-only profile was bypassed: %+v", report.ActiveFiles)
 	}
 	deniedEvents := readWireAudit(t, readOnlyStore, first, readOnly)
@@ -349,15 +350,83 @@ func (w *checkOutputFailure) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+func TestCheckExitKeepsIncompleteEffects(t *testing.T) {
+	report := checkReport{
+		Report:      runtimecheck.Report{Code: "ok", Config: "ok", Roots: "bound"},
+		ActiveFiles: &fsapp.FilesReport{Selected: 1, Checked: 1, Passed: 1, NativeEffects: 1},
+	}
+	var out bytes.Buffer
+	if result := reportCheck(report, io.ErrClosedPipe, true, &out); result.category != operationIncomplete ||
+		!strings.Contains(out.String(), `"code":"audit_cleanup_incomplete"`) {
+		t.Fatalf("audit cleanup failure lost the observed effects: %d %q", result.category, &out)
+	}
+	if result := reportCheck(report, nil, false, new(checkOutputFailure)); result.category != operationIncomplete ||
+		!errors.Is(result.err, io.ErrClosedPipe) {
+		t.Fatalf("undelivered active check result: %d %v", result.category, result.err)
+	}
+	report.Code = "files_check_failed"
+	report.ActiveFiles.UnknownPoststate = 1
+	if checkExit(report) != operationIncomplete {
+		t.Fatal("unknown native effects projected as a known failure")
+	}
+	report.ActiveFiles = nil
+	for code, expected := range map[string]exitCategory{
+		"missing_default_root": notConfigured,
+		"unsupported":          notImplemented,
+	} {
+		report.Code = code
+		if got := checkExit(report); got != expected {
+			t.Errorf("%s: exit %d, want %d", code, got, expected)
+		}
+	}
+}
+
+func TestActiveCheckExitUsesCompletedProbeOutcomes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		passive runtimecheck.Admission
+		active  fsapp.FilesReport
+		want    exitCategory
+	}{
+		{"active denial after passive allowance", runtimecheck.Admission{Allowed: 1},
+			fsapp.FilesReport{Selected: 1, Checked: 1, DeniedWithoutEffect: 1}, insufficientPrivilege},
+		{"active failure after passive denial", runtimecheck.Admission{Denied: 1},
+			fsapp.FilesReport{Selected: 1, Checked: 1}, failure},
+		{"unvisited root after active denial", runtimecheck.Admission{Denied: 2},
+			fsapp.FilesReport{Selected: 2, Checked: 1, DeniedWithoutEffect: 1}, failure},
+		{"mixed active denial and failure", runtimecheck.Admission{Denied: 2},
+			fsapp.FilesReport{Selected: 2, Checked: 2, DeniedWithoutEffect: 1}, failure},
+		{"active denial with confirmed effects", runtimecheck.Admission{Denied: 1},
+			fsapp.FilesReport{Selected: 1, Checked: 1, NativeEffects: 1}, failure},
+		{"active denial with uncertain effects", runtimecheck.Admission{Denied: 2},
+			fsapp.FilesReport{Selected: 2, Checked: 2, DeniedWithoutEffect: 1, NativeEffects: 1, UncertainEffects: 1}, operationIncomplete},
+		{"required audit unavailable after passive denial", runtimecheck.Admission{Denied: 1},
+			fsapp.FilesReport{Selected: 1, Checked: 1, AuditUnavailable: 1}, temporarilyUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := checkReport{
+				Report:         runtimecheck.Report{Code: "files_check_failed", Config: "ok", Roots: "bound"},
+				FilesAdmission: &tc.passive,
+				ActiveFiles:    &tc.active,
+			}
+			if got := reportCheck(report, nil, true, io.Discard).category; got != tc.want {
+				t.Fatalf("exit %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCheckCLINativePreconditions(t *testing.T) {
 	const write = "work.allowed_capabilities = ['files.read', 'files.write']\n"
 	for _, tc := range []struct {
 		name, settings, code string
+		exit                 int
 	}{
-		{"type_denied", "work.allowed_extensions = ['.csv']\nwork.allow_files_without_extension = false\n", "denied"},
-		{"extensionless", "work.allowed_extensions = ['.csv']\nwork.allow_files_without_extension = true\n", "ok"},
-		{"excluded", "work.excluded_paths = ['FlashGate_Test_*']\n", "denied"},
-		{"write_limit", "max_write_size = 1\n", "resource_limit"},
+		{"type_denied", "work.allowed_extensions = ['.csv']\nwork.allow_files_without_extension = false\n", "denied", 4},
+		{"extensionless", "work.allowed_extensions = ['.csv']\nwork.allow_files_without_extension = true\n", "ok", 0},
+		{"excluded", "work.excluded_paths = ['FlashGate_Test_*']\n", "denied", 4},
+		{"write_limit", "max_write_size = 1\n", "resource_limit", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -371,10 +440,13 @@ func TestCheckCLINativePreconditions(t *testing.T) {
 				t.Fatalf("missing selected root observation: %+v", report)
 			}
 			result := report.ActiveFiles.Results[0]
-			passed := tc.code == "ok"
-			if (exit == 0) != passed || result.Code != tc.code || result.Passed() != passed ||
+			passed := tc.exit == 0
+			if exit != tc.exit || result.Code != tc.code || result.Passed() != passed ||
 				(!passed && result.Effect != fs.IONoEffect) {
 				t.Fatalf("exit=%d, diagnostic observation=%+v", exit, result)
+			}
+			if tc.name == "excluded" && (report.FilesAdmission == nil || report.FilesAdmission.Denied != 0) {
+				t.Fatalf("excluded file fixture must reach an active-only denial: %+v", report.FilesAdmission)
 			}
 			content, readErr := os.ReadFile(original)
 			entries, dirErr := os.ReadDir(root)
@@ -386,9 +458,52 @@ func TestCheckCLINativePreconditions(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "absent-root")
 	source := writeConfig(t, configDocument(t, root, ""))
 	exit, report, _ := invokeCheck(t, "--config", source, "--active", "files")
-	if exit != 3 || report.Config != "ok" || report.Roots != "root_not_found" || report.ActiveFiles != nil {
+	if exit != 6 || report.Config != "ok" || report.Roots != "root_not_found" || report.ActiveFiles != nil {
 		t.Fatalf("missing root exit=%d, result=%+v", exit, report)
 	}
+}
+
+const trustedConfigWorkload = "check:trusted-configuration-override"
+
+func TestBL223Coverage(t *testing.T) {
+	t.Run(trustedConfigWorkload, func(t *testing.T) {
+		configPath, root, secondary := checkFixture(t, true, "[audit]\nenabled = false\n")
+		exerciseTrustedConfig(t, configPath, root, secondary)
+	})
+}
+
+func TestBL223Budget(t *testing.T) {
+	t.Run(trustedConfigWorkload, func(t *testing.T) {
+		configPath, root, secondary := checkFixture(t, true, "[audit]\nenabled = false\n")
+		start := time.Now()
+		exerciseTrustedConfig(t, configPath, root, secondary)
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Fatalf("trusted configuration fixture exceeded its collection budget: %s", elapsed)
+		}
+	})
+}
+
+func BenchmarkBL223TrustedConfig(b *testing.B) {
+	b.Run(trustedConfigWorkload, func(b *testing.B) {
+		configPath, root, secondary := checkFixture(b, true, "[audit]\nenabled = false\n")
+		b.ReportAllocs()
+		for b.Loop() {
+			exerciseTrustedConfig(b, configPath, root, secondary)
+		}
+	})
+}
+
+func exerciseTrustedConfig(t testing.TB, configPath, root, secondary string) {
+	t.Helper()
+	runCheckWorkload(t, configPath, false)
+	missing := filepath.Join(filepath.Dir(configPath), "absent-override.toml")
+	exit, report, raw := invokeCheck(t, "--config", missing)
+	if exit != int(notConfigured) || report.Code != "missing_config" || report.Roots != "not_checked" ||
+		report.ActiveFiles != nil || len(raw) > 4096 {
+		t.Fatalf("selected absent override returned exit %d and an unexpected report: %+v", exit, report)
+	}
+	checkEmpty(t, root)
+	checkEmpty(t, secondary)
 }
 
 func TestBL380Coverage(t *testing.T) {
