@@ -26,11 +26,13 @@ func TestRootDetailLimitPreservesFullCheckCounts(t *testing.T) {
 		name, code                                    string
 		last                                          FileCheck
 		passed, failures, present, unknown, uncertain int
+		denials                                       int
 	}{
-		{"all_passed", "ok", ok, len(ids), 0, 0, 0, 0},
-		{"denial_after_limit", "files_check_failed", FileCheck{Code: "denied", Effect: fs.IONoEffect}, len(ids) - 1, 0, 0, 0, 0},
-		{"residual_after_limit", "files_check_failed", FileCheck{Code: "cleanup_failed", Effect: fs.IOComplete, Cleanup: "unverified", Poststate: "present"}, len(ids) - 1, 1, 1, 0, 0},
-		{"unknown_after_limit", "files_check_failed", FileCheck{Code: "operation_failed", Effect: fs.IOUncertain, Cleanup: "unverified", Poststate: "unknown"}, len(ids) - 1, 1, 0, 1, 1},
+		{"all_passed", "ok", ok, len(ids), 0, 0, 0, 0, 0},
+		{"denial_after_limit", "files_check_failed", FileCheck{Code: "denied", Admission: "allowed", Effect: fs.IONoEffect}, len(ids) - 1, 0, 0, 0, 0, 1},
+		{"denial_after_write", "files_check_failed", FileCheck{Code: "denied", Admission: "allowed", Effect: fs.IOComplete, Cleanup: "removed", Poststate: "absent"}, len(ids) - 1, 0, 0, 0, 0, 0},
+		{"residual_after_limit", "files_check_failed", FileCheck{Code: "cleanup_failed", Effect: fs.IOComplete, Cleanup: "unverified", Poststate: "present"}, len(ids) - 1, 1, 1, 0, 0, 0},
+		{"unknown_after_limit", "files_check_failed", FileCheck{Code: "operation_failed", Effect: fs.IOUncertain, Cleanup: "unverified", Poststate: "unknown"}, len(ids) - 1, 1, 0, 1, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var visited []config.RootID
@@ -45,7 +47,7 @@ func TestRootDetailLimitPreservesFullCheckCounts(t *testing.T) {
 			if probe.Code != tc.code || !probe.Checked || files.Selected != len(ids) || files.Checked != len(ids) || files.Passed != tc.passed ||
 				files.Omitted != 2 || len(files.Results) != reportedRoots || files.Results[reportedRoots-1].Position != reportedRoots ||
 				files.CleanupFailures != tc.failures || files.ResidualObjects != tc.present || files.UnknownPoststate != tc.unknown ||
-				files.UncertainEffects != tc.uncertain || !slices.Equal(visited, ids) {
+				files.UncertainEffects != tc.uncertain || files.DeniedWithoutEffect != tc.denials || !slices.Equal(visited, ids) {
 				t.Fatalf("bounded detail hid the complete result: %+v, visits=%v", files, visited)
 			}
 		})

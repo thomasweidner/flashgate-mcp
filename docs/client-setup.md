@@ -65,6 +65,15 @@ that imports skill archives, such as Claude's chat interface. Redirect the
 bytes using a binary-safe shell or process API. An export includes the skill
 directory and references. There is no separate release download for the skill.
 
+`skill --help` describes the offline commands and their supported options.
+Management commands write a JSON result on success. A successful `status`
+can report an absent installation. Exit 2 rejects invalid arguments, 4
+identifies an ownership or permission denial, 5 identifies a missing
+installation required for update, 193 reports a verified conflict, 195
+reports incomplete or unconfirmed effects, and 196 reports temporary
+unavailability before admission. Inspect the selected scope and its
+receipts before deciding how to proceed. See the [process exit contract](adr/runtime-modes.md#process-exit-contract).
+
 Status distinguishes an absent, current and older managed installation.
 Install leaves matching managed files untouched. The installer records a local
 receipt beside the `skills` directory. Keep that receipt with the existing
@@ -230,7 +239,9 @@ values. Do not mix Windows paths with native Linux or WSL paths. WSL is not a
 FlashGate prerequisite.
 
 To select an alternate configuration file, set the argument array to
-`["--config", "<absolute-path>"]`. A normal launch waits for newline-delimited
+`["--config", "<absolute-path>"]`. An empty argument array and
+`["--mode", "stdio"]` both select direct STDIO. Combine `--mode stdio` with
+`--config` to select an alternate trusted file. A normal launch waits for newline-delimited
 JSON-RPC on stdin. Stdout carries protocol messages and stderr carries
 diagnostics. See [runtime configuration](configuration.md) for supported settings.
 
@@ -443,8 +454,10 @@ actual server results rather than relying only on a direct command-line test.
 | `root_not_allowed` | Root policy denies access or bootstrap cannot bind configuration protection | Check the root policy, then use a local root and a stable configuration source the server can verify. |
 | `startup_failed` | Unexpected bootstrap failure | Inspect safe diagnostics and roll back the configuration. |
 
-Expected root/configuration failures use exit code 3; unexpected failures use
-exit code 1. Failed startup leaves stdout empty.
+Expected root, configuration and effective-profile failures return exit 6.
+Invalid arguments return 2. Recognized inactive modes and service-management
+routes return 3 before native effects. Unexpected startup failures return 1.
+Failed startup leaves stdout empty.
 
 Use the [configuration protection rules](configuration.md#configuration-protection)
 when the effective root overlaps the selected source.

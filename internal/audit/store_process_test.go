@@ -406,7 +406,9 @@ func TestDurableBatchRefusesConfirmationWhenBudgetCannotRetainIt(t *testing.T) {
 		{data: line},
 		{data: line, intent: t.Context(), ack: last},
 	}
-	recorder.write(t.Context(), records, nil)
+	if err := recorder.write(t.Context(), records, nil); err == nil {
+		t.Fatal("in-flight batch outside the available budget reported success")
+	}
 	for _, ack := range []chan error{first, last} {
 		select {
 		case err := <-ack:

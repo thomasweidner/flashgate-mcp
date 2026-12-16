@@ -228,13 +228,16 @@ New clones use the current repository directly. Do not repeat historical
 repository-rename operations, rewrite Git history, or treat an old redirect as
 the canonical installation path.
 
-## Planned CLI and duration compatibility
+## CLI and duration compatibility
 
 [BL-223](planning/implementation-contract.md#bl-223-native-cli-and-lifecycle-contracts)
-will retain no-argument direct STDIO and add the explicit form. Its eventual
-numerical exit cutover affects scripts consuming the CLI, including `check`.
-Use the exit contract documented for the installed binary when updating a
-caller. BL-223 owns the complete consumer cutover.
+retains no-argument direct STDIO and adds `--mode stdio`. Update wrappers that
+interpret old exit 3 as a configuration failure to use exit 6 with the new
+binary. Exit 3 identifies a recognized unavailable route. Use the
+[process exit contract](adr/runtime-modes.md#process-exit-contract) for
+`check` and the offline `skill` commands as well as startup. When rolling
+back the binary, restore the caller's prior exit interpretation together
+with its prior invocation.
 
 [BL-399](planning/implementation-contract.md#bl-399-unified-duration-input)
 will replace unit-suffixed duration inputs and unify audit duration

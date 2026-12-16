@@ -23,15 +23,18 @@ type FilesSelection struct {
 }
 
 type FilesReport struct {
-	Selected         int              `json:"selected"`
-	Checked          int              `json:"checked"`
-	Passed           int              `json:"passed"`
-	Omitted          int              `json:"omitted"`
-	CleanupFailures  int              `json:"cleanup_failures"`
-	ResidualObjects  int              `json:"residual_objects"`
-	UnknownPoststate int              `json:"unknown_poststate"`
-	UncertainEffects int              `json:"uncertain_effects"`
-	Results          []FileRootResult `json:"results"`
+	Selected            int              `json:"selected"`
+	Checked             int              `json:"checked"`
+	Passed              int              `json:"passed"`
+	Omitted             int              `json:"omitted"`
+	CleanupFailures     int              `json:"cleanup_failures"`
+	ResidualObjects     int              `json:"residual_objects"`
+	UnknownPoststate    int              `json:"unknown_poststate"`
+	UncertainEffects    int              `json:"uncertain_effects"`
+	Results             []FileRootResult `json:"results"`
+	NativeEffects       int              `json:"-"`
+	AuditUnavailable    int              `json:"-"`
+	DeniedWithoutEffect int              `json:"-"`
 }
 
 type FileRootResult struct {
@@ -131,6 +134,15 @@ func (r *FilesReport) record(position int, result FileCheck) {
 	}
 	if result.Effect == fs.IOUncertain {
 		r.UncertainEffects++
+	}
+	if result.Effect != fs.IONoEffect {
+		r.NativeEffects++
+	}
+	if result.Code == "audit_unavailable" && result.Effect == fs.IONoEffect {
+		r.AuditUnavailable++
+	}
+	if result.Code == "denied" && result.Effect == fs.IONoEffect {
+		r.DeniedWithoutEffect++
 	}
 	if result.Effect != fs.IONoEffect && (result.Cleanup != "removed" || result.Poststate != "absent") {
 		r.CleanupFailures++

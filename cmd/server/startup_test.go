@@ -29,13 +29,13 @@ func TestRunMainMapsSafeStartupCategoriesAndExitCodes(t *testing.T) {
 		category config.ErrorCategory
 		exitCode int
 	}{
-		{config.CategoryMissingRoot, 3},
-		{config.CategoryInvalidRoot, 3},
-		{config.CategoryRootNotFound, 3},
-		{config.CategoryRootNotDirectory, 3},
-		{config.CategoryRootNotAllowed, 3},
-		{config.CategoryInvalidProfile, 3},
-		{config.CategoryInvalidDevelopmentOption, 3},
+		{config.CategoryMissingRoot, 6},
+		{config.CategoryInvalidRoot, 6},
+		{config.CategoryRootNotFound, 6},
+		{config.CategoryRootNotDirectory, 6},
+		{config.CategoryRootNotAllowed, 6},
+		{config.CategoryInvalidProfile, 6},
+		{config.CategoryInvalidDevelopmentOption, 6},
 		{config.CategoryStartupFailed, 1},
 	}
 
@@ -153,7 +153,6 @@ func TestRunMainActualConfigurationFailuresAreSafe(t *testing.T) {
 		category config.ErrorCategory
 	}{
 		{"missing config", filepath.Join(root, "absent.toml"), config.CategoryMissingConfig},
-		{"relative override", "private.toml", config.CategoryUntrustedConfig},
 		{"missing root", writeConfig(t, "[files]\n"), config.CategoryMissingRoot},
 		{"empty root", writeConfig(t, configDocument(t, "", "")), config.CategoryInvalidRoot},
 		{"missing filesystem root", writeConfig(t, configDocument(t, filepath.Join(root, "missing"), "")), config.CategoryRootNotFound},
@@ -180,7 +179,7 @@ func TestRunMainActualConfigurationFailuresAreSafe(t *testing.T) {
 			}
 			exitCode := runMain(context.Background(), []string{"--config", test.path}, &stdout, &stderr, runner)
 			expected := "flashgate-mcp: startup failed (" + string(test.category) + ")\n"
-			if exitCode != 3 || stdout.Len() != 0 || stderr.String() != expected {
+			if exitCode != 6 || stdout.Len() != 0 || stderr.String() != expected {
 				t.Fatalf("unexpected startup result: exit=%d stdout=%q stderr=%q", exitCode, stdout.String(), stderr.String())
 			}
 			assertNoHostPathLeak(t, stderr.String())
@@ -334,7 +333,10 @@ func TestRunWithIOStopsTheUnstartedAuditLifecycleWhenStartupFails(t *testing.T) 
 			starts, stops, servers := 0, 0, 0
 			registry := tools.NewRegistry()
 			dependencies.newToolRegistry = func(*roots.Registry, config.Config, *diagnostics.Logger) (*tools.Registry, startAudit, error) {
-				lifecycle := startAudit{start: func() { starts++ }, stop: func() { stops++ }}
+				lifecycle := startAudit{
+					start: func() { starts++ },
+					close: func(context.Context) error { stops++; return nil },
+				}
 				return registry, lifecycle, nil
 			}
 			dependencies.admitTools = func(current *tools.Registry) error {
@@ -406,11 +408,11 @@ func TestRuntimeToolCompositionRefusesMissingRootsBeforeStartingAudit(t *testing
 		t.Fatalf("plain tool composition published an unbound catalog: %v", err)
 	}
 	if application, lifecycle, err := createRuntimeApplication(nil, cfg, nil, false); application != nil ||
-		lifecycle.start != nil || lifecycle.stop != nil || !errors.Is(err, execution.ErrMismatch) {
+		lifecycle.start != nil || lifecycle.close != nil || !errors.Is(err, execution.ErrMismatch) {
 		t.Fatalf("composition without audit published unbound runtime state: %v", err)
 	}
 	if registry, lifecycle, err := createRuntimeToolRegistry(nil, cfg, nil); registry != nil ||
-		lifecycle.start != nil || lifecycle.stop != nil || !errors.Is(err, execution.ErrMismatch) {
+		lifecycle.start != nil || lifecycle.close != nil || !errors.Is(err, execution.ErrMismatch) {
 		t.Fatalf("audited composition published a catalog or lifecycle without a bound root: %v", err)
 	}
 	if _, err := os.Stat(settings.Path); !errors.Is(err, os.ErrNotExist) {

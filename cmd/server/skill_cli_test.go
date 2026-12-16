@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,23 +59,27 @@ func TestSkillCLIErrors(t *testing.T) {
 		}
 	}
 	if code, err := runSkillCLI([]string{"status", "--client", "invalid", "--project", t.TempDir()},
-		&out, &diagnostics); code != 1 || err != nil || !strings.Contains(diagnostics.String(), agentskill.ErrTarget.Error()) {
+		&out, &diagnostics); code != 2 || !errors.Is(err, errInvalidCLIArguments) || out.Len() != 0 {
 		t.Fatalf("unexpected unsupported-client result: code %d, %v, %q", code, err, diagnostics.String())
 	}
 	for _, row := range []struct {
 		err  error
+		exit exitCategory
 		want string
 	}{
-		{agentskill.ErrBusy, "requires reconciliation"},
-		{agentskill.ErrDrift, "foreign, modified"},
-		{os.ErrPermission, "owned and safe"},
-		{errors.New("private internal data"), "inspect the selected installation"},
+		{agentskill.ErrBusy, temporarilyUnavailable, "requires reconciliation"},
+		{agentskill.ErrDrift, stateConflict, "foreign, modified"},
+		{agentskill.ErrNotInstalled, notInstalled, "install the skill first"},
+		{os.ErrPermission, insufficientPrivilege, "owned and safe"},
+		{errors.Join(agentskill.ErrIncomplete, agentskill.ErrBusy), operationIncomplete, "did not confirm"},
+		{errors.New("private internal data"), failure, "inspect the selected installation"},
 	} {
 		diagnostics.Reset()
-		code, err := reportSkillError(&diagnostics, row.err)
-		if code != 1 || err != nil || !strings.Contains(diagnostics.String(), row.want) ||
+		result := skillResult(row.err)
+		result.writeDiagnostic(&diagnostics)
+		if result.category != row.exit || !errors.Is(result.err, row.err) || !strings.Contains(diagnostics.String(), row.want) ||
 			strings.Contains(diagnostics.String(), "private internal data") {
-			t.Fatalf("unexpected skill error response: %q, %d, %v", diagnostics.String(), code, err)
+			t.Fatalf("unexpected skill error response: %q, %d, %v", diagnostics.String(), result.category, result.err)
 		}
 	}
 }
@@ -83,13 +88,24 @@ type failedSkillOutput struct{}
 
 func (failedSkillOutput) Write([]byte) (int, error) { return 0, os.ErrPermission }
 
+type shortSkillOutput struct{}
+
+func (shortSkillOutput) Write(data []byte) (int, error) { return max(0, len(data)-1), nil }
+
 func TestSkillCLIAcknowledgesOutputErrors(t *testing.T) {
 	var diagnostics bytes.Buffer
 	if code, err := runSkillCLI([]string{"--help"}, failedSkillOutput{}, &diagnostics); code != 1 || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("unwritten help reported code %d, error %v", code, err)
 	}
-	if code, err := runSkillCLI([]string{"export"}, failedSkillOutput{}, &diagnostics); code != 1 || err != nil {
+	if code, err := runSkillCLI([]string{"export"}, failedSkillOutput{}, &diagnostics); code != 1 || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("incomplete export reported code %d, error %v", code, err)
+	}
+	if code, err := runSkillCLI([]string{"export"}, shortSkillOutput{}, &diagnostics); code != 195 || !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("partial export reported code %d, error %v", code, err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing-project")
+	if code, err := runSkillCLI([]string{"status", "--client", "codex", "--project", missing}, io.Discard, &diagnostics); code != 2 || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing explicit project reported code %d, error %v", code, err)
 	}
 }
 
@@ -105,7 +121,7 @@ func checkSkillCLISelectedScopeAndStatus(t *testing.T, project string) {
 		result.Target != filepath.Join(project, ".agents", "skills", agentskill.Name) {
 		t.Fatalf("unexpected status: %+v, %v", result, err)
 	}
-	if code, err := runSkillCLI(args, failedSkillOutput{}, &diagnostics); code != 1 || err != nil {
+	if code, err := runSkillCLI(args, failedSkillOutput{}, &diagnostics); code != 1 || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("unwritten status reported code %d, error %v", code, err)
 	}
 }

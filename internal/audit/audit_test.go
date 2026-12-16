@@ -277,11 +277,37 @@ func TestRecorderDurableIntentAndDegradedOperation(t *testing.T) {
 	if id := recorder.Record(o); id == "" {
 		t.Fatal("ordinary runtime observation could not enter queue")
 	}
-	if err := recorder.Close(ctx); err != nil {
+	if err := recorder.Close(ctx); err != nil && !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
 	if h := recorder.Health(); h.Available || h.Lost[Low][writeFailure] < 2 {
 		t.Fatalf("expected audited write loss: %+v", h)
+	}
+}
+
+type closeFailureSink struct {
+	captureSink
+	failure error
+}
+
+func (s *closeFailureSink) Close() error { return s.failure }
+
+func TestRecorderPublishesCleanupFailure(t *testing.T) {
+	failure := errors.New("fixture close failure")
+	for _, start := range []bool{false, true} {
+		sink := &closeFailureSink{failure: failure}
+		recorder, err := NewRecorder(recorderLimits(), "shutdown-fixture", [32]byte{1}, sink, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if start {
+			recorder.Start()
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		if err := recorder.Close(ctx); !errors.Is(err, failure) {
+			t.Errorf("started=%t cleanup returned %v", start, err)
+		}
+		cancel()
 	}
 }
 
@@ -1297,7 +1323,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 			contended = true
 			cancel()
 		}}
-		recorder.write(wait, recorder.take(nil), nil)
+		if err := recorder.write(wait, recorder.take(nil), nil); err == nil {
+			t.Fatal("contended write reported success")
+		}
 	}()
 	lossPriority := priority(observation)
 	if health := recorder.Health(); !contended || health.Available || health.Lost[lossPriority][writeFailure] != 1 {
@@ -1307,7 +1335,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 	observation.Phase, observation.Parent = Intent, decision
 	ack := make(chan error, 1)
 	intent := recorder.record(observation, t.Context(), ack)
-	recorder.write(t.Context(), recorder.take(nil), nil)
+	if err := recorder.write(t.Context(), recorder.take(nil), nil); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case err := <-ack:
 		if err != nil || intent == "" {
@@ -1318,7 +1348,9 @@ func TestNativeAuditWriteLossKeepsDurableReleaseCorrelation(t *testing.T) {
 	}
 	observation.Phase, observation.Reason, observation.Parent = Outcome, Cancelled, intent
 	outcome := recorder.Record(observation)
-	recorder.write(t.Context(), recorder.take(nil), nil)
+	if err := recorder.write(t.Context(), recorder.take(nil), nil); err != nil {
+		t.Fatal(err)
+	}
 	if health := recorder.Health(); outcome == "" || !health.Available || health.Lost[lossPriority][writeFailure] != 1 {
 		t.Fatalf("health after recovery = %+v", health)
 	}

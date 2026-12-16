@@ -533,12 +533,17 @@ identity obtained during exclusive creation. The report separates removal
 from the independently observed poststate. See [diagnostic effects](security.md#diagnostic-effects).
 
 Exit `0` means readiness was established or all selected active probes
-passed. Exit `1` means a runtime or active check failed or remained
-inconclusive. Exit `2` means malformed arguments and exit `3` means a
-configuration or root bootstrap error. Text and JSON expose the same result
-codes. Denial, unsupported or unchecked work, partial or uncertain effects
-and unverified cleanup do not establish active success. Relative-path
-selection and repair are planned separately.
+passed. Exit `4` means every selected active probe confirmed a denial
+without a native file effect. The passive authorization summary describes
+preflight and does not determine the active exit code. Exit `1` covers
+other failures, such as a run that checked only some roots or observed a
+mix of outcomes. Exit `2` means malformed arguments or an unknown selected
+root, `3` an unavailable diagnostic, and `6` missing or invalid
+configuration or root binding. An incomplete or unverified operation
+takes precedence with exit `195`. A run blocked by unavailable required
+audit admission before any file effect can return `196`. Text and JSON
+expose the same result codes. Relative-path selection and repair are
+planned separately.
 
 ## Configuration protection
 
@@ -792,7 +797,7 @@ bind their role and consume these typed values from the same configuration:
 | `linux_socket_path` | String, empty | Clean absolute local socket path of up to 107 bytes. |
 | `connect_timeout_ms` | Integer, 5000 | Connection timeout, 1 to 3600000 milliseconds. |
 | `request_timeout_ms` | Integer, 30000 | Request timeout, 1 to 3600000 milliseconds. |
-| `shutdown_timeout_ms` | Integer, 5000 | Shutdown timeout, 1 to 3600000 milliseconds. |
+| `shutdown_timeout_ms` | Integer, 5000 | Host shutdown timeout, 1 to 3600000 milliseconds. Direct STDIO uses the existing 5000 ms default. |
 | `max_frame_size` | Size, 16777216 | Frame limit, 1 to 67108864 bytes. |
 | `ipc_version` | Integer, 1 | The only supported contract version. |
 | `fallback` | String, `"disabled"` | `"direct-if-absent"` is accepted for a future auto host only. Configuration failures are terminal. |
@@ -802,6 +807,10 @@ implement activation separately. Future service logging targets such as
 Windows Event Log and journald require native integration. BL-166 owns
 structured audit and its lifecycle. The other planned configuration domains
 are defined in the [runtime modes ADR](adr/runtime-modes.md#configuration-contract).
+
+On direct STDIO termination, the host applies the default shutdown timeout
+once. Audit `flush_timeout` can shorten its share of that deadline. The
+reporting boundary distinguishes verified cleanup from an incomplete shutdown.
 
 An activating host treats authority replacement as a new policy revision
 within its actual host lifetime. It resolves current action rights before

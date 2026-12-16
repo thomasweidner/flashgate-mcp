@@ -253,7 +253,7 @@ func TestBL382RootDiscoveryCanBeHiddenWithoutDenyingReads(t *testing.T) {
 func runRestrictedDiagnostic(t testing.TB, path, root string) int {
 	t.Helper()
 	exit, report, wire := invokeCheck(t, "--config", path, "--active", "files")
-	if exit != 1 || report.Code != "files_check_failed" || report.ActiveFiles == nil ||
+	if exit != 4 || report.Code != "files_check_failed" || report.ActiveFiles == nil ||
 		len(report.ActiveFiles.Results) != 1 || report.ActiveFiles.Results[0].Admission != "denied" ||
 		report.ActiveFiles.Results[0].Effect != fs.IONoEffect {
 		t.Fatalf("restrictive policy admitted a diagnostic effect: exit=%d, report=%+v", exit, report)

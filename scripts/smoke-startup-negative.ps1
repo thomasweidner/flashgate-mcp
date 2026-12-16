@@ -93,22 +93,22 @@ try {
     $missing = "$($header)work.path = $quotedMissing`n"
     $file = "$($header)work.path = $quotedFile`n"
     $cases = @(
-        @{ Name = 'missing config'; Document = 'ABSENT'; Exit = 3; Category = 'missing_config' }
-        @{ Name = 'missing root'; Document = $header; Exit = 3; Category = 'missing_root' }
-        @{ Name = 'missing default'; Document = "[files.work]`npath = $quotedRoot"; Exit = 3; Category = 'missing_root' }
-        @{ Name = 'unknown default'; Document = $absolute.Replace("'work'", "'unknown'"); Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'empty root'; Document = "$($header)work.path = ''"; Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'whitespace root'; Document = "$($header)work.path = '   '"; Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'relative root'; Document = "$($header)work.path = 'subdir'"; Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'parent root'; Document = "$($header)work.path = '..'"; Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'dot root'; Document = "$($header)work.path = '.'"; Exit = 3; Category = 'invalid_root' }
-        @{ Name = 'legacy group'; Document = "[filesystem]`nroot = $quotedRoot"; Exit = 3; Category = 'invalid_config' }
-        @{ Name = 'legacy development option'; Document = "$($absolute)allow_cwd_root = true"; Exit = 3; Category = 'invalid_config' }
-        @{ Name = 'missing filesystem root'; Document = $missing; Exit = 3; Category = 'root_not_found' }
-        @{ Name = 'file root'; Document = $file; Exit = 3; Category = 'root_not_directory' }
-        @{ Name = 'missing secondary root'; Document = "$($absolute)archive.path = $quotedMissing"; Exit = 3; Category = 'root_not_found' }
-        @{ Name = 'retired read-only option'; Document = "$($absolute)read_only = true"; Exit = 3; Category = 'invalid_config' }
-        @{ Name = 'unknown profile'; Document = "$($absolute)[profiles]`nbase_profile_id = 'unknown'"; Exit = 3; Category = 'invalid_profile' }
+        @{ Name = 'missing config'; Document = 'ABSENT'; Exit = 6; Category = 'missing_config' }
+        @{ Name = 'missing root'; Document = $header; Exit = 6; Category = 'missing_root' }
+        @{ Name = 'missing default'; Document = "[files.work]`npath = $quotedRoot"; Exit = 6; Category = 'missing_root' }
+        @{ Name = 'unknown default'; Document = $absolute.Replace("'work'", "'unknown'"); Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'empty root'; Document = "$($header)work.path = ''"; Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'whitespace root'; Document = "$($header)work.path = '   '"; Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'relative root'; Document = "$($header)work.path = 'subdir'"; Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'parent root'; Document = "$($header)work.path = '..'"; Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'dot root'; Document = "$($header)work.path = '.'"; Exit = 6; Category = 'invalid_root' }
+        @{ Name = 'legacy group'; Document = "[filesystem]`nroot = $quotedRoot"; Exit = 6; Category = 'invalid_config' }
+        @{ Name = 'legacy development option'; Document = "$($absolute)allow_cwd_root = true"; Exit = 6; Category = 'invalid_config' }
+        @{ Name = 'missing filesystem root'; Document = $missing; Exit = 6; Category = 'root_not_found' }
+        @{ Name = 'file root'; Document = $file; Exit = 6; Category = 'root_not_directory' }
+        @{ Name = 'missing secondary root'; Document = "$($absolute)archive.path = $quotedMissing"; Exit = 6; Category = 'root_not_found' }
+        @{ Name = 'retired read-only option'; Document = "$($absolute)read_only = true"; Exit = 6; Category = 'invalid_config' }
+        @{ Name = 'unknown profile'; Document = "$($absolute)[profiles]`nbase_profile_id = 'unknown'"; Exit = 6; Category = 'invalid_profile' }
         @{ Name = 'valid absolute root'; Document = $absolute; Exit = 0; Stderr = '' }
         @{ Name = 'valid overlapping roots'; Document = "$($absolute)archive.path = $quotedRoot"; Exit = 0; Stderr = '' }
     )
