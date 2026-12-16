@@ -93,20 +93,21 @@ func (f *LocalFileSystem) List(path string, admission ...func() error) ([]Entry,
 			if dirEntry.Type().IsRegular() && (!f.fileTypes.AllowsName(name) || ambiguousNativeFileName(name)) {
 				continue
 			}
-			allowed, err := f.guard.AllowListEntry(safePath, name)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
+			entryPath, allowed, err := f.guard.ResolveListEntry(safePath, name)
+			if errors.Is(err, os.ErrNotExist) {
+				// Apply the protections for a missing target, including the
+				// reserved audit namespace, before reporting absence.
+				entryPath, err = f.resolveExisting(filepath.Join(path, name))
+				allowed = err == nil
 			}
-			if err == nil && !allowed {
-				continue
-			}
-			// A missing target can still belong to the protected audit namespace.
-			entryPath, err := f.resolveExisting(filepath.Join(path, name))
 			if errors.Is(err, ErrPathExcluded) || errors.Is(err, security.ErrAuditPath) {
 				continue
 			}
 			if err != nil {
 				return nil, err
+			}
+			if !allowed {
+				continue
 			}
 			entryOperand, err := f.inspectPath(entryPath.String())
 			if err != nil {

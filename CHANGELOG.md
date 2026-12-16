@@ -54,6 +54,8 @@ the intended release date. Publication evidence is separate.
 
 ### Fixed
 
+- Reduce repeated Windows directory-entry path resolution while preserving
+  native identity checks and complete listing results.
 - Route the v0.4.0 quickstart to its matching configuration and tool
   arguments. Correct current catalog documentation and clarify the
   planned Auto fallback and pre-release audit requirements.

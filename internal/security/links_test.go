@@ -71,9 +71,12 @@ func TestLinkAliasParentUsesActualTraversalAndSnapshots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			listed, err := g.AllowListEntry(parent, "leaf.txt")
+			entry, listed, err := g.ResolveListEntry(parent, "leaf.txt")
 			if err != nil || listed != (kind == "allowed") {
 				t.Fatal("list chain policy", listed, err)
+			}
+			if listed && entry.String() != filepath.Join(parent.String(), "leaf.txt") {
+				t.Fatal("list admission changed the selected name", entry.String())
 			}
 			before, err := g.LinkIdentities(filepath.Join(root, name))
 			if kind == "absolute" {
@@ -247,8 +250,12 @@ func TestStructuralRevalidationCannotSelectAnotherRoot(t *testing.T) {
 	if _, err := g.ResolveExisting(".child"); !errors.Is(err, ErrHiddenPathDenied) {
 		t.Fatal("hidden client selection admitted", err)
 	}
-	if _, err := g.RevalidateEffect(filepath.Join(root, ".child")); err != nil {
-		t.Fatal("implicit structural descendant rejected", err)
+	if effective, err := g.RevalidateEffect(filepath.Join(root, ".child")); err != nil ||
+		effective != filepath.Join(g.EffectiveRoot(), ".child") {
+		t.Fatal("implicit structural descendant was not resolved", effective, err)
+	}
+	if effective, err := g.RevalidateEffect(filepath.Join(root, ".child", "absent")); err != nil || effective != "" {
+		t.Fatal("missing structural descendant acquired an effective name", effective, err)
 	}
 	for _, path := range []string{".child", base} {
 		if _, err := g.RevalidateEffect(path); !errors.Is(err, ErrOutsideRoot) {

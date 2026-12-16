@@ -26,23 +26,52 @@ func (f *LocalFileSystem) validateNativeRoot() error {
 // PathGuard owns resolution. Native backends receive only its authorized
 // effective names and bind the parent before opening or changing the leaf.
 func (f *LocalFileSystem) bindNative(path string, entry bool) (*nativePath, error) {
-	if f.protection != nil {
-		if err := f.protection.ValidateRoot(); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := f.guard.RevalidateEffect(path); err != nil {
+	if _, err := f.revalidateNativePath(path); err != nil {
 		return nil, err
 	}
-	effective, err := effectivePathForComparison(path)
+	var effective string
+	var err error
 	if entry {
 		var parent string
 		parent, err = security.EffectivePath(filepath.Dir(path))
 		effective = filepath.Join(parent, filepath.Base(path))
+	} else {
+		effective, err = effectivePathForComparison(path)
 	}
 	if err != nil {
 		return nil, err
 	}
+	return f.bindResolvedNative(effective)
+}
+
+func (f *LocalFileSystem) bindNativeInspection(path, expected string) (*nativePath, error) {
+	effective, err := f.revalidateNativePath(path)
+	if err != nil {
+		return nil, err
+	}
+	if effective == "" {
+		// Resolve the current parent and suffix of a missing operand.
+		effective, err = effectivePathForComparison(path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !pathsEquivalent(expected, effective) {
+		return nil, security.ErrConfigurationAccess
+	}
+	return f.bindResolvedNative(effective)
+}
+
+func (f *LocalFileSystem) revalidateNativePath(path string) (string, error) {
+	if f.protection != nil {
+		if err := f.protection.ValidateRoot(); err != nil {
+			return "", err
+		}
+	}
+	return f.guard.RevalidateEffect(path)
+}
+
+func (f *LocalFileSystem) bindResolvedNative(effective string) (*nativePath, error) {
 	relative, err := filepath.Rel(f.guard.EffectiveRoot(), effective)
 	if err != nil || !filepath.IsLocal(relative) {
 		return nil, security.ErrOutsideRoot

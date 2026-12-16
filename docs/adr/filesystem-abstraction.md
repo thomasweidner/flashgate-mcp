@@ -180,6 +180,14 @@ This observation expires at the end of the component check. Effective path
 resolution, native identity and alias checks, and later revalidation take
 their own observations. Linux keeps its existing query sequence.
 
+Directory listing uses the path admitted by the entry policy and effective
+confinement check for the following native inspection. The inspection binds
+the effective name observed by its fresh native guard check and requires it
+to match the name captured for the metadata snapshot. Missing operands still
+resolve their effective parent and suffix. Link snapshots, audit and exclusion
+policy, opened-root and parent identity, and fresh child and directory rechecks
+remain part of listing.
+
 On Windows, a link snapshot still opens every selected component without
 following its final entry. For an ordinary disk object that observation only
 needs the directory bit. A reparse or other native handle uses the complete
