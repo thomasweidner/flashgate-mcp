@@ -311,6 +311,62 @@ func TestRecorderPublishesCleanupFailure(t *testing.T) {
 	}
 }
 
+type shutdownAppendSink struct {
+	captureSink
+	appendRecord func(context.Context) error
+}
+
+func (s *shutdownAppendSink) Append(ctx context.Context, _ [][]byte, _ bool) error {
+	return s.appendRecord(ctx)
+}
+
+func TestRecorderPublishesInFlightAppendFailureDuringClose(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"failed append", ErrUnavailable},
+		{"successful append", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entered := make(chan struct{})
+			var stop <-chan struct{}
+			sink := &shutdownAppendSink{appendRecord: func(ctx context.Context) error {
+				close(entered)
+				select {
+				case <-stop:
+					return tc.err
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}}
+			limits := recorderLimits()
+			limits.Shutdown = 3 * time.Second
+			recorder, err := NewRecorder(limits, "shutdown-fixture", [32]byte{1}, sink, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop = recorder.stop
+			recorder.Start()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			defer func() { _ = recorder.Close(ctx) }()
+			if recorder.Record(Observation{Request: Reference{"test", 1}, Phase: Decision,
+				Reason: Allowed, Operation: "synthetic", Variant: "default"}) == "" {
+				t.Fatal("fixture observation was not recorded")
+			}
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("append did not start before shutdown")
+			}
+			if err := recorder.Close(ctx); !errors.Is(err, tc.err) {
+				t.Fatalf("Close returned %v, want %v", err, tc.err)
+			}
+		})
+	}
+}
+
 func TestRecorderFailClosedProjectionAndRecoveryNotice(t *testing.T) {
 	sink := &captureSink{}
 	var inactive *Recorder

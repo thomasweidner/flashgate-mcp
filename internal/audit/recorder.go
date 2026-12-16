@@ -301,8 +301,14 @@ func (r *Recorder) run() {
 		batch = r.take(batch[:0])
 		if len(batch) != 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), r.limits.Shutdown)
-			// Periodic failures are accounted for in health and acknowledgments.
-			_ = r.write(ctx, batch, lines[:0])
+			if err := r.write(ctx, batch, lines[:0]); err != nil {
+				select {
+				case <-r.stop:
+					r.closeErr = ErrUnavailable
+				default:
+					// Before shutdown, health and acknowledgments carry the failure.
+				}
+			}
 			cancel()
 			clear(batch)
 			clear(lines[:cap(lines)])
