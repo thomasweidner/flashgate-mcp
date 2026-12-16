@@ -301,14 +301,7 @@ func (r *Recorder) run() {
 		batch = r.take(batch[:0])
 		if len(batch) != 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), r.limits.Shutdown)
-			if err := r.write(ctx, batch, lines[:0]); err != nil {
-				select {
-				case <-r.stop:
-					r.closeErr = ErrUnavailable
-				default:
-					// Before shutdown, health and acknowledgments carry the failure.
-				}
-			}
+			r.noteShutdownFailure(r.write(ctx, batch, lines[:0]))
 			cancel()
 			clear(batch)
 			clear(lines[:cap(lines)])
@@ -325,13 +318,24 @@ func (r *Recorder) run() {
 	}
 }
 
+// The recorder worker also observes writes that straddle the stop signal.
+func (r *Recorder) noteShutdownFailure(err error) {
+	if err != nil {
+		select {
+		case <-r.stop:
+			r.closeErr = ErrUnavailable
+		default:
+		}
+	}
+}
+
 func (r *Recorder) maintain(ctx context.Context, first bool) {
 	bounded, cancel := context.WithTimeout(ctx, r.limits.Shutdown)
 	defer cancel()
 	err := r.sink.Maintain(bounded)
 	r.setHealth(err == nil, first)
 	if err == nil {
-		r.writeLoss(bounded)
+		r.noteShutdownFailure(r.writeLoss(bounded))
 	}
 }
 
@@ -371,7 +375,7 @@ func (r *Recorder) write(ctx context.Context, batch []record, lines [][]byte) er
 	}
 	r.setHealth(err == nil, false)
 	if err == nil {
-		r.writeLoss(ctx)
+		return r.writeLoss(ctx)
 	}
 	return err
 }
@@ -387,12 +391,12 @@ func (r *Recorder) setHealth(available, first bool) {
 	}
 }
 
-func (r *Recorder) writeLoss(ctx context.Context) {
+func (r *Recorder) writeLoss(ctx context.Context) error {
 	r.mu.Lock()
 	snapshot := r.pending
 	r.mu.Unlock()
 	if snapshot == (LossCounts{}) {
-		return
+		return nil
 	}
 	at := time.Now().UTC()
 	data, err := encode(event{
@@ -400,7 +404,7 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 		Phase: Loss, Losses: &snapshot,
 	}, r.limits.EventBytes)
 	if err != nil {
-		return
+		return err
 	}
 	if store, ok := r.sink.(*FileStore); ok {
 		err = store.appendRecords(ctx, []record{{data: data, at: at}}, false, nil)
@@ -409,7 +413,7 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 	}
 	if err != nil {
 		r.setHealth(false, false)
-		return
+		return err
 	}
 	r.mu.Lock()
 	for p := range r.pending {
@@ -418,6 +422,7 @@ func (r *Recorder) writeLoss(ctx context.Context) {
 		}
 	}
 	r.mu.Unlock()
+	return nil
 }
 
 func (r *Recorder) discard() bool {
