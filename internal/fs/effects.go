@@ -37,7 +37,7 @@ func (f *LocalFileSystem) inspectPath(path string) (effectPath, error) {
 		return effectPath{}, err
 	}
 	operand.leafLink = security.HasLeafLink(path, operand.links)
-	bound, err := f.bindNative(path, false)
+	bound, err := f.bindNativeInspection(path, operand.effective)
 	if errors.Is(err, os.ErrNotExist) {
 		// Missing parent chains are inspected structurally by Mkdir before
 		// creating each individual component through a fresh native binding.

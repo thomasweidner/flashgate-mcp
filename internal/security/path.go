@@ -181,21 +181,22 @@ func (g *PathGuard) ValidateRootIdentity(info os.FileInfo) error {
 }
 
 // RevalidateEffect rechecks a previously selected absolute operand or an
-// implicit descendant of an authorized tree effect. Hidden-name selection is
-// done by ResolveExisting/ResolveForCreate before domain dispatch; a rename
-// of a directory must also inspect its implicit hidden descendants. This
-// metadata-only method grants no selection, root access or effect permission.
-func (g *PathGuard) RevalidateEffect(path string) (SafePath, error) {
+// implicit descendant of an authorized tree effect. It returns the effective
+// name observed by this check, or an empty name for a missing operand. Hidden
+// selection is checked before domain dispatch. This metadata-only method
+// grants no selection, root access or effect permission.
+func (g *PathGuard) RevalidateEffect(path string) (string, error) {
 	if !filepath.IsAbs(path) || !isInsideRoot(g.root, path) {
-		return SafePath{}, ErrOutsideRoot
+		return "", ErrOutsideRoot
 	}
 	relative, err := filepath.Rel(g.root, path)
 	if err != nil {
-		return SafePath{}, ErrOutsideRoot
+		return "", ErrOutsideRoot
 	}
 	structural := *g
 	structural.policy.AllowHiddenFiles = true
-	return structural.ResolveForCreate(relative)
+	_, effective, err := structural.resolveForCreate(relative)
+	return effective, err
 }
 
 // Resolve validates and resolves a user path against the sandbox root.
@@ -230,47 +231,52 @@ func (g *PathGuard) ResolveExisting(userPath string) (SafePath, error) {
 
 // ResolveForCreate validates a user path for creation or replacement.
 func (g *PathGuard) ResolveForCreate(userPath string) (SafePath, error) {
+	path, _, err := g.resolveForCreate(userPath)
+	return path, err
+}
+
+func (g *PathGuard) resolveForCreate(userPath string) (SafePath, string, error) {
 	resolvedPath, err := g.resolveLexical(userPath)
 	if err != nil {
-		return SafePath{}, err
+		return SafePath{}, "", err
 	}
 	// Enforce link policy on existing components before an evaluator can
 	// traverse their targets. Missing suffixes still use the parent contract.
 	if err := g.validateExistingPathPolicy(resolvedPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return SafePath{}, err
+		return SafePath{}, "", err
 	}
 
 	effectivePath, err := evalEffectivePath(resolvedPath)
 	if err == nil {
 		if err := g.validateExistingPathPolicy(resolvedPath); err != nil {
-			return SafePath{}, err
+			return SafePath{}, "", err
 		}
 
 		if !isInsideRoot(g.effectiveRoot, effectivePath) {
-			return SafePath{}, ErrOutsideRoot
+			return SafePath{}, "", ErrOutsideRoot
 		}
 
 		return SafePath{
 			path: resolvedPath,
-		}, nil
+		}, effectivePath, nil
 	}
 
 	if !errors.Is(err, os.ErrNotExist) {
-		return SafePath{}, err
+		return SafePath{}, "", err
 	}
 
 	effectiveParent, err := g.resolveExistingParent(resolvedPath)
 	if err != nil {
-		return SafePath{}, err
+		return SafePath{}, "", err
 	}
 
 	if !isInsideRoot(g.effectiveRoot, effectiveParent) {
-		return SafePath{}, ErrOutsideRoot
+		return SafePath{}, "", ErrOutsideRoot
 	}
 
 	return SafePath{
 		path: resolvedPath,
-	}, nil
+	}, "", nil
 }
 
 func (g *PathGuard) resolveLexical(userPath string) (string, error) {
@@ -343,15 +349,22 @@ func (g *PathGuard) resolveExistingParent(path string) (string, error) {
 	}
 }
 
-// AllowListEntry reports whether a directory entry may be exposed by list_directory.
-func (g *PathGuard) AllowListEntry(parent SafePath, name string) (bool, error) {
+// ResolveListEntry admits a discovered entry for native inspection. Filtered
+// entries return false. A missing entry retains its error so the caller can
+// apply protections for missing operands before reporting absence.
+func (g *PathGuard) ResolveListEntry(parent SafePath, name string) (SafePath, bool, error) {
 	if !g.policy.AllowHiddenFiles && isHiddenName(name) {
-		return false, nil
+		return SafePath{}, false, nil
 	}
 
 	entryPath := filepath.Join(parent.String(), name)
-	if !isInsideRoot(g.root, entryPath) {
-		return false, ErrOutsideRoot
+	relative, err := filepath.Rel(g.root, entryPath)
+	if err != nil || isTraversalPath(relative) {
+		return SafePath{}, false, ErrOutsideRoot
+	}
+	entryPath, err = g.resolveLexical(relative)
+	if err != nil {
+		return SafePath{}, false, err
 	}
 
 	if err := g.validateExistingPathPolicy(entryPath); err != nil {
@@ -359,22 +372,22 @@ func (g *PathGuard) AllowListEntry(parent SafePath, name string) (bool, error) {
 			errors.Is(err, ErrSymlinkDenied) ||
 			errors.Is(err, ErrReparsePointDenied) ||
 			errors.Is(err, ErrOutsideRoot) {
-			return false, nil
+			return SafePath{}, false, nil
 		}
 
-		return false, err
+		return SafePath{}, false, err
 	}
 
 	effectivePath, err := evalEffectivePath(entryPath)
 	if err != nil {
-		return false, err
+		return SafePath{}, false, err
 	}
 
 	if !isInsideRoot(g.effectiveRoot, effectivePath) {
-		return false, nil
+		return SafePath{}, false, nil
 	}
 
-	return true, nil
+	return SafePath{path: entryPath}, true, nil
 }
 
 func (g *PathGuard) validateExistingPathPolicy(path string) error {

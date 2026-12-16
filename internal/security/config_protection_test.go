@@ -135,9 +135,15 @@ func TestPathGuardListEntryDecisions(t *testing.T) {
 		{"unrelated_directory", otherParent, "visible.txt", false, ErrOutsideRoot},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			allow, err := guard.AllowListEntry(tc.parent, tc.entry)
+			entry, allow, err := guard.ResolveListEntry(tc.parent, tc.entry)
 			if allow != tc.allow || !errors.Is(err, tc.err) {
 				t.Fatalf("entry decision = %t, %v; want %t, %v", allow, err, tc.allow, tc.err)
+			}
+			if allow && entry.String() != filepath.Join(parent.String(), tc.entry) {
+				t.Fatalf("admitted path = %q for %q", entry.String(), tc.entry)
+			}
+			if !allow && entry.String() != "" {
+				t.Fatalf("unadmitted entry returned path %q", entry.String())
 			}
 		})
 	}
