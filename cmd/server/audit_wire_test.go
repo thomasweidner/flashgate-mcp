@@ -3,13 +3,17 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
@@ -19,6 +23,167 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/testconfig"
 )
+
+type wireAuditFinalizationError struct {
+	class           string
+	elapsed, budget time.Duration
+}
+
+func (e *wireAuditFinalizationError) Error() string {
+	return fmt.Sprintf("audit finalization failed: class=%s elapsed=%s budget=%s", e.class, e.elapsed, e.budget)
+}
+
+func finalizeWireAudit(lifecycle startAudit, budget time.Duration) *wireAuditFinalizationError {
+	started := time.Now()
+	err := lifecycle.closeWithin(context.Background())
+	elapsed := time.Since(started)
+	if err == nil {
+		return nil
+	}
+	class := "close_failed"
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		class = "deadline_exceeded"
+	case errors.Is(err, context.Canceled):
+		class = "canceled"
+	case isOnlyAuditUnavailable(err):
+		class = "unavailable"
+	}
+	return &wireAuditFinalizationError{class: class, elapsed: elapsed, budget: budget}
+}
+
+func isOnlyAuditUnavailable(err error) bool {
+	for err != nil {
+		if err == audit.ErrUnavailable {
+			return true
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			children := joined.Unwrap()
+			if len(children) != 1 {
+				return false
+			}
+			err = children[0]
+		} else {
+			err = errors.Unwrap(err)
+		}
+	}
+	return false
+}
+
+type wireAuditCompletion func() *wireAuditFinalizationError
+
+func wireAuditFinalizer(t *testing.T, lifecycle startAudit, budget time.Duration, allowUnavailable bool) wireAuditCompletion {
+	t.Helper()
+	finalized := false
+	var failure *wireAuditFinalizationError
+	finish := wireAuditCompletion(func() *wireAuditFinalizationError {
+		if !finalized {
+			finalized = true
+			failure = finalizeWireAudit(lifecycle, budget)
+		}
+		return failure
+	})
+	t.Cleanup(func() {
+		if !finalized {
+			finish.require(t, allowUnavailable)
+		}
+	})
+	return finish
+}
+
+func (finish wireAuditCompletion) require(t *testing.T, allowUnavailable bool) {
+	t.Helper()
+	if failure := finish(); failure != nil {
+		if allowUnavailable && failure.class == "unavailable" {
+			t.Log(failure)
+		} else {
+			t.Fatal(failure)
+		}
+	}
+}
+
+func (finish wireAuditCompletion) read(readback func() []wireAuditEvent) ([]wireAuditEvent, *wireAuditFinalizationError) {
+	if failure := finish(); failure != nil {
+		return nil, failure
+	}
+	return readback(), nil
+}
+
+func TestWireAuditFinalization(t *testing.T) {
+	const budget = 2 * time.Second
+	for _, tc := range []struct {
+		name        string
+		closeResult func(context.Context) error
+		want        string
+	}{
+		{"success", func(context.Context) error { return nil }, ""},
+		{"unavailable", func(context.Context) error {
+			return errors.Join(fmt.Errorf("private fixture detail: %w", audit.ErrUnavailable), nil)
+		}, "audit finalization failed: class=unavailable elapsed=0s budget=2s"},
+		{"unavailable_with_close_error", func(context.Context) error {
+			return fmt.Errorf("private fixture detail: %w", errors.Join(audit.ErrUnavailable, errors.New("private close detail")))
+		}, "audit finalization failed: class=close_failed elapsed=0s budget=2s"},
+		{"deadline", func(parent context.Context) error {
+			ctx, cancel := context.WithTimeout(parent, budget)
+			defer cancel()
+			<-ctx.Done()
+			return fmt.Errorf("private fixture detail: %w", ctx.Err())
+		}, "audit finalization failed: class=deadline_exceeded elapsed=2s budget=2s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				t.Cleanup(func() {
+					if calls != 1 {
+						t.Errorf("audit finalized %d times including cleanup, want once", calls)
+					}
+				})
+				lifecycle := startAudit{close: func(ctx context.Context) error {
+					calls++
+					return tc.closeResult(ctx)
+				}}
+				finish := wireAuditFinalizer(t, lifecycle, budget, false)
+				reads := 0
+				events, failure := finish.read(func() []wireAuditEvent {
+					if calls != 1 {
+						t.Fatalf("audit readback started after %d finalizations, want one", calls)
+					}
+					reads++
+					return []wireAuditEvent{{Phase: "segment"}}
+				})
+				got := ""
+				if failure != nil {
+					got = failure.Error()
+				}
+				if got != tc.want {
+					t.Errorf("audit finalization reported %q, want %q", got, tc.want)
+				}
+				if tc.want == "" {
+					if reads != 1 || len(events) != 1 || events[0].Phase != "segment" {
+						t.Errorf("successful finalization made %d readbacks and returned %d events", reads, len(events))
+					}
+				} else if reads != 0 || events != nil {
+					t.Errorf("failed finalization made %d readbacks and returned %d events", reads, len(events))
+				}
+			})
+		})
+	}
+	t.Run("cleanup_only_expected_unavailability", func(t *testing.T) {
+		calls := 0
+		t.Cleanup(func() {
+			if calls != 1 {
+				t.Errorf("audit finalized %d times during cleanup, want once", calls)
+			}
+		})
+		wireAuditFinalizer(t, startAudit{close: func(context.Context) error {
+			calls++
+			return errors.Join(audit.ErrUnavailable)
+		}}, budget, true)
+		if calls != 0 {
+			t.Fatal("audit finalized before cleanup")
+		}
+	})
+}
 
 func TestProductionAuditFailurePolicy(t *testing.T) {
 	testProductionAuditFailurePolicy(t, nil, execution.MCP20251125)
@@ -65,7 +230,7 @@ func testAnnotationAuthorizationAuditPriority(t *testing.T, metadata *annotation
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lifecycle.stop()
+	finishAudit := wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, false)
 	if err := admitProfile(registry); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +254,7 @@ func testAnnotationAuthorizationAuditPriority(t *testing.T, metadata *annotation
 	// Admission fills the queue before the recorder drains it. A denied
 	// operation must displace an ordinary read despite client priority claims.
 	lifecycle.start()
-	lifecycle.stop()
-	events := readWireAudit(t, store, payload, root, "unsent-write-fixture", "protected.txt", "fixture-administrator")
+	events := readFinalizedWireAudit(t, finishAudit, store, payload, root, "unsent-write-fixture", "protected.txt", "fixture-administrator")
 	var decisions []wireAuditEvent
 	for _, event := range events {
 		if event.Phase == "decision" {
@@ -143,7 +307,7 @@ func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMeta
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer lifecycle.stop()
+			finishAudit := wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, !tc.healthy)
 			if err := admitProfileForRevisions(registry, authorizationWirePolicy(version)); err != nil {
 				t.Fatal(err)
 			}
@@ -178,14 +342,14 @@ func testProductionAuditFailurePolicy(t *testing.T, metadata *annotationWireMeta
 			if denied && !os.IsNotExist(err) || !denied && (err != nil || string(written) != "product-payload-sentinel") {
 				t.Fatalf("unexpected effect: %q (%v)", written, err)
 			}
-			lifecycle.stop()
 			if !tc.healthy {
+				finishAudit.require(t, true)
 				if !bytes.Contains(stderr.Bytes(), []byte("audit storage unavailable")) {
 					t.Fatal("degraded audit was not observable")
 				}
 				return
 			}
-			assertWrittenAudit(t, store)
+			assertWrittenAudit(t, finishAudit, store)
 		})
 	}
 }
@@ -220,7 +384,7 @@ func TestProductionMetadataAuditAdmission(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer lifecycle.stop()
+				wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, !healthy)
 				if err := admitProfile(registry); err != nil {
 					t.Fatal(err)
 				}
@@ -278,7 +442,7 @@ func TestNamedRootDiscoveryAudit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer lifecycle.stop()
+			finishAudit := wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, !healthy)
 			if err := admitProfile(registry); err != nil {
 				t.Fatal(err)
 			}
@@ -302,8 +466,7 @@ func TestNamedRootDiscoveryAudit(t *testing.T) {
 				return
 			}
 			discoveryError(t, result, "not_found")
-			lifecycle.stop()
-			events := readWireAudit(t, store, hidden, title)
+			events := readFinalizedWireAudit(t, finishAudit, store, hidden, title)
 			correlated := map[string][]string{}
 			for _, event := range events {
 				if event.Operation != "roots.info" && event.Operation != "roots.list" {
@@ -357,14 +520,14 @@ func TestProductionAuthorizationAudit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer lifecycle.stop()
+			finishAudit := wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, false)
 			if err := admitProfile(registry); err != nil {
 				t.Fatal(err)
 			}
 			lifecycle.start()
 			call := fmt.Sprintf(`{"name":"write_file","arguments":{"root_id":"work","path":%q,"content":%q%s}}`, target, payload, tc.extra)
 			response, raw := runCallToolWireRequest(t, registry, call)
-			lifecycle.stop()
+			finishAudit.require(t, false)
 			if tc.reason == audit.Denied {
 				if response.Error == nil || response.Error.Code != protocol.ErrInvalidParams || response.Result != nil {
 					t.Fatalf("catalog denial disclosed a result: %s", raw)
@@ -400,7 +563,7 @@ func TestProductionAuthorizationAudit(t *testing.T) {
 			if tc.reason == audit.Denied {
 				protected = append(protected, "write_file")
 			}
-			events := readWireAudit(t, store, protected...)
+			events := readFinalizedWireAudit(t, finishAudit, store, protected...)
 			want := []string{"segment", "decision"}
 			if tc.reason == audit.Allowed {
 				want = append(want, "intent", "outcome")
@@ -493,7 +656,7 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer lifecycle.stop()
+			finishAudit := wireAuditFinalizer(t, lifecycle, cfg.Audit().Recorder.Shutdown, false)
 			if err := admitProfileForRevisions(registry, authorizationWirePolicy(route.Protocol)); err != nil {
 				t.Fatal(err)
 			}
@@ -540,8 +703,7 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 			if !maps.Equal(before, authorizationDiskState(t, data)) {
 				t.Fatal("audited copy affected unexpected fixture objects")
 			}
-			lifecycle.stop()
-			events := readWireAudit(t, store, payload, reserved, filepath.ToSlash(root))
+			events := readFinalizedWireAudit(t, finishAudit, store, payload, reserved, filepath.ToSlash(root))
 			assertRootPolicyCopyAudit(t, route, events, source, target, uint64(len(payload)), blocked != "")
 			observation.Checks = []mcptest.AuthorizationCheck{
 				{Kind: mcptest.AuthorizationAudit},
@@ -606,6 +768,17 @@ func assertRootPolicyCopyAudit(t *testing.T, route mcptest.AuthorizationRoute, e
 	}
 }
 
+func readFinalizedWireAudit(t *testing.T, finish wireAuditCompletion, store string, protected ...string) []wireAuditEvent {
+	t.Helper()
+	events, failure := finish.read(func() []wireAuditEvent {
+		return readWireAudit(t, store, protected...)
+	})
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	return events
+}
+
 func readWireAudit(t *testing.T, store string, protected ...string) []wireAuditEvent {
 	t.Helper()
 	var events []wireAuditEvent
@@ -640,9 +813,9 @@ func readWireAudit(t *testing.T, store string, protected ...string) []wireAuditE
 	return events
 }
 
-func assertWrittenAudit(t *testing.T, store string) {
+func assertWrittenAudit(t *testing.T, finish wireAuditCompletion, store string) {
 	t.Helper()
-	events := readWireAudit(t, store, "product-payload-sentinel")
+	events := readFinalizedWireAudit(t, finish, store, "product-payload-sentinel")
 	if len(events) != 4 || events[0].Phase != "segment" ||
 		events[1].Phase != "decision" || events[2].Phase != "intent" || events[3].Phase != "outcome" {
 		t.Fatalf("unexpected event lifecycle: %+v", events)
