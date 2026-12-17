@@ -210,7 +210,7 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 					settings = "second.path = " + quotedConfigPath(t, t.TempDir()) + "\n" + settings
 				}
 				path := filepath.Join(root, "flashgate.toml")
-				document := configDocument(t, root, settings)
+				document := configDocument(t, root, settings+"[audit]\nenabled = false\n")
 				testconfig.Write(t, path, []byte(document))
 				testconfig.Write(t, filepath.Join(root, "ordinary.txt"), []byte("ordinary sibling"))
 				input := strings.Join([]string{
@@ -223,7 +223,7 @@ func TestEffectiveProfilesOnSTDIO(t *testing.T) {
 				}, "\n") + "\n"
 				var output, diagnostics bytes.Buffer
 				if err := runWithIO(context.Background(), legacySession(strings.NewReader(input)), &output, &diagnostics, defaultBootstrapDependencies(path)); err != nil {
-					t.Fatal(errors.Unwrap(err))
+					t.Fatalf("runWithIO failed with error type %T", err)
 				}
 				responses, err := afterLegacyHandshake(output.Bytes())
 				if err != nil {
