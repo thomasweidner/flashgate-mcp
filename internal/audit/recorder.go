@@ -343,6 +343,7 @@ func (r *Recorder) maintain(ctx context.Context, first bool) {
 	if err == nil {
 		r.noteShutdownFailure(r.writeLoss(bounded))
 	}
+	r.setShutdownPhase(phaseIdle)
 }
 
 func (r *Recorder) write(ctx context.Context, batch []record, lines [][]byte) error {
@@ -527,11 +528,10 @@ type ShutdownStatus struct {
 // Use one atomic word so a timed-out caller reads consistent phase and
 // result fields without acquiring the recorder lock or joining native work.
 const (
-	fieldMask       = 0b111
-	initialShift    = 3
-	maintShift      = 6
-	closeShift      = 9
-	maintenanceMask = fieldMask<<maintShift | fieldMask
+	fieldMask    = 0b111
+	initialShift = 3
+	maintShift   = 6
+	closeShift   = 9
 )
 
 func (r *Recorder) ShutdownStatus() ShutdownStatus {
@@ -552,7 +552,7 @@ func (r *Recorder) setShutdownPhase(phase shutdownPhase) {
 
 func (r *Recorder) observeMaintenance(err error, first bool) {
 	outcome := uint32(classifyStep(err))
-	state := r.shutdownState.Load()&^maintenanceMask | outcome<<maintShift | uint32(phaseIdle)
+	state := r.shutdownState.Load()&^(fieldMask<<maintShift) | outcome<<maintShift
 	if first {
 		state |= outcome << initialShift
 	}

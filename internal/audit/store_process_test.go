@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -76,6 +77,39 @@ func TestMaintenanceOutcomeSeparatesDeadlineFromNativeError(t *testing.T) {
 	if got.InitialMaintenance != stepDeadline || got.Maintenance != stepFailed {
 		t.Fatalf("unexpected maintenance outcomes: %+v", got)
 	}
+}
+
+func TestMaintenanceKeepsPhaseWhileWritingLossRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		sink := &shutdownAppendSink{appendRecord: func(context.Context, [][]byte) error {
+			close(started)
+			<-release
+			return nil
+		}}
+		recorder, err := NewRecorder(recorderLimits(), "shutdown-loss", [32]byte{1}, sink, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder.addLoss(Low, pressure)
+		recorder.Start()
+		<-started
+		duringAppend := recorder.ShutdownStatus()
+		close(release)
+		synctest.Wait()
+		afterAppend := recorder.ShutdownStatus()
+		if err := recorder.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		want := ShutdownStatus{Phase: phaseMaintenance, InitialMaintenance: stepOK, Maintenance: stepOK}
+		if duringAppend != want {
+			t.Errorf("while loss write is blocked: got %+v, want %+v", duringAppend, want)
+		}
+		want.Phase = phaseIdle
+		if afterAppend != want {
+			t.Errorf("after loss write finishes: got %+v, want %+v", afterAppend, want)
+		}
+	})
 }
 
 const storeWorkerEnv = "FLASHGATE_TEST_AUDIT_WORKER"
