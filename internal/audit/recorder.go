@@ -70,25 +70,26 @@ type record struct {
 }
 
 type Recorder struct {
-	limits    Limits
-	namespace string
-	key       [32]byte
-	sink      Sink
-	report    func(Health)
-	start     sync.Once
-	sequence  atomic.Uint64
-	mu        sync.Mutex
-	queue     []record
-	bytes     int
-	lost      LossCounts
-	pending   LossCounts
-	healthy   bool
-	closing   bool
-	wake      chan struct{}
-	stop      chan struct{}
-	done      chan struct{}
-	stopScope context.Context // published by closing stop
-	closeErr  error           // published by closing done
+	limits        Limits
+	namespace     string
+	key           [32]byte
+	sink          Sink
+	report        func(Health)
+	start         sync.Once
+	sequence      atomic.Uint64
+	mu            sync.Mutex
+	queue         []record
+	bytes         int
+	lost          LossCounts
+	pending       LossCounts
+	healthy       bool
+	closing       bool
+	wake          chan struct{}
+	stop          chan struct{}
+	done          chan struct{}
+	stopScope     context.Context // published by closing stop
+	closeErr      error           // published by closing done
+	shutdownState atomic.Uint32
 }
 
 func NewRecorder(limits Limits, namespace string, key [32]byte, sink Sink, report func(Health)) (*Recorder, error) {
@@ -265,7 +266,7 @@ func (r *Recorder) take(batch []record) []record {
 
 func (r *Recorder) run() {
 	defer close(r.done)
-	defer func() { r.closeErr = errors.Join(r.closeErr, r.sink.Close()) }()
+	defer func() { r.closeErr = errors.Join(r.closeErr, r.closeSink()) }()
 	timer := time.NewTicker(r.limits.FlushInterval)
 	defer timer.Stop()
 	maintenance := time.NewTicker(time.Minute)
@@ -276,6 +277,7 @@ func (r *Recorder) run() {
 	for {
 		select {
 		case <-r.stop:
+			r.setShutdownPhase(phaseDrain)
 			ctx, cancel := context.WithTimeout(r.stopScope, r.limits.Shutdown)
 			for ctx.Err() == nil {
 				batch = r.take(batch[:0])
@@ -300,9 +302,11 @@ func (r *Recorder) run() {
 		}
 		batch = r.take(batch[:0])
 		if len(batch) != 0 {
+			r.setShutdownPhase(phaseFlush)
 			ctx, cancel := context.WithTimeout(context.Background(), r.limits.Shutdown)
 			r.noteShutdownFailure(r.write(ctx, batch, lines[:0]))
 			cancel()
+			r.setShutdownPhase(phaseIdle)
 			clear(batch)
 			clear(lines[:cap(lines)])
 			r.mu.Lock()
@@ -332,7 +336,9 @@ func (r *Recorder) noteShutdownFailure(err error) {
 func (r *Recorder) maintain(ctx context.Context, first bool) {
 	bounded, cancel := context.WithTimeout(ctx, r.limits.Shutdown)
 	defer cancel()
+	r.setShutdownPhase(phaseMaintenance)
 	err := r.sink.Maintain(bounded)
+	r.observeMaintenance(err, first)
 	r.setHealth(err == nil, first)
 	if err == nil {
 		r.noteShutdownFailure(r.writeLoss(bounded))
@@ -454,7 +460,7 @@ func (r *Recorder) Close(ctx context.Context) error {
 	r.mu.Unlock()
 	r.start.Do(func() {
 		go func() {
-			r.closeErr = r.sink.Close()
+			r.closeErr = r.closeSink()
 			close(r.done)
 		}()
 	})
@@ -464,4 +470,111 @@ func (r *Recorder) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+type shutdownPhase uint32
+
+const (
+	phasePending shutdownPhase = iota
+	phaseIdle
+	phaseMaintenance
+	phaseFlush
+	phaseDrain
+	phaseClose
+	phaseDone
+)
+
+func (p shutdownPhase) String() string {
+	return [...]string{"pending", "idle", "maintenance", "flush", "drain", "close", "done"}[p]
+}
+
+type stepResult uint32
+
+const (
+	stepUnobserved stepResult = iota
+	stepOK
+	stepFailed
+	stepDeadline
+	stepCanceled
+)
+
+func (s stepResult) String() string {
+	return [...]string{"unobserved", "ok", "failed", "deadline", "canceled"}[s]
+}
+
+func classifyStep(err error) stepResult {
+	switch {
+	case err == nil:
+		return stepOK
+	case errors.Is(err, context.DeadlineExceeded):
+		return stepDeadline
+	case errors.Is(err, context.Canceled):
+		return stepCanceled
+	default:
+		return stepFailed
+	}
+}
+
+// ShutdownStatus is a bounded snapshot of the worker, including when a
+// caller has stopped waiting. Maintenance is the last returned result.
+type ShutdownStatus struct {
+	Phase              shutdownPhase
+	InitialMaintenance stepResult
+	Maintenance        stepResult
+	Close              stepResult
+}
+
+// Use one atomic word so a timed-out caller reads consistent phase and
+// result fields without acquiring the recorder lock or joining native work.
+const (
+	fieldMask       = 0b111
+	initialShift    = 3
+	maintShift      = 6
+	closeShift      = 9
+	maintenanceMask = fieldMask<<maintShift | fieldMask
+)
+
+func (r *Recorder) ShutdownStatus() ShutdownStatus {
+	state := r.shutdownState.Load()
+	return ShutdownStatus{
+		Phase:              shutdownPhase(state & fieldMask),
+		InitialMaintenance: stepResult(state >> initialShift & fieldMask),
+		Maintenance:        stepResult(state >> maintShift & fieldMask),
+		Close:              stepResult(state >> closeShift & fieldMask),
+	}
+}
+
+// The recorder worker is the sole writer, including the close-before-start
+// path. Readers never modify the snapshot.
+func (r *Recorder) setShutdownPhase(phase shutdownPhase) {
+	r.shutdownState.Store(r.shutdownState.Load()&^fieldMask | uint32(phase))
+}
+
+func (r *Recorder) observeMaintenance(err error, first bool) {
+	outcome := uint32(classifyStep(err))
+	state := r.shutdownState.Load()&^maintenanceMask | outcome<<maintShift | uint32(phaseIdle)
+	if first {
+		state |= outcome << initialShift
+	}
+	r.shutdownState.Store(state)
+}
+
+func (r *Recorder) closeSink() error {
+	r.setShutdownPhase(phaseClose)
+	var err error
+	var outcome stepResult
+	if store, ok := r.sink.(*FileStore); ok {
+		var activeErr error
+		err, activeErr = store.closeResources()
+		if activeErr != nil {
+			outcome = stepFailed
+		} else {
+			outcome = classifyStep(err)
+		}
+	} else {
+		err = r.sink.Close()
+		outcome = classifyStep(err)
+	}
+	r.shutdownState.Store(r.shutdownState.Load()&^fieldMask | uint32(outcome)<<closeShift | uint32(phaseDone))
+	return err
 }

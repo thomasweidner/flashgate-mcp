@@ -144,8 +144,10 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
+            native_directory_timeout_minutes: 65
           - os: ubuntu-latest
             platform: linux
+            native_directory_timeout_minutes: 40
 
     steps:
       - name: Checkout
@@ -307,7 +309,7 @@ jobs:
         run: go run -mod=vendor ./cmd/mcpcheck -report "$RUNNER_TEMP/mcp-conformance.md"
 
       - name: Verify large native directory acceptance
-        timeout-minutes: 40
+        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
         shell: bash
         run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"
 

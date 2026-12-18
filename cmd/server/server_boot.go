@@ -107,7 +107,7 @@ func runWithIO(
 	if lifecycle.start != nil {
 		lifecycle.start()
 	}
-	shutdown = &directShutdown{budget: cfg.Endpoints().ShutdownTimeout}
+	shutdown = &directShutdown{budget: cfg.Endpoints().ShutdownTimeout, observeAudit: lifecycle.observe}
 	return mcpServer.Run(ctx)
 }
 

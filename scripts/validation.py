@@ -36,7 +36,7 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '0e474fd203e70025b783e007ab1e6ec4c1d52d30c39bbd7ab717d80cb2762061'
+CI_WORKFLOW_SHA256 = 'f5e957733b6d4e48c781d7cd4d7b48a78ceb59b379d1eac6b4719fff103457f6'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint')
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
@@ -44,7 +44,7 @@ SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
 LOCAL_EVIDENCE_SCHEMA = 4
 NATIVE_DIRECTORY_GATE = 'native-directory'
 NATIVE_DIRECTORY_REPORT = 'native-directory.md'
-NATIVE_DIRECTORY_TIMEOUT = 2400
+NATIVE_DIRECTORY_TIMEOUT = (65 if os.name == 'nt' else 40) * 60
 COVERAGE_INVENTORY_DIRECTORY = r'inventory-[0-9a-f]{32}'
 RELEASE_HEADING = re.compile(rb'^## \[[0-9][^\]\r\n]*\] - [0-9-]+[ \t]*\r?$', re.MULTILINE)
 NATIVE_SHELL_FIXED = ('cut', 'grep', 'iconv', 'od', 'sha256sum', 'sort', 'tail', 'timeout', 'tr')

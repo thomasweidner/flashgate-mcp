@@ -11,7 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/thomasweidner/flashgate-mcp/internal/audit"
+	"github.com/thomasweidner/flashgate-mcp/internal/config"
+	"github.com/thomasweidner/flashgate-mcp/internal/diagnostics"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
+	"github.com/thomasweidner/flashgate-mcp/internal/roots"
 )
 
 func TestInvocationDispatch(t *testing.T) {
@@ -230,6 +237,132 @@ func TestHostShutdownKeepsFirstReasonAndDeadline(t *testing.T) {
 	result = shutdown.finish(context.Canceled, func(context.Context) error { return nil })
 	if shutdown.reason != contextStopped || serverResult(result).category != success {
 		t.Fatalf("controlled cancellation returned %v with reason %s", result, shutdown.reason)
+	}
+}
+
+type shutdownProbe struct {
+	maintain func() error
+	close    func() error
+}
+
+func (shutdownProbe) Append(context.Context, [][]byte, bool) error { return nil }
+func (s shutdownProbe) Maintain(context.Context) error             { return s.maintain() }
+func (s shutdownProbe) Close() error                               { return s.close() }
+
+func TestAuditAndHostShutdownDeadlineObservation(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		host       time.Duration
+		blockClose bool
+		want       string
+	}{
+		{"audit_waits_for_maintenance", 5 * time.Second, false,
+			"host_deadline_expired=false audit_wait_deadline=audit audit_phase=maintenance audit_initial_maintenance=unobserved audit_maintenance=unobserved audit_close=unobserved"},
+		{"audit_waits_for_close", 5 * time.Second, true,
+			"host_deadline_expired=false audit_wait_deadline=audit audit_phase=close audit_initial_maintenance=ok audit_maintenance=ok audit_close=unobserved"},
+		{"host_shortens_audit_wait", time.Second, true,
+			"host_deadline_expired=true audit_wait_deadline=host audit_phase=close audit_initial_maintenance=ok audit_maintenance=ok audit_close=unobserved"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				wait := func() error {
+					<-release
+					return nil
+				}
+				pass := func() error { return nil }
+				sink := shutdownProbe{maintain: wait, close: pass}
+				if tt.blockClose {
+					sink = shutdownProbe{maintain: pass, close: wait}
+				}
+				limits := audit.Limits{EventBytes: 1024, QueueEvents: 1, QueueBytes: 1024, BatchEvents: 1,
+					BatchBytes: 1024, FlushInterval: time.Second, Shutdown: 2 * time.Second, IntentTimeout: time.Second}
+				recorder, err := audit.NewRecorder(limits, "shutdown-test", [32]byte{1}, sink, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				recorder.Start()
+				shutdown := &directShutdown{budget: tt.host, observeAudit: recorder.ShutdownStatus}
+				err = shutdown.finish(nil, auditFinalizer(recorder, limits.Shutdown))
+				close(release)
+				if err == nil || !strings.Contains(err.Error(), tt.want) || serverResult(err).category != 194 {
+					t.Fatalf("unexpected host projection: %v", err)
+				}
+				if err := recorder.Close(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := recorder.ShutdownStatus(); got.Phase.String() != "done" || got.Close.String() != "ok" {
+					t.Fatalf("the worker did not finish after release: %+v", got)
+				}
+			})
+		})
+	}
+}
+
+func TestAuditShutdownSTDIOProjectsNativeCloseFailure(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		testAuditShutdownSTDIO(t, nil)
+	})
+	t.Run("failure", func(t *testing.T) {
+		testAuditShutdownSTDIO(t, &os.PathError{
+			Op: "close", Path: "/private/path\nAuthorization: Bearer synthetic-payload", Err: os.ErrPermission,
+		})
+	})
+}
+
+func testAuditShutdownSTDIO(t *testing.T, closeErr error) {
+	t.Helper()
+	root := t.TempDir()
+	path := writeConfig(t, configDocument(t, root, ""))
+	deps := defaultBootstrapDependencies(path)
+	compose := deps.newToolRegistry
+	var observe func() audit.ShutdownStatus
+	var count int
+	deps.newToolRegistry = func(registry *roots.Registry, cfg config.Config, logger *diagnostics.Logger) (*tools.Registry, startAudit, error) {
+		tools, lifecycle, err := compose(registry, cfg, logger)
+		if err != nil {
+			return tools, lifecycle, err
+		}
+		if closeErr != nil {
+			lifecycle.stop()
+			recorder, err := audit.NewRecorder(cfg.Audit().Recorder, "shutdown-test", [32]byte{1}, shutdownProbe{
+				maintain: func() error { return nil },
+				close: func() error {
+					count++
+					return closeErr
+				},
+			}, nil)
+			if err != nil {
+				return nil, startAudit{}, err
+			}
+			lifecycle = startAudit{
+				start: recorder.Start, close: auditFinalizer(recorder, cfg.Audit().Recorder.Shutdown),
+				observe: recorder.ShutdownStatus,
+			}
+		}
+		observe = lifecycle.observe
+		if cfg.Audit().Recorder.Shutdown != 2*time.Second || cfg.Endpoints().ShutdownTimeout != 5*time.Second {
+			t.Fatal("default audit or host shutdown budget changed")
+		}
+		return tools, lifecycle, nil
+	}
+	var stdout, stderr bytes.Buffer
+	code := runMain(t.Context(), []string{"--config", path}, &stdout, &stderr, func(ctx context.Context, _ string) error {
+		return runWithIO(ctx, strings.NewReader(""), &stdout, &stderr, deps)
+	})
+	if stdout.Len() != 0 || observe == nil {
+		t.Fatalf("EOF shutdown wrote to MCP stdout or never started audit: exit=%d, stdout bytes=%d", code, stdout.Len())
+	}
+	state := observe()
+	if closeErr == nil {
+		if code != 0 || stderr.Len() != 0 || state.InitialMaintenance.String() != "ok" || state.Close.String() != "ok" {
+			t.Fatalf("unexpected native EOF outcome: exit=%d, stderr bytes=%d, audit=%+v", code, stderr.Len(), state)
+		}
+		return
+	}
+	const want = "flashgate-mcp: host shutdown incomplete (reason=TRANSPORT_EOF phase=DOMAIN_CLEANUP host_deadline_expired=false audit_phase=done audit_initial_maintenance=ok audit_maintenance=ok audit_close=failed)\n"
+	if code != 194 || count != 1 || stderr.String() != want {
+		t.Fatalf("unsafe or unexpected close-failure projection: exit=%d, closes=%d, expected diagnostic=%t", code, count, stderr.String() == want)
 	}
 }
 

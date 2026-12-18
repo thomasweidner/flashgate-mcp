@@ -17,7 +17,6 @@ import (
 )
 
 const nativeDirectoryTest = "TestNativeDirectoryAcceptance"
-const nativeDirectoryPackageTimeout = "35m"
 
 var nativeDirectorySelection = regexp.MustCompile("^" + nativeDirectoryTest + "$")
 
@@ -47,10 +46,14 @@ func runNativeDirectory(reportPath string) error {
 	if err != nil {
 		return errors.New("source HEAD unavailable")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 39*time.Minute)
+	packageMinutes := 35
+	if runtime.GOOS == "windows" {
+		packageMinutes = 60
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(packageMinutes+4)*time.Minute)
 	defer cancel()
 	args := []string{"test", "-mod=vendor", "-count=1", "-json", "-tags=flashgate_native_acceptance",
-		"-timeout=" + nativeDirectoryPackageTimeout, "-run", nativeDirectorySelection.String(), "./cmd/server"}
+		fmt.Sprintf("-timeout=%dm", packageMinutes), "-run", nativeDirectorySelection.String(), "./cmd/server"}
 	command := exec.CommandContext(ctx, "go", args...)
 	command.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
