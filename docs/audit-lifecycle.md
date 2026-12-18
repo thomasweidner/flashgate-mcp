@@ -25,6 +25,22 @@ finalization uses the time remaining under the host's absolute deadline and
 its own tighter cap where applicable. A missed deadline or failed
 finalization stays visible in the shutdown outcome.
 
+An incomplete Direct STDIO shutdown includes a bounded audit snapshot in its
+existing failure diagnostic on stderr. The host reports its shutdown reason,
+phase and whether its deadline elapsed. If the recorder stopped waiting on a
+deadline, `audit_wait_deadline` names the budget that supplied that deadline.
+The host can still have time remaining when the audit budget expires.
+
+The snapshot records the worker phase, initial maintenance result, latest
+maintenance result and resource-close result. A result of `unobserved` means
+the operation had yet to return or was never entered. A maintenance result of
+`failed` identifies a rejected store operation without attributing it to a
+specific native call. A phase sampled after a deadline may already have
+advanced. The deadline field reports the wait outcome separately. Native
+paths, store data, credentials and error text stay outside the diagnostic.
+Successful shutdown adds no diagnostic output. The snapshot leaves audit
+health, authorization, shutdown budgets and process exit classification intact.
+
 ## Event and correlation
 
 Invalid frames and protocol requests never enter native operation dispatch.

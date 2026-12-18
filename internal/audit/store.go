@@ -476,18 +476,29 @@ func (s *FileStore) putDay(day time.Time) (string, error) {
 }
 
 func (s *FileStore) closeActive() {
+	_ = s.closeActiveHandle()
+}
+
+func (s *FileStore) closeActiveHandle() error {
 	if s.active != nil {
-		s.active.Close()
+		err := s.active.Close()
 		s.active, s.name = nil, ""
+		return err
 	}
+	return nil
 }
 
 func (s *FileStore) Close() error {
-	s.closeActive()
-	if s.root == nil {
-		return nil
-	}
-	err := errors.Join(s.lock.Close(), s.lease.Close(), s.root.Close())
-	s.root, s.lock, s.lease, s.leased = nil, nil, nil, false
+	err, _ := s.closeResources()
 	return err
+}
+
+func (s *FileStore) closeResources() (err, activeErr error) {
+	activeErr = s.closeActiveHandle()
+	if s.root == nil {
+		return nil, activeErr
+	}
+	err = errors.Join(s.lock.Close(), s.lease.Close(), s.root.Close())
+	s.root, s.lock, s.lease, s.leased = nil, nil, nil, false
+	return err, activeErr
 }

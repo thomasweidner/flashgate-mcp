@@ -718,11 +718,11 @@ The existing CANDIDATE runner and hosted CI execute the large fixture
 through `cmd/mcpcheck -native-directory`. The test-only build tag excludes
 that fixture from ordinary `go test ./...`, FAST, Coverage and the ordinary
 race suite. The regular tests still exercise the same native listing and
-protocol paths under Coverage and race. The dedicated gate permits 35 minutes
-inside the Go package, 39 minutes inside the command, and 40 minutes in the
-outer controller. These limits are derived from the native test workload and
-do not change any product limit. The report and original JSONL are mandatory
-Candidate artifacts. A missing, skipped, cached or failing revision blocks PASS.
+protocol paths under Coverage and race. The time limits for the Go package,
+the command, and the outer controller are 60, 64, and 65 minutes on Windows
+and 35, 39, and 40 minutes on Linux, respectively. These limits apply to the
+native test workload. The report and original JSONL are mandatory Candidate
+artifacts. A missing, skipped, cached or failing revision blocks PASS.
 See [MCP conformance](mcp-conformance.md#run-and-report) for the corresponding
 standalone commands and evidence.
 

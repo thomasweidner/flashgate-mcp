@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"time"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/audit"
 	"github.com/thomasweidner/flashgate-mcp/internal/config"
@@ -28,8 +29,32 @@ func createToolRegistry(registry *roots.Registry, maxFileSize int64, profile con
 }
 
 type startAudit struct {
-	start func()
-	close func(context.Context) error
+	start   func()
+	close   func(context.Context) error
+	observe func() audit.ShutdownStatus
+}
+
+type auditDeadlineError struct {
+	host bool
+}
+
+func (*auditDeadlineError) Error() string { return context.DeadlineExceeded.Error() }
+func (*auditDeadlineError) Unwrap() error { return context.DeadlineExceeded }
+
+func auditFinalizer(recorder *audit.Recorder, budget time.Duration) func(context.Context) error {
+	return func(parent context.Context) error {
+		ctx, cancel := context.WithTimeout(parent, budget)
+		defer cancel()
+		err := recorder.Close(ctx)
+		// Recorder.Close returns the wait context's exact sentinel. Native
+		// close results use the store's separate error path.
+		if err == context.DeadlineExceeded {
+			deadline, _ := ctx.Deadline()
+			hostDeadline, hostBound := parent.Deadline()
+			return &auditDeadlineError{host: hostBound && deadline.Equal(hostDeadline)}
+		}
+		return err
+	}
 }
 
 func (a startAudit) closeWithin(ctx context.Context) error {
@@ -72,17 +97,13 @@ func createRuntimeApplication(registry *roots.Registry, cfg config.Config, logge
 	if err != nil {
 		return nil, startAudit{}, err
 	}
-	stop := func(parent context.Context) error {
-		ctx, cancel := context.WithTimeout(parent, settings.Recorder.Shutdown)
-		defer cancel()
-		return recorder.Close(ctx)
-	}
+	stop := auditFinalizer(recorder, settings.Recorder.Shutdown)
 	application, err := fsapp.NewAuditedDirect(registry, cfg.Profile(), namespace, recorder, settings.RequiredOperations)
 	if err != nil {
 		_ = stop(context.Background())
 		return nil, startAudit{}, err
 	}
-	return application, startAudit{recorder.Start, stop}, nil
+	return application, startAudit{start: recorder.Start, close: stop, observe: recorder.ShutdownStatus}, nil
 }
 
 func registryForApplication(application *fsapp.Service, maxFileSize int64) (*tools.Registry, error) {

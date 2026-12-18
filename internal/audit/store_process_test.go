@@ -13,8 +13,104 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
+
+func TestRecorderObservesNativeShutdown(t *testing.T) {
+	for _, mode := range []string{"success", "maintenance_failure", "coordinator_close_failure", "segment_close_failure"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "audit")
+			store, err := NewFileStore(path, "shutdown-test", StoreLimits{32 << 20, 4 << 20, 24 * time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder, err := NewRecorder(recorderLimits(), "shutdown-test", [32]byte{1}, store, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ShutdownStatus{Phase: phaseDone, Close: stepOK}
+			wantCloseError := false
+			switch mode {
+			case "success", "maintenance_failure":
+				maintenance := stepOK
+				if mode == "maintenance_failure" {
+					store.syncParent = func(*os.Root) error {
+						return &os.PathError{Op: "sync", Path: "/private/shutdown-fixture", Err: os.ErrPermission}
+					}
+					maintenance = stepFailed
+				}
+				want.InitialMaintenance, want.Maintenance = maintenance, maintenance
+				recorder.Start()
+			case "coordinator_close_failure", "segment_close_failure":
+				if err := store.Append(t.Context(), [][]byte{[]byte("{\"fixture\":true}\n")}, true); err != nil {
+					t.Fatal(err)
+				}
+				resource := store.active
+				if mode == "coordinator_close_failure" {
+					resource = store.lock
+					wantCloseError = true
+				}
+				if err := resource.Close(); err != nil {
+					t.Fatal(err)
+				}
+				want.Close = stepFailed
+			}
+			if err := recorder.Close(t.Context()); (err != nil) != wantCloseError {
+				t.Fatalf("close result = %v, want error %t", err, wantCloseError)
+			}
+			if got := recorder.ShutdownStatus(); got != want {
+				t.Fatalf("shutdown state = %+v, want %+v", got, want)
+			}
+			if store.root != nil || store.lock != nil || store.lease != nil || store.active != nil {
+				t.Fatal("native store handles remained attached after Close")
+			}
+		})
+	}
+}
+
+func TestMaintenanceOutcomeSeparatesDeadlineFromNativeError(t *testing.T) {
+	recorder := new(Recorder)
+	recorder.observeMaintenance(context.DeadlineExceeded, true)
+	recorder.observeMaintenance(errors.Join(os.ErrPermission), false)
+	got := recorder.ShutdownStatus()
+	if got.InitialMaintenance != stepDeadline || got.Maintenance != stepFailed {
+		t.Fatalf("unexpected maintenance outcomes: %+v", got)
+	}
+}
+
+func TestMaintenanceKeepsPhaseWhileWritingLossRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, release := make(chan struct{}), make(chan struct{})
+		sink := &shutdownAppendSink{appendRecord: func(context.Context, [][]byte) error {
+			close(started)
+			<-release
+			return nil
+		}}
+		recorder, err := NewRecorder(recorderLimits(), "shutdown-loss", [32]byte{1}, sink, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder.addLoss(Low, pressure)
+		recorder.Start()
+		<-started
+		duringAppend := recorder.ShutdownStatus()
+		close(release)
+		synctest.Wait()
+		afterAppend := recorder.ShutdownStatus()
+		if err := recorder.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		want := ShutdownStatus{Phase: phaseMaintenance, InitialMaintenance: stepOK, Maintenance: stepOK}
+		if duringAppend != want {
+			t.Errorf("while loss write is blocked: got %+v, want %+v", duringAppend, want)
+		}
+		want.Phase = phaseIdle
+		if afterAppend != want {
+			t.Errorf("after loss write finishes: got %+v, want %+v", afterAppend, want)
+		}
+	})
+}
 
 const storeWorkerEnv = "FLASHGATE_TEST_AUDIT_WORKER"
 

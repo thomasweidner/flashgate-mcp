@@ -68,7 +68,7 @@ func configurationExit(category config.ErrorCategory) exitCategory {
 func serverResult(err error) processResult {
 	var shutdown *hostShutdownError
 	if errors.As(err, &shutdown) {
-		return processResult{category: shutdownIncomplete, err: err, message: "flashgate-mcp: host shutdown incomplete"}
+		return processResult{category: shutdownIncomplete, err: err, message: "flashgate-mcp: " + shutdown.Error()}
 	}
 	if err == nil {
 		return processResult{}
