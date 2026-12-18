@@ -194,7 +194,7 @@ class ValidationTests(unittest.TestCase):
         summary.write_text(json.dumps(proof), encoding='utf-8')
         reused, invalidated, _ = self.consume_resume(summary, target, current, plan)
         self.assertEqual(reused, {})
-        self.assertEqual(invalidated, {'shell': 'prior evidence predates the local and integration contract'})
+        self.assertEqual(invalidated, {'shell': 'prior evidence predates the current gate input contract'})
 
     def test_documentation_selection_keeps_exact_bytes_and_rejects_shebangs(self):
         prose, script = self.work / 'docs/testing.md', self.work / 'docs/mcp-conformance.md'
@@ -608,7 +608,9 @@ class ValidationTests(unittest.TestCase):
     def test_inherited_go_build_settings_invalidate_reuse(self):
         path, data, _, steps = self.proof()
         baseline = {'PATH': os.defpath, 'GOAMD64': 'v1'}
+        # Isolate environment binding from the independent live helper checks.
         with patch.object(v, 'tools_binding', return_value={}), patch.object(v, 'sources', return_value=[]), \
+                patch.object(v, 'validation_helpers', return_value={}), \
                 patch.object(v, 'git_modes', return_value=[]), patch.object(v, 'git_blobs', return_value=[]):
             original = v.binding(self.work, baseline)
             data['binding'] = original
@@ -1134,7 +1136,8 @@ class ValidationTests(unittest.TestCase):
 
     def test_fast_test_only_is_focused_and_unknown_changes_are_conservative(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
-        focused = v.plan('FAST', ['internal/version/read_test.go'], self.work, self.work, tools)
+        focused = v.plan('FAST', ['internal/version/read_test.go'], self.work, self.work, tools,
+                         packages=['./internal/version'])
         self.assertEqual(focused[-1]['argv'], ['go', 'test', '-json', './internal/version'])
         broad = v.plan('FAST', ['scripts/unknown.go'], self.work, self.work, tools)
         self.assertEqual(broad[-1]['argv'][-1], './...')
@@ -1280,7 +1283,8 @@ class ValidationTests(unittest.TestCase):
             'VERSION': b'0.4.0\n',
             'cmd/releaseaudit/publication.go': b'package main\n',
             'cmd/doccheck/main.go': b'package main\n',
-            'cmd/server/run.go': b'package main\nconst input = "docs/protocol.md"\n',
+            'cmd/server/server_boot.go': b'package main\nconst input = "docs/protocol.md"\n',
+            'internal/benchmark/statistics.go': b'package benchmark\n',
             'internal/version/version_test.go': b'package version\n',
             'internal/security/route.go': b'package security\n',
             'vendor/modules.txt': b'# Inventory\n',
@@ -1312,7 +1316,8 @@ class ValidationTests(unittest.TestCase):
             'docs/generated/reference.md': 'technical-documentation',
             'cmd/releaseaudit/publication.go': 'release-tool',
             'cmd/doccheck/main.go': 'development-tool',
-            'cmd/server/run.go': 'product',
+            'cmd/server/server_boot.go': 'host-lifecycle',
+            'internal/benchmark/statistics.go': 'product',
             'internal/version/version_test.go': 'product-test',
             'internal/security/route.go': 'platform-security',
             'vendor/modules.txt': 'unknown',
@@ -1321,8 +1326,10 @@ class ValidationTests(unittest.TestCase):
         for name, scope in cases.items():
             with self.subTest(path=name):
                 (root / name).write_bytes(initial[name] + b'Edited\n')
-                self.assertEqual(detect(), {name: scope})
-                (root / name).write_bytes(initial[name])
+                try:
+                    self.assertEqual(detect(), {name: scope})
+                finally:
+                    (root / name).write_bytes(initial[name])
         (root / 'docs/guide.md').write_bytes(b'# Guide\n[Backlog](../BACKLOG.md)\n![Example](images/diagram.png)\n')
         artwork = root / 'docs/images/diagram.png'
         artwork.parent.mkdir()
@@ -1500,9 +1507,9 @@ class ValidationTests(unittest.TestCase):
 
     def test_plan_unions_documentation_release_tool_and_product(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
-        def gates(mode, scopes):
+        def gates(mode, scopes, packages=None):
             return {row['name']: row['argv'] for row in
-                    v.plan(mode, list(scopes), self.work, self.work, tools, scopes=scopes)}
+                    v.plan(mode, list(scopes), self.work, self.work, tools, scopes=scopes, packages=packages)}
 
         docs = {'docs/testing.md': 'documentation'}
         readme = {'README.md': 'documentation-contract'}
@@ -1522,30 +1529,148 @@ class ValidationTests(unittest.TestCase):
                 self.assertIn('./cmd/releaseaudit', mixed['focused-tests'])
         for mode in ('FAST', 'CANDIDATE'):
             self.assertEqual(set(gates(mode, readme)), {next(iter(gates(mode, docs))), 'release-doc-contract'})
-        self.assertTrue({'coverage', 'mcp', 'build'} <= gates('CANDIDATE', product).keys())
-        self.assertNotIn('shell-fixtures', gates('CANDIDATE', product))
+        bounded = gates('CANDIDATE', product, ['./cmd/server'])
+        self.assertIn('focused-tests', bounded)
+        self.assertFalse({'coverage', 'mcp', 'build', 'shell-fixtures'} & bounded.keys())
         for path in ('cmd/server/native_directory_acceptance_test.go', 'cmd/server/resource_wire_test.go',
                      'cmd/mcpcheck/native_directory.go'):
             self.assertEqual(v.path_scope(path), 'validation-infrastructure')
             self.assertNotIn(v.NATIVE_DIRECTORY_GATE, gates('FAST', {path: v.path_scope(path)}))
             self.assertIn(v.NATIVE_DIRECTORY_GATE, gates('CANDIDATE', {path: v.path_scope(path)}))
         self.assertNotIn(v.NATIVE_DIRECTORY_GATE, gates('CANDIDATE', docs))
-        directory = next(row for row in v.plan('CANDIDATE', list(product), self.work, self.work, tools,
-                                               scopes=product) if row['name'] == v.NATIVE_DIRECTORY_GATE)
+        unknown = {'path': 'unknown'}
+        directory = next(row for row in v.plan('CANDIDATE', list(unknown), self.work, self.work, tools,
+                                               scopes=unknown) if row['name'] == v.NATIVE_DIRECTORY_GATE)
         self.assertTrue(directory['heavy'])
         self.assertEqual(directory['argv'], ['go', 'run', '-mod=vendor', './cmd/mcpcheck', '-native-directory',
                                              '-report', str(self.work / v.NATIVE_DIRECTORY_REPORT)])
         self.assertEqual(v.resume_step(directory, self.work)['argv'][-1], '<run>/' + v.NATIVE_DIRECTORY_REPORT)
         files = v.required_gate_files(v.NATIVE_DIRECTORY_GATE, v.platform.system())
         self.assertTrue({v.NATIVE_DIRECTORY_REPORT, v.NATIVE_DIRECTORY_REPORT + '.tests.jsonl'} <= files)
-        for scope in ('unknown', 'release-freeze', 'platform-security', 'validation-infrastructure'):
+        for scope in ('unknown', 'release-freeze', 'validation-infrastructure'):
             self.assertTrue({'coverage', 'mcp', 'shell', 'shell-fixtures', 'build'}
                             <= gates('CANDIDATE', {'fixture': scope}).keys())
         if os.name == 'nt':
             self.assertFalse(v.needs_native('CANDIDATE', docs))
             self.assertFalse(v.needs_native('CANDIDATE', readme))
             self.assertTrue(v.needs_native('CANDIDATE', release))
-            self.assertTrue(v.needs_native('CANDIDATE', product))
+            self.assertFalse(v.needs_native('CANDIDATE', product, packages=['./cmd/server']))
+            self.assertTrue(v.needs_native('CANDIDATE', product, packages=['./...']))
+
+    def test_scoped_plan_retains_local_host_proof_and_hosted_product_gates(self):
+        project = Path(__file__).resolve().parents[1]
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        server = ['./cmd/server']
+        examples = (
+            ('docs/documentation-style.md', 'documentation', None, False, False),
+            ('internal/benchmark/statistics.go', 'product', ['./internal/benchmark'], False, False),
+            ('cmd/server/testdata/mcp/2025-11-25-read.json', 'platform-security', server, True, False),
+            ('internal/fs/list.go', 'platform-security', ['./internal/fs', './cmd/server'], True, False),
+            ('internal/security/config_protection.go', 'platform-security', ['./internal/security'], True, False),
+            ('internal/config/sections.go', 'platform-security', ['./internal/config'], True, False),
+            ('internal/protocol/request.go', 'platform-security', ['./internal/protocol'], True, False),
+            ('cmd/server/server_boot.go', 'host-lifecycle', server, True, False),
+            ('cmd/server/tools_boot.go', 'host-lifecycle', server, True, False),
+            ('cmd/server/process_exit.go', 'host-lifecycle', server, True, False),
+            ('cmd/server/main.go', 'host-lifecycle', server, True, False),
+            ('internal/audit/recorder.go', 'host-lifecycle', ['./internal/audit'], True, False),
+            ('internal/roots/registry.go', 'platform-security', ['./internal/roots'], True, False),
+            ('internal/rootdiscovery/application.go', 'platform-security', ['./internal/rootdiscovery'], True, False),
+            ('internal/execution/dispatch.go', 'platform-security', ['./internal/execution'], True, False),
+            ('internal/execution/authorization.go', 'platform-security', ['./internal/execution'], True, False),
+            ('internal/operation/selection.go', 'platform-security', ['./internal/operation'], True, False),
+            ('internal/strictjson/strictjson.go', 'platform-security', ['./internal/strictjson'], True, False),
+            ('scripts/validation.py', 'validation-infrastructure', None, True, True),
+            ('VERSION', 'release-freeze', None, True, True),
+            ('.editorconfig', 'unknown', None, True, True),
+        )
+        for path, kind, packages, host, full in examples:
+            with self.subTest(path=path):
+                source = project / path
+                self.assertTrue(source.is_file())
+                actual_scope = (v.document_scope(path, source.read_bytes(), None, set(), set())
+                                if kind == 'documentation' else v.path_scope(path))
+                self.assertEqual(actual_scope, kind)
+                scopes = {path: kind}
+                steps = v.plan('CANDIDATE', [path], project, self.work, tools, scopes=scopes, packages=packages)
+                gates = v.gate_dispositions(steps, scopes)
+                planned = {step['name']: step['argv'] for step in steps}
+                self.assertEqual(planned.keys() & set(v.BUILD_SMOKE_GATES),
+                                 set(v.BUILD_SMOKE_GATES) if host else set())
+                full_gates = {'coverage', 'mcp', v.NATIVE_DIRECTORY_GATE}
+                self.assertEqual(planned.keys() & full_gates, full_gates if full else set())
+                self.assertIn('Linux race', gates['race']['hosted_before_merge'])
+                self.assertIn('Native directory (windows)', gates[v.NATIVE_DIRECTORY_GATE]['hosted_before_merge'])
+                if packages:
+                    self.assertEqual(planned['focused-tests'][3:], sorted(packages))
+                if os.name == 'nt':
+                    self.assertEqual(v.needs_native('CANDIDATE', scopes, packages=packages), host)
+                else:
+                    self.assertEqual('race' in planned, host)
+                    if host and packages:
+                        self.assertEqual(planned['race'][4:], sorted(packages))
+                fast = v.plan('FAST', [path], project, self.work, tools, scopes=scopes, packages=packages)
+                self.assertFalse(full_gates & {step['name'] for step in fast})
+                if kind == 'validation-infrastructure':
+                    self.assertIn('runner-regressions', {step['name'] for step in fast})
+                    self.assertNotIn('focused-tests', {step['name'] for step in fast})
+
+        path = 'internal/roots/registry.go'
+        scopes = {path: v.path_scope(path)}
+        with patch.object(v.subprocess, 'run', side_effect=OSError):
+            packages = v.packages_for_plan('CANDIDATE', project, {}, {'tools': tools}, scopes, True)
+        self.assertEqual(packages, ['./...'])
+        steps = v.plan('CANDIDATE', [path], project, self.work, tools, scopes=scopes, packages=packages)
+        names = {step['name'] for step in steps}
+        self.assertTrue({'coverage', 'mcp', v.NATIVE_DIRECTORY_GATE, *v.BUILD_SMOKE_GATES} <= names)
+        if os.name == 'nt':
+            self.assertTrue(v.needs_native('CANDIDATE', scopes, packages=packages))
+        else:
+            self.assertIn('race', names)
+
+    def test_dependency_selection_follows_test_imports_and_fixture_embeds(self):
+        fixture = 'cmd/server/testdata/fixture.json'
+        graph = [
+            {'Dir': str(self.work / 'cmd/server'), 'ImportPath': 'example/server',
+             'Imports': ['example/auth']},
+            {'Dir': str(self.work / 'internal/auth'), 'ImportPath': 'example/auth'},
+            {'Dir': str(self.work / 'internal/contract'), 'ImportPath': 'example/contract',
+             'TestImports': ['example/auth'], 'XTestImports': ['example/server']},
+            {'Dir': str(self.work / 'internal/other'), 'ImportPath': 'example/other'},
+        ]
+        completed = subprocess.CompletedProcess([], 0, stdout='\n'.join(map(json.dumps, graph)))
+        with patch.object(v.subprocess, 'run', return_value=completed):
+            self.assertEqual(v.fast_packages(self.work, {}, 'go', {'internal/auth/policy.go': 'platform-security'}),
+                             ['./cmd/server', './internal/auth', './internal/contract'])
+            self.assertEqual(v.fast_packages(self.work, {}, 'go', {fixture: 'platform-security'}),
+                             ['./cmd/server', './internal/contract'])
+        with patch.object(v.subprocess, 'run', side_effect=OSError):
+            self.assertEqual(v.fast_packages(self.work, {}, 'go', {fixture: 'platform-security'}), ['./...'])
+
+    def test_gate_preview_reuses_independent_shell_proof_and_invalidates_go_test_consumer(self):
+        summary, target, original, steps, proof = self.resume_fixture(
+            names=('shell', 'vet'), completed=('shell', 'vet'), status='PASS')
+        test = 'internal/config/config_test.go'
+        original['sources'].append([test, 'before', 420])
+        original['git_blobs'].append([test, 'before'])
+        original['git_modes'].append([test, '100644'])
+        proof['binding_sha256'] = v.identity(original)
+        summary.write_text(json.dumps(proof), encoding='utf-8')
+        current = copy.deepcopy(original)
+        current['sources'][-1][1] = 'after'
+        current['git_blobs'][-1][1] = 'after'
+        reused, invalidated, checkpoint = v.resume_results(
+            summary, v.digest(summary), self.work, self.work, target, current, steps,
+            'a' * 40, [], allow_native=False, native_probe=None, strict=True, preview=True)
+        self.assertEqual(list(reused), ['shell'])
+        self.assertIsNone(checkpoint)
+        self.assertFalse(any(target.iterdir()))
+        gates = v.gate_dispositions(steps, {test: 'platform-security'},
+                                    reused.values(), invalidated, preview=True)
+        self.assertEqual(gates['shell']['state'], 'REUSE_ELIGIBLE')
+        self.assertIn('sources', gates['vet']['reason'])
+        self.assertNotEqual(v.identity(original), v.identity(current))
+        self.assertNotEqual(v.phase_binding(original, 'coverage'), v.phase_binding(current, 'coverage'))
 
     def test_benchmark_proof_changes_require_the_validation_matrix(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
@@ -1725,10 +1850,10 @@ func TestPublisherConsumer(t *testing.T) {
             self.assertEqual(v.path_scope(path), 'validation-infrastructure')
         project = Path(__file__).resolve().parents[1]
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
-        changed = 'internal/fs/write.go'
+        changed = 'scripts/validation.py'
         revision = 'a' * 40
         rows = v.plan('CANDIDATE', [changed], project, self.work, tools,
-                      scopes={changed: 'product'}, source_base=revision)
+                      scopes={changed: 'validation-infrastructure'}, source_base=revision)
         coverage = [row for row in rows if row['name'] == 'coverage']
         self.assertEqual(len(coverage), 1)
         system = v.platform.system()
@@ -1765,17 +1890,21 @@ func TestPublisherConsumer(t *testing.T) {
         source = workflow.read_text(encoding='utf-8')
         for gate in ('pull_request:', 'Project quality (exact PR head)', 'Test (${{ matrix.platform }})',
                      'name: Lint', 'go test -race -json ./...', 'python -B scripts/test-validation.py',
-                     'scripts/check-coverage-baseline.py', '--base-revision "$COVERAGE_BASE"', '--revision "$GITHUB_SHA"',
+                     'scripts/check-coverage-baseline.py', '--base-revision $env:COVERAGE_BASE', '--revision $env:GITHUB_SHA',
                      'go run -mod=vendor ./cmd/mcpcheck',
                      './cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"',
                      '/native-directory.md.tests.jsonl',
                      'go vet ./...', 'golangci-lint run', 'smoke-startup-negative.ps1', 'smoke-startup-negative.sh'):
             self.assertIn(gate, source)
-        self.assertEqual(source.count('git cat-file -p HEAD'), 2)
+        self.assertEqual(source.count('git cat-file -p HEAD'), 4)
+        self.assertIn('needs: [regression, native-directory, race]', source)
+        self.assertIn('Regression (windows)', contract['jobs'])
+        self.assertIn('Native directory (linux)', contract['jobs'])
+        self.assertIn('Linux race', contract['jobs'])
 
         _, _, jobs_source = source.partition('\njobs:\n')
-        project_quality, _, rest = jobs_source.partition('\n  test:\n')
-        platform, _, _ = rest.partition('\n  lint:\n')
+        project_quality, _, rest = jobs_source.partition('\n  regression:\n')
+        platform, _, _ = rest.partition('\n  native-directory:\n')
         coverage = platform.split('      - name: Test with coverage\n', 1)[1].split('      - name:', 1)[0]
         self.assertEqual(coverage.count('scripts/Test-GoCoverage.ps1'), 1)
         self.assertIn('-MinimumCoverage 95 -MinimumPackageCoverage 90', coverage)

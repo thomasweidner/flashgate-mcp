@@ -23,10 +23,11 @@ every snapshot revision/profile row. It rejects failures, skips, missing
 evidence, and source drift. A failed run can leave its actual JSON log.
 Source must remain quiescent during validation.
 
-Local `CANDIDATE` uses the same conformance evaluator on admitted Coverage
-evidence. The runner binds a successful, uncached Coverage gate to the
-platform, source and toolchain, input length and SHA-256, and original run
-identity. The consumer verifies the bytes it actually reads. Its active
+Full local `CANDIDATE` and both hosted regression jobs use the same
+conformance evaluator on admitted Coverage evidence. The producing run binds
+successful, uncached Coverage to the platform, source and toolchain, input
+length and SHA-256, and original run identity. The consumer verifies the
+bytes it actually reads. Its active
 top-level test selection comes from the Go package's selected test sources.
 Coverage also requires the exact reviewed subtest identities in
 `cmd/mcpcheck/main.go`, bound to the active selected test files, the catalog
@@ -51,25 +52,27 @@ binding. Both modes
 require the same native families, executed snapshot rows and requirement
 mapping. The official suite remains `NOT_RUN`.
 
-The Windows and Linux CI test jobs run this command as a blocking step for
-pushes and pull requests to `main`. Each runner writes the report and log
-under `RUNNER_TEMP` and retains available evidence for 14 days. CI compares
-snapshot bytes and never supplies the explicit update flag.
+The Windows and Linux regression jobs run this command as a blocking step
+after Coverage and its baseline comparison. Each runner writes the report and
+log under `RUNNER_TEMP` and retains available evidence for 14 days in the
+MCP conformance artifact. CI compares snapshot bytes with the checked-in
+fixtures. See the [integration contract](testing.md#integration-evidence-before-merge)
+for the required checks and readback.
 
 The regular conformance proof includes small native directory budget tests and
 a large in-memory directory result through the product MCP output path. The
 [large native directory gate](testing.md#directory-checks-by-purpose) separately
 requires the two revision results from a 33,000-file native fixture on each
-supported AMD64 platform. CANDIDATE and hosted CI invoke it through the same
-command:
+supported AMD64 platform. The full local Candidate and independent hosted
+native directory jobs invoke the same command:
 
 ```bash
 go run -mod=vendor ./cmd/mcpcheck -native-directory -report /absolute/output-directory/native-directory.md
 ```
 
-Its source-bound report and original `.tests.jsonl` sidecar are separate
-from the regular Coverage-producer and MCP evidence. A successful regular
-conformance report cannot satisfy the large native gate.
+Its source-bound report and original `.tests.jsonl` sidecar carry the
+large-fixture evidence. Hosted CI retains both as
+`native-directory-<platform>-<run-id>-<attempt>`.
 
 The report binds HEAD, a deterministic hash of tracked and nonignored source
 bytes, snapshot hashes, individual tests and official requirement mappings.

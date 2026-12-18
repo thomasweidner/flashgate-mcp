@@ -134,8 +134,8 @@ jobs:
         shell: pwsh
         run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/Test-ShellScripts.Tests.ps1 -WorkingPath $env:RUNNER_TEMP
 
-  test:
-    name: Test (${{ matrix.platform }})
+  regression:
+    name: Regression (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -144,10 +144,8 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-            native_directory_timeout_minutes: 65
           - os: ubuntu-latest
             platform: linux
-            native_directory_timeout_minutes: 40
 
     steps:
       - name: Checkout
@@ -304,15 +302,6 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Check MCP conformance and snapshots
-        shell: bash
-        run: go run -mod=vendor ./cmd/mcpcheck -report "$RUNNER_TEMP/mcp-conformance.md"
-
-      - name: Verify large native directory acceptance
-        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
-        shell: bash
-        run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"
-
       - name: Check offline TDQS quality against the MCP snapshots
         if: matrix.os == 'windows-latest'
         shell: bash
@@ -340,6 +329,52 @@ jobs:
           "$python" -I -B scripts/tdqs-lint.py --work-root "$work"
           "$python" -I -B scripts/test-tdqs-lint.py
 
+      - name: Test with coverage
+        id: coverage
+        shell: pwsh
+        env:
+          COVERAGE_PLATFORM: ${{ matrix.platform }}
+          COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GOFLAGS: -mod=vendor -count=1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'flashgate-regression'
+          $origin = 'validation-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+          $run = Join-Path $work $origin
+          $coverage = Join-Path $run 'coverage'
+          $platform = $env:COVERAGE_PLATFORM
+          [void][IO.Directory]::CreateDirectory($run)
+          @("work=$work", "run=$run", "origin=$origin") | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 `
+            -PlatformName $platform -MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B scripts/check-coverage-baseline.py --platform $platform `
+            --summary (Join-Path $coverage "$platform/summary.json") `
+            --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check MCP conformance and snapshots
+        shell: pwsh
+        env:
+          FLASHGATE_WORK_ROOT: ${{ steps.coverage.outputs.work }}
+          COVERAGE_RUN: ${{ steps.coverage.outputs.run }}
+          COVERAGE_ORIGIN: ${{ steps.coverage.outputs.origin }}
+          COVERAGE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Get-Item -LiteralPath (Join-Path $env:COVERAGE_RUN "coverage/$env:COVERAGE_PLATFORM/test.log")
+          $report = Join-Path $env:COVERAGE_RUN 'mcp-conformance.md'
+          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log.FullName `
+            -coverage-origin $env:COVERAGE_ORIGIN -coverage-sha256 (Get-FileHash -LiteralPath $log.FullName).Hash `
+            -coverage-bytes $log.Length
+          $mcpExit = $LASTEXITCODE
+          foreach ($artifact in @($report, "$report.tests.jsonl")) {
+            if (Test-Path -LiteralPath $artifact -PathType Leaf) {
+              Copy-Item -LiteralPath $artifact -Destination $env:RUNNER_TEMP
+            }
+          }
+          if ($mcpExit -ne 0) { exit $mcpExit }
+
       - name: Upload MCP conformance evidence
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -348,25 +383,9 @@ jobs:
           path: |
             ${{ runner.temp }}/mcp-conformance.md
             ${{ runner.temp }}/mcp-conformance.md.tests.jsonl
-            ${{ runner.temp }}/native-directory.md
-            ${{ runner.temp }}/native-directory.md.tests.jsonl
             ${{ runner.temp }}/tdqs-quality/tdqs-*/*-lint.json
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Test with coverage
-        shell: bash
-        env:
-          COVERAGE_PLATFORM: ${{ matrix.platform }}
-          COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 \
-            -PlatformName "$COVERAGE_PLATFORM" -MinimumCoverage 95 -MinimumPackageCoverage 90 \
-            -OutputRoot build/coverage
-          python -B scripts/check-coverage-baseline.py --platform "$COVERAGE_PLATFORM" \
-            --summary "build/coverage/$COVERAGE_PLATFORM/summary.json" \
-            --base-revision "$COVERAGE_BASE" --revision "$GITHUB_SHA"
 
       - name: Test the validation runner
         shell: bash
@@ -377,17 +396,12 @@ jobs:
           mkdir -p -- "$FLASHGATE_WORK_ROOT"
           python -B scripts/test-validation.py
 
-      - name: Test with the Linux race detector
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: go test -race -json ./...
-
       - name: Upload coverage report
-        if: ${{ always() && !cancelled() }}
+        if: ${{ always() && !cancelled() && steps.coverage.outputs.run != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: go-coverage-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/coverage/${{ matrix.platform }}/
+          path: ${{ steps.coverage.outputs.run }}/coverage/${{ matrix.platform }}/
           if-no-files-found: warn
           retention-days: 14
 
@@ -441,6 +455,127 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: .\scripts\smoke-startup-negative.ps1
+
+  native-directory:
+    name: Native directory (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            native_directory_timeout_minutes: 65
+          - os: ubuntu-latest
+            platform: linux
+            native_directory_timeout_minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the tested PR merge commit
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parents=$(git cat-file -p HEAD | awk 'BEGIN{header=1} /^$/{exit} /^parent /{print $2}')
+          test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.4"
+          cache: false
+
+      - name: Verify Go toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Verify large native directory acceptance
+        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
+        shell: bash
+        run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"
+
+      - name: Upload native directory evidence
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-directory-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native-directory.md
+            ${{ runner.temp }}/native-directory.md.tests.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+
+  race:
+    name: Linux race
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify the tested PR merge commit
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          parents=$(git cat-file -p HEAD | awk 'BEGIN{header=1} /^$/{exit} /^parent /{print $2}')
+          test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.4"
+          cache: false
+
+      - name: Verify Go toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Test with the Linux race detector
+        shell: bash
+        run: go test -race -json ./...
+
+  test:
+    name: Test (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    needs: [regression, native-directory, race]
+    if: ${{ always() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows, linux]
+    steps:
+      - name: Require all product checks
+        shell: bash
+        env:
+          REGRESSION: ${{ needs.regression.result }}
+          NATIVE_DIRECTORY: ${{ needs.native-directory.result }}
+          RACE: ${{ needs.race.result }}
+        run: |
+          set -euo pipefail
+          for result in "$REGRESSION" "$NATIVE_DIRECTORY" "$RACE"; do
+            test "$result" = success
+          done
 
   lint:
     name: Lint

@@ -53,8 +53,12 @@ provider writes separately in the evidence.
 
 ![FAST gives focused feedback. CANDIDATE binds local and native evidence, including Coverage JSONL for the MCP conformance gate. PUBLISH verifies the same candidate and its independent review before any separate publication action.](../assets/diagrams/validation-evidence.svg)
 
-`-PlanOnly` displays the bound Git base, classifications, ordered plan and gate
-dispositions without running quality tests. Selection compares the complete
+`-PlanOnly` displays the bound Git base, classifications, ordered plan, local
+platform, and the hosted jobs associated with each gate. It runs no quality
+tests. With an anchored `-ResumePath`, it reports evidence eligible for reuse
+and reasons for invalidation. A native checkpoint still needs live readback
+during execution. A PUBLISH plan shows the Candidate evidence it will verify
+and schedules no quality gates. Selection compares the complete
 working postimage with the Git base, including additions, deletions, bytes and
 Git modes. `-ChangedPath` can add paths to FAST selection. Mixed changes take
 the union of applicable checks. Keep local-only files outside the checkout
@@ -78,34 +82,48 @@ naming contract against the actual documents. The positive and read-only
 Smoke gates use a dedicated UTF-8 read fixture on both platforms and verify
 its content, size, path metadata and the existing protocol and policy behavior.
 
-A bounded Go test change selects its package. For implementation changes
-FAST resolves dependent packages and their test imports. Unknown dependency
-reach retains the complete local suite unless the applicable project scope
-delegates cross-cutting regressions to the verified hosted integration workflow.
-An unproven source, Git or artifact identity produces HOLD.
+A bounded Go test change selects its owning package. For implementation or
+recognized fixture changes the runner uses the active Go package graph,
+including reverse test imports and embedded inputs. FAST exercises the resulting
+packages and their positive, negative and contract assertions. A recognized
+validation-tool change in FAST selects the runner, applicable shell checks and
+affected tool packages or fixtures. Unknown dependencies use the complete
+suite. An unproven source, Git or artifact identity produces HOLD.
 
-Use CANDIDATE for the entire applicable quality chain for review. Isolated
-documentation retains its documentation and contract checks. Isolated doccheck
-or releaseaudit changes run their package checks, and publication changes
-exercise the release source audit, provider mocks, contract tests and security
-negatives on the required platforms. Product implementation changes retain repository-wide
-Coverage tests, MCP conformance, large native directory acceptance, server
-build and smoke, and the Linux race suite. Release freezes, validation
-infrastructure changes and changes whose
-reach cannot be bounded retain the full quality matrix, including the shell and
-snapshot fixtures applicable to each platform.
+CANDIDATE runs the local evidence needed for review. Ordinary documentation
+retains its documentation and applicable contract checks. A bounded product
+change runs focused native tests, documentation checks and static checks.
+Changes to filesystem, authorization, configuration, protocol or host
+lifecycle also retain local Build and Smoke, including startup and request
+denials, and native Linux checks with focused Race. The server entry package,
+named-root registration and discovery, and execution and operation policy
+packages retain these checks for the contracts they own. Use the owning product
+acceptance for additional local or host-bound evidence, such as an actual
+service account, native filesystem workload or controlled resource measurement
+when the change affects that contract.
+
+Isolated doccheck and releaseaudit changes exercise their packages.
+Publication tooling changes retain the release source audit, native contract
+tests, provider mocks and security negatives. Release freezes, validation
+infrastructure changes and unbounded Candidate changes retain the full local
+matrix, including both native platforms, Coverage, MCP, native directory
+acceptance, the applicable shell and snapshot fixtures and full Linux Race.
+Hosted CI runs the full product regression and the required coverage,
+conformance, race, large-directory and integration gates for every merge.
 
 PlanOnly and candidate summaries list the local plan separately from the
 integration requirements. A locally unneeded gate is
 `NOT_REQUIRED_LOCALLY`. A successful result is `PASS` when executed or
-`REUSED` with its original provenance. `PENDING_HOSTED_CI` records work
+`REUSED` with its original provenance. `REUSE_ELIGIBLE` in a plan records the
+successful local admission of prior evidence without restoring artifacts.
+`PENDING_HOSTED_CI` records work
 still required before merge. The local PASS applies only to the local plan.
 The reduced path depends on the reviewed integration workflow bytes. An
 unrecognized workflow keeps the complete local quality matrix and identifies
 the integration binding as HOLD. When changing that workflow, audit the
 required gates and refresh its dedicated binding with the contract tests.
 
-Coverage and MCP remain distinct gates. Local MCP consumes the successful
+Coverage and MCP remain distinct gates. The composed MCP check consumes the successful
 Coverage producer's original Go JSONL. It also accepts a restored producer
 when the admission checks below succeed. The validation runner supplies the
 `-coverage-evidence`, `-coverage-sha256`, `-coverage-bytes` and
@@ -179,9 +197,12 @@ Resume checks provenance, the original Git base, the current deletion and
 postimage bindings, platform inputs, ordered gate arguments and the full
 admitted artifact inventory. It recomputes applicability after a correction.
 Each retained gate keeps its original result, duration, artifact hashes and
-digest-bound origin while its gate inputs and arguments still match. A known
-local applicability decision cannot establish that a previous test ignored
-changed documentation or tooling. Earlier evidence schemas remain historical.
+digest-bound origin while its gate inputs and arguments still match. Shell
+and snapshot gates can reuse evidence across independent Go test changes.
+The Candidate identity still binds those changed bytes. Gates with wider or
+unproven input dependencies retain their conservative source inventory.
+Evidence from earlier schemas remains historical and requires a current run
+before it can seed reuse under the current contract.
 Coverage continues to bind the full suite's test assertions and the product
 denominator. A release-tool test change invalidates an earlier repository-wide
 Coverage result. MCP resume
@@ -212,12 +233,20 @@ processes and grants no external operation.
 ### Integration evidence before merge
 
 The project requires **Project quality (exact PR head)**, **Test (windows)**,
-**Test (linux)** and **Lint** from `.github/workflows/ci.yml`. Test and Lint
-run against the pull request merge commit and check its exact base and head
-parents. Project quality checks the exact PR head. The platform tests cover the
-full regression suite, [native Coverage gates](#product-code-coverage-policy),
-MCP conformance, Build, Smoke, and validation-runner regressions. The Linux
-test job also runs the full Race suite. The merge operator separately reads
+**Test (linux)** and **Lint** from `.github/workflows/ci.yml`. Project quality
+checks the exact PR head. Lint and the product jobs check both exact parents
+of the pull request merge commit. The two **Regression** jobs run the full
+native [Coverage suites](#product-code-coverage-policy), consume the same
+Coverage execution for MCP conformance, and run Build, Smoke and platform
+checks. **Native directory (windows)**, **Native directory (linux)** and
+**Linux race** run independently of those jobs.
+
+Both existing **Test** check names aggregate the product jobs and explicitly
+require every dependency to succeed. They run the same check even when a
+dependency fails or is skipped. The evidence consumer requires all underlying
+jobs as well as both aggregate checks in the bound attempt. A targeted rerun
+can diagnose a failed job. If the latest attempt omits jobs from the required
+inventory, rerun the full workflow for merge evidence. The merge operator separately reads
 the effective provider rules and satisfies all other required checks and
 approvals, including the metadata and release-related checks where applicable.
 Product CI, Metadata Regression, and the Current-Version Candidate PR workflow
@@ -529,15 +558,9 @@ includes positive and negative fixtures and accepts unchanged obligations
 when a consumer's work-item status advances. Private reporting activation and
 stable release evidence require their own operational verification.
 
-Before committing, run:
-
-```bash
-go fmt ./...
-go vet ./...
-go test ./...
-golangci-lint run
-go build -o build/flashgate-mcp ./cmd/server
-```
+Select local checks with the [validation entry point](#validation-entry-point).
+The complete hosted regression uses both native platforms. A local validation
+infrastructure change or release freeze still runs the full Candidate matrix.
 
 Run the applicable Windows or native Linux shell-validation pair above when
 PowerShell, Bash, CI, build, release, smoke, or validation scripts change.
@@ -557,12 +580,12 @@ contracts, including legacy names and table collisions. Apply the
 [public naming acceptance](planning/implementation-contract.md#bl-387-public-identifier-contract)
 when changing a declaration or projection.
 
-The Windows and Linux test jobs run `go run -mod=vendor ./cmd/mcpcheck`
-with a fresh `-report` path under the runner's temporary directory. This
-blocking step checks schema and catalog parity, exact snapshot bytes, and
-required executable evidence. The separate coverage step still runs the
-complete test suite. `TestMCPWorkflowPolicy` checks that CI runs the focused
-gate on both platforms with the compare-only command and propagates failure.
+The Windows and Linux regression jobs run `go run -mod=vendor ./cmd/mcpcheck`
+with a fresh `-report` and the successful native Coverage log from that job.
+This blocking step checks schema and catalog parity, exact snapshot bytes,
+and required executable evidence without repeating the selected Go tests.
+`TestMCPWorkflowPolicy` checks producer order, native matrix coverage,
+failure propagation and the required check dependencies.
 Use the [MCP conformance guide](mcp-conformance.md) for local reproduction
 and intentional contract updates.
 
@@ -690,6 +713,25 @@ The PowerShell result identifies the complete native summary through
 
 ## Test Strategy
 
+The test groups describe the purpose of the evidence. A native Go test can
+satisfy several groups in one run. FAST, CANDIDATE and PUBLISH govern when to
+collect or verify evidence. PlanOnly reports where the gates run.
+
+| Group | Proof |
+| --- | --- |
+| T01 Static analysis | Formatting, Go vet, lint and shell checks |
+| T02 Documentation | Documentation inventory, links, metadata and archive-naming contracts |
+| T03 Unit tests | Focused package tests and full native regression inside Coverage |
+| T04 Contract tests | Positive and negative boundary, protocol, schema and fixture checks |
+| T05 Security tests | Authorization, confinement, redaction and fail-closed regression |
+| T06 Platform tests | Native Windows and Linux behavior, platform fixtures and locally bound hosts where required |
+| T07 Integration tests | MCP, actual process and native filesystem composition |
+| T08 Coverage | Native statement inventory, thresholds and accepted platform baselines |
+| T09 Concurrency and race | Bounded lifecycle and concurrency tests, focused Race where required and full hosted Linux Race |
+| T10 Large scale and performance | Native large-directory correctness, functional limits and separately selected latency, memory, resource or endurance measurements |
+| T11 Build and smoke | Native binary, positive, read-only and negative STDIO and startup paths |
+| T12 Release and distribution | Source audit, native metadata, reproducibility, leak checks, candidate and publication contracts |
+
 Select tests by what they must prove. Use unit tests for local behavior,
 contract and security tests for exact boundaries and denials, and native
 integration for product composition and OS semantics. Keep large
@@ -714,15 +756,15 @@ This reuse does not replace native acceptance, release, or independent review.
 | Large native directory acceptance | Both revisions list one fixture of 33,000 real files on Windows AMD64 and native Linux AMD64. The full catalog, authorization, filesystem and result path verifies all records, ordering, envelopes, exact bounds and LF framing. |
 | Performance | A separate benchmark binds the workload and records time and resources. A native acceptance PASS carries no performance target. |
 
-The existing CANDIDATE runner and hosted CI execute the large fixture
-through `cmd/mcpcheck -native-directory`. The test-only build tag excludes
+Full local CANDIDATE and both hosted native directory jobs execute the large
+fixture through `cmd/mcpcheck -native-directory`. The test-only build tag excludes
 that fixture from ordinary `go test ./...`, FAST, Coverage and the ordinary
 race suite. The regular tests still exercise the same native listing and
-protocol paths under Coverage and race. The time limits for the Go package,
-the command, and the outer controller are 60, 64, and 65 minutes on Windows
-and 35, 39, and 40 minutes on Linux, respectively. These limits apply to the
-native test workload. The report and original JSONL are mandatory Candidate
-artifacts. A missing, skipped, cached or failing revision blocks PASS.
+protocol paths under Coverage and race. The time limits for the Go test
+package, the command, and the outer controller are 60, 64, and 65 minutes on
+Windows and 35, 39, and 40 minutes on Linux, respectively. These limits apply
+to the native test workload. Each required invocation retains the report and
+original JSONL. A missing, skipped, cached or failing revision blocks PASS.
 See [MCP conformance](mcp-conformance.md#run-and-report) for the corresponding
 standalone commands and evidence.
 
