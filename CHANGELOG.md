@@ -62,6 +62,8 @@ the intended release date. Publication evidence is separate.
 
 ### Fixed
 
+- Report `invalid_profile` from the passive `flashgate-mcp check` when
+  STDIO startup would reject the effective profile or tool catalog.
 - Reduce repeated Windows directory-entry path resolution while preserving
   native identity checks and complete listing results.
 - Route the v0.4.0 quickstart to its matching configuration and tool
