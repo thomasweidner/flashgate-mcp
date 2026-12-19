@@ -14,10 +14,27 @@ const coverageGateName = "      - name: Test with coverage\n"
 const mcpGateName = "      - name: Check MCP conformance and snapshots\n"
 const nativeGateName = "      - name: Verify large native directory acceptance\n"
 const raceGateName = "      - name: Test with the Linux race detector\n"
+const windowsFixtureGateName = "      - name: Bind Windows configuration fixtures to the runner profile\n"
+const windowsFixtureSetup = `        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profileRoot = [Environment]::GetFolderPath('UserProfile')
+          if ([string]::IsNullOrWhiteSpace($profileRoot)) {
+            throw 'Windows runner profile is unavailable.'
+          }
+          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8`
+
+const coverageBashLaunch = `          MSYS2_ARG_CONV_EXCL='*' pwsh -NoLogo -NoProfile -NonInteractive -Command "$(cat <<'POWERSHELL'`
 
 const requiredTestDependencies = "    needs: [regression, native-directory, race]\n    if: ${{ always() }}\n"
 const nativeWindowsTimeout = "            platform: windows\n            native_directory_timeout_minutes: 65\n"
 const nativeLinuxTimeout = "            platform: linux\n            native_directory_timeout_minutes: 40\n"
+const nativeGateBody = `        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
+        shell: bash
+        run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"`
 
 const maintenanceBranchFilter = "\n    branches:\n      - main\n" +
 	"      - 'maintenance/[0-9]+.[0-9]+'\n" +
@@ -41,6 +58,29 @@ func validateMCPWorkflow(contents string) error {
 			return errors.New("MCP gates require both blocking native matrix jobs")
 		}
 	}
+	for _, entry := range []struct{ job, consumer string }{
+		{regression, coverageGateName},
+		{native, nativeGateName},
+	} {
+		if strings.Count(entry.job, windowsFixtureGateName) != 1 ||
+			strings.Index(entry.job, windowsFixtureGateName) > strings.Index(entry.job, entry.consumer) ||
+			strings.TrimSpace(workflowStep(entry.job, windowsFixtureGateName)) != strings.TrimSpace(windowsFixtureSetup) {
+			return errors.New("Windows coverage and native directory jobs require runner-profile fixtures before testing")
+		}
+	}
+	coverage := workflowStep(regression, coverageGateName)
+	if strings.Count(regression, coverageGateName) != 1 ||
+		!strings.HasPrefix(coverage, "        id: coverage\n        shell: bash\n") ||
+		strings.Contains(coverage, "\n        if:") || strings.Contains(coverage, "\n        continue-on-error:") ||
+		!strings.Contains(coverage, "        run: |\n          set -euo pipefail\n") ||
+		!strings.Contains(coverage, coverageBashLaunch+"\n") ||
+		!strings.Contains(coverage, "\n          POWERSHELL\n          )\"\n") ||
+		!strings.Contains(coverage, "GOFLAGS: -mod=vendor -count=1") ||
+		!strings.Contains(coverage, "-MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage") ||
+		!strings.Contains(coverage, "--base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA") ||
+		strings.Count(coverage, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") != 2 {
+		return errors.New("Coverage requires a blocking Bash launch and preserves the native coverage and baseline checks")
+	}
 	gate := workflowStep(regression, mcpGateName)
 	if strings.Count(contents, mcpGateName) != 1 ||
 		!strings.HasPrefix(gate, "        shell: pwsh\n") ||
@@ -51,14 +91,11 @@ func validateMCPWorkflow(contents string) error {
 		!strings.Contains(gate, "-coverage-bytes $log.Length") ||
 		!strings.Contains(gate, "$mcpExit = $LASTEXITCODE") ||
 		!strings.Contains(gate, "if ($mcpExit -ne 0) { exit $mcpExit }") ||
-		!strings.Contains(regression, coverageGateName) ||
 		strings.Index(regression, coverageGateName) > strings.Index(regression, mcpGateName) {
 		return errors.New("both native regressions must check MCP evidence from their own successful Coverage producer")
 	}
 	if !strings.Contains(native, nativeWindowsTimeout) || !strings.Contains(native, nativeLinuxTimeout) ||
-		strings.TrimSpace(workflowStep(native, nativeGateName)) != `timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
-        shell: bash
-        run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"` {
+		strings.TrimSpace(workflowStep(native, nativeGateName)) != strings.TrimSpace(nativeGateBody) {
 		return errors.New("both native directory jobs must run the blocking acceptance gate with their platform timeout")
 	}
 	race := workflowJob(contents, "race")
@@ -115,6 +152,12 @@ func TestMCPWorkflowPolicy(t *testing.T) {
 		{"conditional job", "\n  regression:\n", "\n  regression:\n    if: false\n"},
 		{"unbound producer", mcpCheckCommand, strings.Replace(mcpCheckCommand, "-coverage-evidence $log.FullName", "", 1)},
 		{"updates snapshots", mcpCheckCommand, mcpCheckCommand + " -update-mcp-snapshots"},
+		{"missing native Windows fixture", windowsFixtureGateName + windowsFixtureSetup + "\n\n" + nativeGateName, nativeGateName},
+		{"native fixture after test", windowsFixtureGateName + windowsFixtureSetup + "\n\n" + nativeGateName + nativeGateBody, nativeGateName + nativeGateBody + "\n\n" + windowsFixtureGateName + windowsFixtureSetup},
+		{"coverage bypasses Bash", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: pwsh\n"},
+		{"nonblocking coverage", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: bash\n        continue-on-error: true\n"},
+		{"coverage loses Bash argument boundary", coverageBashLaunch, strings.Replace(coverageBashLaunch, "MSYS2_ARG_CONV_EXCL='*' ", "", 1)},
+		{"coverage threshold reduced", "-MinimumCoverage 95 -MinimumPackageCoverage 90", "-MinimumCoverage 94 -MinimumPackageCoverage 90"},
 		{"skipped large directory", nativeGateName, nativeGateName + "        if: false\n"},
 		{"wrong Windows directory timeout", nativeWindowsTimeout, strings.Replace(nativeWindowsTimeout, "65", "40", 1)},
 		{"wrong Linux directory timeout", nativeLinuxTimeout, strings.Replace(nativeLinuxTimeout, "40", "65", 1)},

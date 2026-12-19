@@ -331,27 +331,34 @@ jobs:
 
       - name: Test with coverage
         id: coverage
-        shell: pwsh
+        shell: bash
         env:
           COVERAGE_PLATFORM: ${{ matrix.platform }}
           COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           GOFLAGS: -mod=vendor -count=1
         run: |
-          $ErrorActionPreference = 'Stop'
-          $work = Join-Path $env:RUNNER_TEMP 'flashgate-regression'
-          $origin = 'validation-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
-          $run = Join-Path $work $origin
-          $coverage = Join-Path $run 'coverage'
-          $platform = $env:COVERAGE_PLATFORM
-          [void][IO.Directory]::CreateDirectory($run)
-          @("work=$work", "run=$run", "origin=$origin") | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
-          pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 `
-            -PlatformName $platform -MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B scripts/check-coverage-baseline.py --platform $platform `
-            --summary (Join-Path $coverage "$platform/summary.json") `
-            --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          set -euo pipefail
+          # Git Bash aligns the Windows token owner with the token user for the skill fixtures.
+          MSYS2_ARG_CONV_EXCL='*' pwsh -NoLogo -NoProfile -NonInteractive -Command "$(cat <<'POWERSHELL'
+          & {
+            $ErrorActionPreference = 'Stop'
+            $work = Join-Path $env:RUNNER_TEMP 'flashgate-regression'
+            $origin = 'validation-' + [Guid]::NewGuid().ToString('N').Substring(0, 12)
+            $run = Join-Path $work $origin
+            $coverage = Join-Path $run 'coverage'
+            $platform = $env:COVERAGE_PLATFORM
+            [void][IO.Directory]::CreateDirectory($run)
+            @("work=$work", "run=$run", "origin=$origin") | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+            pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 `
+              -PlatformName $platform -MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B scripts/check-coverage-baseline.py --platform $platform `
+              --summary (Join-Path $coverage "$platform/summary.json") `
+              --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          POWERSHELL
+          )"
 
       - name: Check MCP conformance and snapshots
         shell: pwsh
@@ -500,6 +507,19 @@ jobs:
           set -euo pipefail
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Bind Windows configuration fixtures to the runner profile
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profileRoot = [Environment]::GetFolderPath('UserProfile')
+          if ([string]::IsNullOrWhiteSpace($profileRoot)) {
+            throw 'Windows runner profile is unavailable.'
+          }
+          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
 
       - name: Verify large native directory acceptance
         timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
