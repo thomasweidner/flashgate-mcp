@@ -556,8 +556,8 @@ below before completion.
 ## Required Quality Checks
 
 The documentation composite gate includes positive and negative fixtures for
-all six human work-item statuses, stable sprint IDs and consistent assignment references.
-Run it for backlog, sprint, or release-scope changes; its status checks do not
+all six human work-item statuses, stable BL identities and resolved canonical references.
+Run it for backlog or release-scope changes; its status checks do not
 alter technical result, review, authorization, artifact, or protocol states.
 
 BL-173 exercises policy placement and required sections, rendered links
@@ -1734,8 +1734,8 @@ filesystem and applicable BL-205/214/215 checks.
 ### Typed command tests
 
 For the [Managed Process activation boundary](planning/implementation-contract.md#managed-process-activation),
-SPR-056 validates observation, non-launching native components and fixture
-lifecycle paths. BL-151 owns the corresponding real Windows/Linux launch,
+observation, non-launching native components and fixture lifecycle paths
+provide preparatory evidence. BL-151 owns the corresponding real Windows/Linux launch,
 denial, lifecycle, race and CI acceptance. BL-152 and BL-168 validate the
 unadvertised native candidate before productive activation. Fixture or source
 results alone cannot establish native enforcement or cleanup.
@@ -2006,8 +2006,7 @@ the [BL-364 binding](planning/implementation-contract.md#bl-364-planning-binding
 
 #### Release-unassigned security validation
 
-BL-366 and BL-367 are independent owners without a sprint or release
-assignment; they block no release. Their implementations require
+BL-366 and BL-367 are independent owners without a release assignment; they block no release. Their implementations require
 focused security/negative tests, relevant CI/security gates, documentation and
 independent review under their [bindings](planning/implementation-contract.md#release-unassigned-security-task-bindings):
 
@@ -2156,7 +2155,7 @@ Compatibility requires PowerShell major version 7 and minor version 6. `Observed
 
 ## Documentation regression
 
-For each new or materially changed technical BL, validate its [implementation-contract](planning/implementation-contract.md) family binding and [architecture-traceability](planning/architecture-traceability.md) row alongside backlog status, sprint ownership, prerequisites/reuse, retrofit obligations, and affected documentation. BL-315 owns future machine checks for missing coverage, ownerless rows, invalid references, and completed owners with unbound retrofit residuals. BL-263 requires traceability closure for Version 1.0. The current automated documentation checker does not yet prove all semantic bindings. For planning changes, explicitly check the hard-prerequisite graph for cycles and planned sprint/order inversions, separately from family coverage and matrix requirement coverage; completed historical prerequisites are exempt from planned-order comparison. BL-315 retains future machine-check ownership.
+For each new or materially changed technical BL, validate its [implementation-contract](planning/implementation-contract.md) family binding and [architecture-traceability](planning/architecture-traceability.md) row alongside backlog status, prerequisites/reuse, retrofit obligations, and affected documentation. BL-315 owns future machine checks for missing coverage, ownerless rows, invalid references, and completed owners with unbound retrofit residuals. BL-263 requires traceability closure for Version 1.0. The current automated documentation checker does not yet prove all semantic bindings. For planning changes, explicitly check the hard-prerequisite graph for cycles and verify the actual availability of hard predecessors, separately from family and matrix coverage. BL-315 retains future machine-check ownership.
 
 Run the focused standard-library-only documentation checker before the full
 applicable quality chain:

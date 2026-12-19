@@ -35,11 +35,8 @@ FlashGate is not a remote-shell replacement, web-hosting service, cloud agent, o
 
 ## Version 1.0 planning rule
 
-`BACKLOG.md` is authoritative:
-
-- the sprint sequence records execution placement independently of optional release assignment;
-- the release-unassigned table identifies work available for future sprint and release planning;
-- Version 1.0 release requires the explicit gate in `BL-263`.
+`BACKLOG.md` owns tasks, statuses and acceptance. The release scope defines
+Version 1.0 obligations and BL-263 verifies the actual stable release candidate.
 
 See [Version 1.0 Scope and Release Boundary](planning/release-scope.md).
 
@@ -131,7 +128,7 @@ filesystem route above are available today. See the
 
 The user-worker backend is represented because interfaces are Version 1.0 work. BL-240 owns its separate runtime implementation and activation.
 
-The [technical backlog implementation contract](planning/implementation-contract.md) makes each planned owner inherit this target architecture; [architecture traceability](planning/architecture-traceability.md) records prerequisites, current implementation retrofit targets, validation owners, and closure state. SPR-053 establishes named roots, profiles/capabilities, central authorization, configuration, audit/correlation, backend-neutral dispatch, and context binding before Operations, filesystem expansion, and search consume those interfaces. BL-103 owns profile-based exposure, and BL-236 owns migration of direct MCP-to-filesystem dispatch.
+The [technical backlog implementation contract](planning/implementation-contract.md) makes each planned owner inherit this target architecture; [architecture traceability](planning/architecture-traceability.md) records prerequisites, current implementation retrofit targets, validation owners, and closure state. Operations, filesystem expansion and search reuse the delivered named roots, effective profiles, central authorization, configuration, audit/correlation, backend-neutral dispatch and context binding. BL-103 owns profile-based exposure, and BL-236 owns migration of direct MCP-to-filesystem dispatch.
 
 ### Configuration trust and protection
 
@@ -322,8 +319,8 @@ The normal execution unit is a cancellable Go goroutine. A subprocess is justifi
 
 ## Managed processes and typed command execution
 
-SPR-056 delivers [non-launching foundations](planning/implementation-contract.md#managed-process-activation).
-BL-151 owns productive activation in SPR-057 after BL-163 and the applicable
+The Managed Process owners deliver [non-launching foundations](planning/implementation-contract.md#managed-process-activation).
+BL-151 owns productive activation after BL-163 and the applicable
 execution controls are effective. The unadvertised candidate provides the
 native validation surface before the same reviewed launcher is enabled.
 
@@ -784,7 +781,7 @@ There is no automatic workflow dispatch or new mutation authority. See the
 [BL-364 contract](planning/implementation-contract.md#bl-364-planning-binding)
 and [release boundary](planning/release-scope.md#accepted-distribution-target-for-all-releases).
 
-The completed SPR-048 release foundation is `BL-255 -> BL-262 -> BL-363`, reusing
+The accepted release foundation is `BL-255 -> BL-262 -> BL-363`, reusing
 completed BL-245 version/tag/changelog semantics and BL-248 verification.
 BL-255 owns candidate verification and local exact-byte promotion; BL-262 owns
 supply-chain and rollback evidence. BL-363 established the explicit GitHub
@@ -869,9 +866,9 @@ Authoritative tasks and status are in [BACKLOG.md](../BACKLOG.md).
 
 **Implementation sequence.**
 
-1. Reuse the completed SPR-048 result, wire metrics, response-size, catalog budget, and native-adapter foundations. The remaining platform and release work follows the backlog.
-2. Extend the completed SPR-053 configuration, policy, context, authorization, catalog, audit, and state foundations through the remaining catalog and protocol owners. Follow the applicable [hard predecessors](planning/architecture-traceability.md#core-policy-context-catalog-and-state-foundation).
-3. Build SPR-049 Operations lifecycle and one bounded result store, then dependent Operations work, resource handoff, and conditional MCP Tasks mapping. Payload and resource CI follows the metrics and handoff contracts.
+1. Reuse the completed result, wire metrics, response-size, catalog budget, and native-adapter foundations. The remaining platform and release work follows the backlog.
+2. Extend the completed configuration, policy, context, authorization, catalog, audit, and state foundations through the remaining catalog and protocol owners. Follow the applicable [hard predecessors](planning/architecture-traceability.md#core-policy-context-catalog-and-state-foundation).
+3. Build the Operations lifecycle under BL-084–BL-089 and one bounded result store, then dependent Operations work, resource handoff, and conditional MCP Tasks mapping. Payload and resource CI follows the metrics and handoff contracts.
 4. Extend filesystem, search, process, typed execution, and system domains on that foundation.
 5. Implement local runtime/service modes and pass Version 1.0 security, performance, supply-chain verification, compatibility, and documentation gates.
 

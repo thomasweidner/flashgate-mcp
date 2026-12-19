@@ -91,8 +91,8 @@ apply. See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-y
 
 ## Before changing code or contracts
 
-1. Identify the owning backlog item and any assigned sprint, the accepted
-   GitHub Issue and authorized fix scope, or the maintenance or release assignment.
+1. Identify the owning backlog item, the accepted GitHub Issue and authorized
+   fix scope, or the maintenance or release assignment.
 2. Read the relevant ADRs, architecture, security, tool conventions, and testing plan.
 3. Use the [implementation contract](docs/planning/implementation-contract.md)
    and consult [architecture traceability](docs/planning/architecture-traceability.md)
@@ -102,7 +102,7 @@ apply. See [GitHub's linking rules](https://docs.github.com/en/issues/tracking-y
    Record an issue-only fix's bindings in its existing assignment and evidence.
 4. For a new architecture or security decision, add or amend an ADR before implementation.
 5. Keep current implementation facts separate from target Version 1.0 behavior.
-6. Record sprint and optional release assignments through explicit backlog and documentation decisions. Prioritize by product value and technical prerequisites, independently of status. Preserve each owner's acceptance and activation gates.
+6. Select work through a concrete individual or grouped assignment based on the current state, product value and technical prerequisites. Each owner retains its acceptance and activation gates. The release scope owns version requirements.
 7. Before completing a backlog item, update its backlog status and either satisfy the complete acceptance scope or bind every intentionally deferred deliverable to one concrete existing successor BL and add that deliverable to the successor's own acceptance scope.
    For an issue-only fix, verify the authorized acceptance, independent review
    when required, merge, and issue disposition in the existing result.
@@ -127,8 +127,8 @@ to consecutive numbers above the current target maximum. Apply the complete
 mapping in one pass so a replacement cannot become the input of another.
 
 Verify each affected reference against its intended owner. Include the
-highest identifier declaration, sprint and release placements and ranges,
-dependencies and successors, implementation and traceability records, links,
+highest identifier declaration, version requirements, prerequisites and
+successors, implementation and traceability records, links,
 anchors and filenames, and any affected code, tests, fixtures, scripts, or CI.
 An old token may now legitimately refer to a different registered owner.
 Resolve ambiguous references before integration. Review the actual delta for

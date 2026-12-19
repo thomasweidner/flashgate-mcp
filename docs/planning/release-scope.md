@@ -4,19 +4,12 @@
 
 **Accepted planning baseline; implementation remains governed by `BACKLOG.md`.**
 
-`BACKLOG.md` is authoritative. In the canonical catalog:
+`BACKLOG.md` owns canonical task identities, scope, acceptance and status. This
+document owns release requirements and accepted exceptions. BL-263 verifies the
+stable Version 1.0 milestone. Earlier regular releases can ship any accepted
+subset that meets its applicable gates.
 
-- `Completed` means finished and retained for traceability;
-- `Planned` means accepted work awaiting execution, independent of release placement;
-- sprint assignment schedules execution. An optional release assignment binds delivery to a release and is independent of sprint assignment;
-- release-unassigned work can enter a sprint or release when product value, priority and technical prerequisites justify it;
-- an explicit backlog and documentation decision records assignment changes. Technical, security and activation requirements apply in every sprint and release.
-
-`BL-263` owns acceptance of the Version 1.0 product and compatibility milestone.
-The current sprint sequence expresses the existing delivery plan. Earlier
-regular releases can ship any accepted subset that meets its applicable gates.
-
-The `SPR-048` prerequisite chain `BL-260 -> BL-245 -> BL-203` is complete:
+The prerequisite chain `BL-260 -> BL-245 -> BL-203` is complete:
 product-code coverage and canonical product versioning are established before
 subsequent functional work. BL-255 completed the current-version candidate
 and exact-byte local-promotion foundation in PR #303; future `VERSION`-changing
@@ -32,26 +25,26 @@ BL-207/208. BL-257 retains its independent prerequisites. The
 `2026-07-28` ping receiver remains unsupported, and BL-158 network probing
 remains separate.
 
-**Remaining executable lane.** In SPR-048, BL-205 completed the response-size
+BL-205 completed the response-size
 regressions on the BL-213/214/215 result, measurement and catalog contracts.
 BL-220 completed the native-adapter and no-interpreter policy.
 
 [BL-384](implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
-is the next ARM64 work after BL-331 in SPR-048. It provides shared native
+uses the accepted BL-331 platform evidence contract. It provides shared native
 platform CI and release-candidate evidence ahead of BL-242 mode validation and
-the BL-263 release gate in SPR-061. Windows and Linux ARM64 qualify separately
+the BL-263 stable release gate. Windows and Linux ARM64 qualify separately
 under the [platform promotion policy](../adr/product-metadata.md#stable-promotion).
 A fully qualified pre-1.0 release can establish platform maturity while
 BL-263 retains the separate stable Version 1.0 acceptance and publication.
 
-SPR-053 delivered the configuration, root and profile, context,
+The project has delivered the configuration, root and profile, context,
 authorization, effective catalog, audit, and state-binding foundations.
 The retained-state foundation provides internal admission. Activating owners
 prove their own native lifetime, authorization, protocol and efficiency
 contracts before exposing later actions.
 BL-374 supplied the loader and current filesystem protection. Remaining
 validation, catalog, and protocol gates follow the applicable predecessors.
-SPR-049 establishes BL-084–BL-089 Operations lifecycle and the BL-090 shared
+BL-084–BL-089 establish the Operations lifecycle and the BL-090 shared
 result store before dependent Operations work, BL-218 resource handoff, and
 conditional BL-210 Tasks mapping. BL-258 builds on completed BL-213 and
 follows BL-214 and BL-218. Later domains consume the applicable foundations.
@@ -60,7 +53,7 @@ and closure obligations. BL-305/306/315 apply at every owner closure.
 
 For enabled runtime modes, BL-263 consumes BL-241/242/244 native evidence for
 typed CLI selection, actual service/exit projections and bounded lifecycle.
-Portable setup can qualify independently under BL-395. BL-399 duration
+BL-395 owns the full portable setup prerequisite for stable Version 1.0. BL-399 duration
 migration remains release-unassigned. Any later delivery includes the
 matching template, configuration, migration and affected consumer acceptance.
 
@@ -80,7 +73,7 @@ a production installation or a separate production promotion.
 
 ## Public release strategy
 
-BL-363 is Completed in SPR-048, after BL-245/248/255/262. The ownership chain is
+BL-363 is Completed after BL-245/248/255/262. The ownership chain is
 `BL-245 + BL-248 -> BL-255 -> BL-262 -> BL-363`.
 BL-245 owns version/changelog/tag semantics, BL-248 verification, BL-255 the
 immutable candidate and local exact-byte promotion, and BL-262 supply-chain
@@ -141,7 +134,7 @@ release. Publication of an earlier version does not satisfy the milestone.
 
 ## Accepted distribution target for all releases
 
-Completed BL-364 in SPR-048 established the uniform public layout for every FlashGate
+Completed BL-364 established the uniform public layout for every FlashGate
 GitHub Release, including existing v0.3.0 and stable Version 1.0: exactly five
 uploaded assets, comprising four original verified Windows/Linux x64/ARM64
 ZIP/TAR.GZ archives and one shared `SHA256SUMS`. GitHub-generated source downloads
@@ -266,8 +259,7 @@ Version 1.0 includes the planned bounded implementations for:
 - reusable content fingerprints plus bounded file/tree comparison and batch expected-state verification (`BL-048`, `BL-346`).
 
 The [Managed Process activation contract](implementation-contract.md#managed-process-activation)
-separates SPR-056 foundations from BL-151 productive launch acceptance in
-SPR-057. The Version 1.0 release gate consumes the activated, validated
+separates non-launching foundations from BL-151 productive launch acceptance. The Version 1.0 release gate consumes the activated, validated
 lifecycle rather than the foundation fixtures.
 
 ### Safe defaults
@@ -459,7 +451,7 @@ and resolve findings that affect the intended release scope.
 
 The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
 direct resource, restrictive-selection and Registry-preparation work in
-BL-377–BL-383 carries no assigned release or sprint. The BL-385 native JSON
+BL-377–BL-383 carries no assigned release. The BL-385 native JSON
 convergence owner is also release-unassigned. This planning does not
 alter existing activation or release prerequisites. Registry metadata and
 MCPB preparation preserve BL-364's five-asset distribution contract. A
@@ -477,7 +469,7 @@ publishing to the Registry requires a separate product and release decision.
 
 Verify the [BL-387 public identifier contract](implementation-contract.md#bl-387-public-identifier-contract)
 and manual configuration and client migration before stable Version 1.0.
-BL-387 is pre-1.0 work without an assigned sprint or specific release.
+BL-387 is pre-1.0 work without assignment to a specific release.
 
 Bind every enabled tool, transport and backend with applicable read,
 disclosure or mutation effects to passing direct or indirect
@@ -490,9 +482,11 @@ platform promotion criteria to each platform for which Stable is claimed.
 BL-369 reporting and BL-367 attestations retain their release-unassigned
 status and separate evidence contracts.
 
-1. the retained Version 1.0 product and compatibility target in this document is delivered. Record the tasks required to meet that target and require `Completed` or an explicit approved waiver for each. [Architecture traceability](architecture-traceability.md) must have no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved waiver. A sprint assignment alone does not determine milestone acceptance;
+1. the retained Version 1.0 product and compatibility target in this document is delivered. Record the tasks required to meet that target and require `Completed` or an explicit approved waiver for each. [Architecture traceability](architecture-traceability.md) must have no ownerless requirement or unresolved Version 1.0 retrofit except an explicitly approved waiver;
 2. release-unassigned owners have no Version 1.0 release-blocking obligation unless an explicit scope decision adds them to the target;
-3. direct STDIO remains functional without administrative installation.
+3. direct STDIO remains functional without administrative installation. BL-395
+   must be `Completed`, with its full provisioning acceptance verified before
+   stable Version 1.0 approval. A waiver does not satisfy this requirement.
    Verify clean installation under isolated native user contexts from each
    actually built supported archive. Check the versioned template, valid initial
    configuration, isolated default root, effective filesystem read and write

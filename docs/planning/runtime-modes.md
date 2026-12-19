@@ -81,8 +81,7 @@ and generation-based stale-handle invalidation. It does not prevent a leaked
 edge proxy, prove logical-agent lifetime, force EOF past a retained pipe, or
 make an idle-timeout safe.
 
-BL-341 owns implementation of this contract together with the SPR-060 transport
-and service work. BL-241 owns the complete integrated Windows/Linux validation
+BL-341 owns implementation of this contract together with the native transport and service owners. BL-241 owns the complete integrated Windows/Linux validation
 matrix. ADR-017 is normative.
 ## Version 1.0 runtime modes
 
@@ -570,15 +569,14 @@ Compare direct STDIO, proxy, and service for:
 
 Version 1.0 also includes the pinned cross-project filesystem benchmark.
 
-## Delivery sequence
+## Service capability and evidence boundaries
 
 <a id="spr-059--architecture-contracts-identity-and-security"></a>
 
 ### Architecture, contracts, identity and security
 
-Sprint: SPR-059.
-
-Backlog: `BL-221`–`BL-225`, `BL-233`–`BL-239`, and `BL-166`.
+Technical owners: `BL-221`–`BL-225`, `BL-234`–`BL-235`, `BL-237` and `BL-238`.
+Reuse the delivered `BL-233`, `BL-236`, `BL-239` and `BL-166` contracts.
 
 Deliverables:
 
@@ -596,9 +594,7 @@ Deliverables:
 
 ### Transports and Version 1.0 system hosts
 
-Sprint: SPR-060.
-
-Backlog: `BL-226`–`BL-231` and `BL-341`.
+Technical owners: `BL-226`–`BL-231` and `BL-341`.
 
 Deliverables:
 
@@ -618,9 +614,7 @@ Deliverables:
 
 ### Validation and release readiness
 
-Sprint: SPR-061.
-
-Backlog: `BL-241`–`BL-244` plus applicable CI/release/documentation tasks through `BL-263` and `BL-315`.
+Technical owners: `BL-241`–`BL-244` plus applicable CI/release/documentation tasks through `BL-263` and `BL-315`.
 
 Deliverables:
 
@@ -633,7 +627,7 @@ Deliverables:
 
 ## Version 1.0 acceptance criteria
 
-The service work package is Version 1.0-ready only when:
+The service capability qualifies for Version 1.0 when:
 
 - Windows/Linux artifacts are native binaries with no interpreter runtime;
 - one executable supports direct, proxy, auto, and system-service roles;

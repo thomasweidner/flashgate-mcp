@@ -362,6 +362,40 @@ func TestRepositoryInventory(t *testing.T) {
 	}
 }
 
+func TestBacklogAcceptanceActivation(t *testing.T) {
+	for _, test := range []struct {
+		name, backlog string
+		protocolDoc   bool
+		protocolGate  bool
+		catalogGates  bool
+	}{
+		{"neither", "# Backlog\n", false, false, false},
+		{"protocol document only", "# Backlog\n", true, true, false},
+		{"open catalog only", "# Backlog\n\n## Open task catalog\n", false, true, true},
+		{"completed catalog only", "# Backlog\n\n## Completed task catalog\n", false, true, true},
+		{"legacy catalog with protocol", "# Backlog\n\n## Canonical task catalog\n", true, true, true},
+		{"both current catalogs with protocol", "# Backlog\n\n## Open task catalog\n\n## Completed task catalog\n", true, true, true},
+		{"fenced heading with protocol", "# Backlog\n\n```markdown\n## Open task catalog\n```\n", true, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := initFixture(t)
+			writeFixture(t, root, "BACKLOG.md", []byte(test.backlog))
+			if test.protocolDoc {
+				writeFixture(t, root, "docs/protocol.md", []byte("# Protocol\n"))
+			}
+			result := checkRepository(root)
+			if (ruleCount(result, "MCP_PROTOCOL_ACCEPTANCE") != 0) != test.protocolGate {
+				t.Errorf("unexpected protocol gate for %s: %+v", test.name, result.Findings)
+			}
+			for _, rule := range []string{"WORKFLOW_SEMANTIC_ACCEPTANCE", "INSTRUCTION_ACCEPTANCE", "SKILL_ACCEPTANCE", "BENCHMARK_ACCEPTANCE", "DIAGNOSTIC_ACCEPTANCE"} {
+				if (ruleCount(result, rule) != 0) != test.catalogGates {
+					t.Errorf("unexpected %s gate for %s: %+v", rule, test.name, result.Findings)
+				}
+			}
+		})
+	}
+}
+
 func TestUnreadableTextRejected(t *testing.T) {
 	for name, data := range map[string][]byte{"invalid-utf8": {0xff}, "nul": {97, 0}} {
 		t.Run(name, func(t *testing.T) {

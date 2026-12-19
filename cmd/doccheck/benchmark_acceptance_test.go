@@ -11,6 +11,29 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/mcptest"
 )
 
+func TestConsolidatedBenchmarkHistoryRequiresExactRow(t *testing.T) {
+	t.Parallel()
+
+	const foundation = "| BL-323 | Completed | Foundation | **BL-323 FOUNDATION.** [Contract](implementation-contract.md#bl-323-benchmark-coverage). |\n"
+	const historical = "| BL-002 | Completed | Implement root-confined filesystem tools | Current list/read/info/write/create/delete/copy/move implementation **Runtime audit boundary.** Exercise the current filesystem decision and effect retrofit at each original route, including root denial and safe outcomes. |"
+	check := func(row string) []finding {
+		return checkBenchmarkAcceptance(foundation+row+"\n", "### BL-323 benchmark coverage\n",
+			"implementation-contract.md#bl-323-benchmark-coverage", "", benchmarkAcceptanceEvidence{})
+	}
+	if got := check(historical); len(got) != 0 {
+		t.Fatalf("consolidated historical row rejected: %+v", got)
+	}
+	for _, row := range []string{
+		strings.Replace(historical, "Current list", "New list", 1),
+		strings.Replace(historical, "| BL-002 |", "| BL-501 |", 1),
+		strings.Replace(historical, "| Completed |", "| Planned |", 1),
+	} {
+		if got := check(row); len(got) != 1 || !strings.Contains(got[0].Detail, "Expected exactly one BL-323 disposition") {
+			t.Errorf("changed historical row requires a disposition: %+v", got)
+		}
+	}
+}
+
 func TestBenchmarkAcceptanceExtensions(t *testing.T) {
 	t.Parallel()
 

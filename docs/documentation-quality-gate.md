@@ -52,7 +52,7 @@ The automated rules cover:
 - relative inline and reference links, including destinations and labels
   continued on subsequent lines, target path spelling and case, and Markdown
   heading or explicit HTML-anchor destinations;
-- complete public-document coverage, stable backlog and sprint IDs, the six canonical semantic human-status values, exact Markdown status-cell rendering (bold for non-terminal values and plain for terminal values), and consistent sprint and release-unassigned references;
+- complete public-document coverage, stable BL identities, the six canonical work-item statuses, exact status-cell rendering (bold for non-terminal values and plain for terminal values), and resolvable canonical BL references;
 - current versus planned product/protocol behavior and release boundaries;
 - benchmark inventory parity with the bound V2 scenarios, reviewed conformance
   views, wire budget definitions, Go benchmark sources and verified historical
@@ -188,8 +188,7 @@ A predecessor-only note such as "document later" is not a valid handoff. The
 successor must carry the obligation in its own canonical backlog scope so a
 future implementation chat can discover it without reading historical work.
 These are semantic completion obligations; the current checker does not infer
-all of them from arbitrary diffs. Sprint-level documentation review remains an
-aggregate backstop rather than the first reconciliation point.
+all of them from arbitrary diffs. The owning item records its own closure evidence.
 
 ## Regression and CI boundary
 
@@ -200,9 +199,9 @@ anchors, reference links, case mismatches, path escapes, ignored/vendor files,
 and failed Git inventory. The normal full Go tests include these regressions.
 
 The composite PowerShell gate runs a deterministic positive and negative
-fixture matrix for human status and independent sprint placement, then checks the real
-backlog and sprint tables. It keeps technical result and protocol states outside
-the human-status contract.
+fixtures for work-item status, duplicate identities and reference integrity. It
+then checks the actual backlog. An open task can pass without an execution
+assignment. Technical result and protocol states have their own contracts.
 
 CI runs the checker on Windows and Ubuntu and runs the composite gate on the
 exact PR head. Local README and build metadata changes also run the targeted

@@ -5,7 +5,8 @@
 This contract applies to technical FlashGate backlog items and accepted
 GitHub Issue fixes, including protocol, security, domain, runtime, release,
 and validation work. [BACKLOG.md](../../BACKLOG.md) owns BL identity, status,
-sprint, optional release placement, and task-specific acceptance. An accepted
+scope and task-specific acceptance. The [release scope](release-scope.md) owns
+version requirements. An accepted
 issue binds its repository and number, the authorized fix scope, and the
 fix's acceptance. [Architecture](../architecture.md),
 [security](../security.md), the relevant [ADRs](../adr/README.md), and detailed
@@ -48,7 +49,7 @@ alongside the authorized fix scope.
    defined additional layer.
 2. **Authoritative sources:** the maintained architecture, security,
    specification, planning, ADR, and public-contract sections governing it.
-3. **Hard prerequisites:** only decisions and technical owners whose completed contracts must exist before this owner's implementation can start. Keep later consumers, same-family work, validation owners, and retrofit targets out of this field. Planned predecessors must occur earlier in the documented sprint and within-sprint order; completed historical prerequisites may be reused without reopening them.
+3. **Hard prerequisites:** only decisions and technical owners whose completed contracts must exist before this owner's implementation can start. Keep later consumers, same-family work, validation owners, and retrofit targets out of this field. Name the concrete result that must be available before implementation. Completed and evidenced foundations may be reused without reopening the earlier owner.
 4. **Must reuse:** retained packages, established contracts, stores, guards,
    validators, and interfaces to extend instead of rebuilding.
 5. **Retrofit targets:** existing implementation, configuration, and public
@@ -101,7 +102,7 @@ Apply the relevant [security requirements](../security.md) and
 [test and integration gates](../testing.md) to issue fixes through the affected
 entry points. The existing [contributor workflow](../../CONTRIBUTING.md#product-defects)
 governs issue references and authorized closure. An issue-only fix uses the
-bound GitHub Issue identity throughout. Sprint, BL status and BL traceability
+bound GitHub Issue identity throughout. BL status and BL traceability
 updates apply to any backlog items that are part of the accepted scope.
 
 Any owner that adds or materially changes a public tool, schema, effective
@@ -523,7 +524,25 @@ bindings after completion as well. The historical exemption is limited to
 the IDs already completed in the pre-BL-317 backlog. The
 relationships do not add blanket implementation prerequisites.
 
-`SPR-048` defines release/protocol/payload/native policy contracts that can be built before profiles and Jobs. `SPR-053` establishes configuration and named-root/profile contracts, then BL-236 context, BL-159 authorization, BL-110 effective catalog, BL-166 audit/correlation, and BL-239 state binding; it completes BL-216/219/256 against those contracts. `SPR-049` builds BL-084–BL-089 lifecycle, then BL-090 storage, then dependent Operations, BL-210 Tasks mapping, BL-218 MCP resource handoff, and BL-258 payload/resource CI. Later domains consume these foundations. BL-213 single-transmission work does not require BL-090; BL-218 does. BL-220 defines early native/no-interpreter policy; BL-163 and typed-execution owners implement it later. Exact hard edges and validation/retrofit owners are maintained in [architecture traceability](architecture-traceability.md).
+The release, protocol, payload and native-adapter contracts can be reused independently of Operations and Jobs. The delivered configuration, named-root, profile, context, authorization, catalog, audit and state contracts provide the foundation for BL-219 and BL-256. BL-084–BL-089 establish the Operations lifecycle and BL-090 adds bounded result storage. BL-218 consumes the store and BL-210 also requires final Tasks selection and fallback. BL-258 consumes the measured resource handoff. BL-213 single transmission is already available without the store. BL-163 and the typed-execution owners apply BL-220's native adapter policy. [Architecture traceability](architecture-traceability.md) owns the applicable hard edges and retrofit targets.
+
+### BL-062 scoped native disk usage
+
+BL-062 owns the single typed Windows and Linux native capacity operation.
+Bind `system.read`, the typed root selector and exact authorized native volume
+and object identity through observation and delivery. Use supported native
+interfaces and emit bounded totals in documented units. Treat directory size
+as a separate measurement and preserve explicit unavailable or denied outcomes.
+Fail closed on unsupported, protected, foreign, stale or substituted scope
+without probing it. Keep device, path and volume identifiers out of returned
+totals and audit records. Verify admitted totals against independent native
+observations and measure query count and latency on each supported backend.
+
+[BL-154 owns the public projection](tool-adapters.md#bl-154-public-disk-usage).
+It reuses the typed operation and consumes BL-062's independently verified
+scope, usage and workload evidence before public activation. Qualify the two
+backlog owners in one delivery assignment. Each owner retains its own
+acceptance and completion evidence.
 
 ### BL-323 benchmark coverage
 
@@ -1003,7 +1022,7 @@ require no changes for this foundation.
 
 ## BL-102 filesystem resource contract
 
-BL-102 owns transport-neutral local filesystem addressing in SPR-053. Reuse
+BL-102 owns transport-neutral local filesystem addressing. Reuse
 the completed BL-101 registry and its BL-233 configuration, BL-374 source
 protection, shared effect coordination, and existing `internal/fs` and
 PathGuard. Retrofit the eight current filesystem tool schemas, adapters and
@@ -1085,7 +1104,7 @@ Retire the interim behavior after the full owner acceptance passes.
 ## BL-104 named policies and root access
 
 BL-104 owns the global named policy definitions in BL-233's typed TOML model
-and the first consumer in SPR-053. Reuse BL-100 functional grants, BL-101's
+and the first consumer. Reuse BL-100 functional grants, BL-101's
 immutable root registry, BL-102's exact operands, BL-103 profiles and risk,
 and BL-374 configuration protection. Retrofit the config loader and root
 registry used by server bootstrap and all eight filesystem operations. The
@@ -1119,7 +1138,7 @@ include the intended backlog closure in the independent terminal review.
 
 ## BL-108 per-root capability mapping
 
-BL-108 extends the shared functional capability model in SPR-053. Reuse the
+BL-108 extends the shared functional capability model. Reuse the
 BL-100 catalog, sets and operation requirements; bind the BL-101/102 root IDs
 and operands, BL-103 measured profile and risk policy, and BL-104 named policy
 inheritance. Retrofit the typed TOML loader, bootstrap, root registry,
@@ -1226,7 +1245,7 @@ the testing guide before independent terminal review.
 
 ## BL-106 per-root file-type policy
 
-BL-106 supplies the shared filesystem file-type policy foundation in SPR-053.
+BL-106 supplies the shared filesystem file-type policy foundation.
 It is a name restriction, not a MIME classifier. BACKLOG.md remains its sole task
 and acceptance authority. The [filesystem ADR](../adr/filesystem-abstraction.md),
 [capability ADR](../adr/capability-profiles.md),
@@ -1716,7 +1735,7 @@ operation owners implement and test their own adapters without reopening BL-220.
 
 ### Managed Process activation
 
-SPR-056 delivers the Managed Process registry, identity, typed interfaces,
+The non-launching Managed Process owners deliver the registry, identity, typed interfaces,
 bounded output and lifecycle contracts, and reusable CI for the non-launching
 paths. BL-129 and the earlier Operations owners retain their contracts and
 the evidence they can prove independently of productive children. Use
@@ -1726,7 +1745,7 @@ catalog. Reject direct calls and leave raw or alternate process-launch
 paths blocked. Earlier owner closure requires proof of its revised scope
 and the two-sided launch transfer in BACKLOG.md.
 
-In SPR-057, establish BL-163 policy and the applicable typed, identity, root,
+Apply BL-163 policy and the applicable typed, identity, root,
 environment, limit, redaction and platform predecessors in the
 [architecture traceability](architecture-traceability.md#domains-runtime-and-release-validation)
 table. BL-151 then integrates the BL-122 request/dispatch foundation, the
@@ -1801,7 +1820,7 @@ Independent terminal review is required before closure.
 Backlog applicability: BL-371.
 
 **Role and authority.** BL-371 is a revision-specific MCP-adapter implementation
-owner in SPR-048, separate from the BL-204 conformance/snapshot candidate.
+owner, separate from the BL-204 conformance/snapshot candidate.
 Use the official `2025-11-25` ping utility and request/schema specification,
 ADR-013 and the final `2026-07-28` changelog removing `ping`. Completed
 BL-207/208 are the hard predecessors; BL-204 gap evidence is coordination,
@@ -1838,7 +1857,7 @@ claim full official conformance or change BL-204's already reviewed bytes.
 
 Backlog applicability: BL-257.
 
-BL-257 owns the blocking test and release-quality gate in SPR-048. It
+BL-257 owns the blocking conformance and schema test and release-quality gate. It
 consumes the completed BL-204 and BL-212 contracts through the existing
 `cmd/mcpcheck` runner, server registry, catalog, and conformance matrix.
 Retrofit the Windows and Linux CI test job and its workflow policy tests.
@@ -1887,7 +1906,7 @@ streaming, and efficiency budgets.
 
 ## BL-214 wire measurement and coverage
 
-BL-214 is the SPR-048 test and benchmark contract for the MCP adapter and
+BL-214 is the test and benchmark contract for the MCP adapter and
 transport boundary. It builds on BL-189–BL-199 benchmark infrastructure,
 BL-213 typed variants and single transmission, and the BL-204/212/257
 registry, revision, profile, schema and wire tests. Use the existing server
@@ -1960,12 +1979,11 @@ in the existing contract and prove limits under the same executable revision,
 profile and delivery fixtures. BL-105 remains closed when later consumers add
 their own operation dimensions or lifecycle integrations.
 
-BL-215 is the SPR-048 MCP adapter and validation contract for bounded effective
+BL-215 is the MCP adapter and validation contract for bounded effective
 catalogs and revision-specific entry. Reuse the BL-189–BL-199 benchmark
 references, BL-207/208 exact revisions, BL-204/212/257 registry and schema
 conformance, BL-213 result contracts, and the available BL-214 wire harness
-and fixtures. The SPR-048 order in [BACKLOG.md](../../BACKLOG.md) allows BL-215
-to proceed independently of BL-214's formal closure. Retrofit the existing wire
+and fixtures. BL-215 already uses the available BL-214 measurements. Retrofit the existing wire
 gate and [tool planning inventory](tool-adapters.md#20-public-tool-inventory-by-target)
 in place. The public runtime contract stays byte-compatible. The budget gate
 consumes the server-authorized effective registry and does not confer visibility
@@ -2037,7 +2055,7 @@ inconsistent evidence, and later owners maintain their own changes.
 
 ## BL-372 release-oriented product versioning
 
-BL-372 owns release governance and test controls in SPR-048. It reuses the
+BL-372 owns release governance and test controls. It reuses the
 BL-245 VERSION, changelog and tag contract, BL-248 artifact verification,
 BL-255 candidate and promotion identity, BL-262 supply-chain evidence, and
 BL-363/364 publication and distribution controls.
@@ -2378,7 +2396,7 @@ regressions on each actually affected route before activation.
 
 Backlog applicability: BL-233.
 
-**Role and prerequisites.** SPR-053 bootstrap and core configuration owner.
+**Role and prerequisites.** Bootstrap and core configuration owner.
 Implement the [ADR-014 configuration contract](../adr/runtime-modes.md#configuration-contract).
 The traceability row has no hard BL predecessor. Selecting and adopting a
 reviewed TOML library requires a separate dependency decision. BL-223 and the
@@ -2537,14 +2555,14 @@ BL-395 provisioning under BL-383's separate evaluation.
 | BL-373 administration | Completed typed policy, protection, identity, authorization and audit foundations | Share configuration, denied-effect and generation fixtures across CLI and MCP. BL-223 coordinates common command and lifecycle conventions without gating portable provisioning. |
 | BL-397 registration | Valid binary, protected config and qualified native client test inputs | Verify against an existing config first. Rerun the supported client matrix with BL-395 for a supported clean setup route. Keep client settings fixtures scoped to the adapter. |
 | BL-383 bundle evaluation | Verified distribution and metadata foundations | Evaluate formats and client support in parallel. Bind integrated setup to BL-395 and any selected registration adapter. Bundle and publication decisions remain separate. |
-| BL-393 temp-root repair and BL-263 stable acceptance | Existing repair and release foundations for their respective harnesses | Require the delivered BL-395 binding for that repair and the exact stable clean-install evidence for BL-263. Reuse integrated archive evidence only when the release candidate, entry point and native scope match. |
+| BL-393 temp-root repair and BL-263 stable acceptance | Existing repair and release foundations for their respective harnesses | Require the delivered BL-395 binding for that repair. BL-263 requires all BL-395 acceptance and exact stable clean-install evidence. Reuse integrated archive evidence only when the release candidate, entry point and native scope match. |
 
 Prefer provisioning as the first portable delivery. Each owner can
 develop in its own worktree with shared contract fixtures and a separately
 reviewable effect boundary. Consolidate the native archive, client and
 operator workflow run where the tested build and support claims match.
-Keep each owner's negative security and platform evidence. This sequence
-assigns no sprint, version or implementation authorization.
+Keep each owner's negative security and platform evidence. Technical coordination
+preserves each owner's separate implementation authorization.
 
 <a id="bl-374-configuration-trust-and-protection"></a>
 
@@ -2552,7 +2570,7 @@ assigns no sprint, version or implementation authorization.
 
 Backlog applicability: BL-374.
 
-**Role and prerequisites.** SPR-053 bootstrap and filesystem retrofit. The
+**Role and prerequisites.** Bootstrap and filesystem retrofit. The
 completed BL-233 typed model, ADR-014 role selection, PathGuard and the
 existing Go filesystem are prerequisites. BL-374 can run on today's direct
 STDIO path before later authorization or service integration. The
@@ -2762,11 +2780,10 @@ is available; there is no outstanding hard prerequisite.
 Inspect and reuse `cmd/doccheck` heading, fence, duplicate-anchor, explicit-anchor
 and local-link handling, its fixtures, and `scripts/Test-DocumentationConsistency.ps1`
 before adding behavior. Extend these owners rather than creating a second
-general documentation engine. BL-365 is the separate onboarding owner in SPR-048;
+general documentation engine. BL-365 is the separate onboarding owner;
 its manual README navigation can change without this tooling. Neither BL is a
 hard predecessor of the other, and neither may block the other's completion.
-No sprint or product release
-commitment or release gate is introduced.
+This tooling has no product release assignment or release-blocking role.
 
 **Retrofits and public contract.** Later separately authorized implementation
 must integrate a reusable local generation command with one clearly marked
@@ -2831,8 +2848,8 @@ the run-history and one-shot guards, workflow identity and permissions. Review
 and test all provider effects offline. Shipped functionality must satisfy its
 applicable gates. BL-263 retains its distinct Version 1.0 product acceptance.
 
-Keep placement validation aligned with optional release assignments, existing
-sprint identities and hard prerequisites. Independently review and integrate
+Preserve applicable release requirements and technical prerequisites.
+Independently review and integrate
 publisher changes before using them. For a separately authorized metadata
 reclassification, complete the [release acceptance](release-scope.md#public-release-strategy)
 against the original release, notes, platform maturity and five asset identities.
@@ -2894,7 +2911,7 @@ This prerelease is historical evidence. BL-263 retains Version 1.0 acceptance.
 ## BL-364 planning binding
 
 Architecture role: release/distribution and validation, extending the existing
-publication adapter. Completed in SPR-048 after completed BL-363; hard prerequisites
+publication adapter. Completed after BL-363; its accepted prerequisites
 are completed BL-245, BL-248, BL-255, BL-262 and BL-363. Reuse root VERSION,
 canonical CHANGELOG notes/tag parity, internal/version archive names, BL-248
 verification, BL-255 immutable candidate bytes, BL-262 complete externally anchored
@@ -3034,7 +3051,7 @@ approved waiver recorded by that release gate.
 ## BL-384 native ARM64 CI and release validation
 
 **Architecture role and prerequisites.** BL-384 owns the common native
-platform CI and release-validation lane in SPR-048 after BL-331. It consumes
+platform CI and release validation and consumes BL-331's platform evidence rules. It consumes
 the [platform policy](../adr/product-metadata.md#target-architectures),
 [evidence contract](../artifact-verification.md#validation-and-evidence)
 and [test requirements](../testing.md#native-platform-validation).
@@ -3114,7 +3131,7 @@ independent review; publication and provider/signing decisions remain separate.
 
 ## Release-unassigned security task bindings
 
-BL-366 and BL-367 are independent owners with no sprint, release milestone
+BL-366 and BL-367 are independent owners with no release milestone
 or release-blocking obligation. They may be scheduled whenever their prerequisites
 and a separate implementation authorization are satisfied. Their registration
 activates no tool, external provider, workflow permission or credential change.
