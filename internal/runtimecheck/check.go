@@ -137,7 +137,9 @@ func Run(ctx context.Context, active ComponentID, runtime Runtime) Report {
 	}
 	if err != nil {
 		report.Code = safeError(err)
-		report.Identity = report.Code
+		if report.Code != string(config.CategoryInvalidProfile) {
+			report.Identity = report.Code
+		}
 		return report
 	}
 	if composition.Binding.Backend() == "" {

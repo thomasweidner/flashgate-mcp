@@ -43,16 +43,20 @@ func TestSharedCoreChecksAdapterFailuresAndCancellation(t *testing.T) {
 		})
 	}
 	for _, test := range []struct {
-		cause error
-		code  string
-	}{{execution.ErrUnsupported, "unsupported"}, {errors.New("private native detail"), "startup_failed"}} {
+		cause          error
+		code, identity string
+	}{
+		{execution.ErrUnsupported, "unsupported", "unsupported"},
+		{errors.New("private native detail"), "startup_failed", "startup_failed"},
+		{config.NewError(config.CategoryInvalidProfile, errors.New("private native detail")), "invalid_profile", "not_checked"},
+	} {
 		r := valid
 		stopped := false
 		r.Compose = func(*roots.Registry, config.Config, ComponentID) (Composition, func(), error) {
 			return Composition{}, func() { stopped = true }, test.cause
 		}
 		report := Run(t.Context(), "fixture", r)
-		if !stopped || report.Code != test.code || report.Identity != test.code ||
+		if !stopped || report.Code != test.code || report.Identity != test.identity || report.Config != "ok" || report.Roots != "bound" ||
 			len(report.Components) != 0 || strings.Contains(fmt.Sprint(report), "private native detail") {
 			t.Fatalf("incorrect failed composition result: %+v, stopped=%t", report, stopped)
 		}

@@ -110,6 +110,10 @@ func TestBL382SpecialVariantSelection(t *testing.T) {
 			}
 			path := writeConfig(t, configDocument(t, root, writeSelectionRoot+profileSettings(false)+row.selection+noSelectionAudit))
 			before := authorizationDiskState(t, root)
+			assertPassiveProfileCheck(t, path, 0, "ok")
+			if after := authorizationDiskState(t, root); !maps.Equal(before, after) {
+				t.Fatal("passive check changed the restricted root")
+			}
 			frames := selectionResponses(t, path,
 				selectionCall(1, "write_file", `{"root_id":"work","path":"overwrite.txt","content":"new write","overwrite":true}`),
 				selectionCall(2, "copy_path", `{"source_root_id":"work","target_root_id":"work","source":"seed.txt","target":"copy.txt","overwrite":true}`),
@@ -219,6 +223,8 @@ func TestBL382SelectionDoesNotGrantMissingAuthority(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			root := t.TempDir()
 			path := writeConfig(t, configDocument(t, root, row.settings+noSelectionAudit))
+			assertPassiveProfileCheck(t, path, 0, "ok")
+			checkEmpty(t, root)
 			frames := selectionResponses(t, path,
 				selectionCall(1, "write_file", `{"root_id":"work","path":"new.txt","content":"must remain absent"}`),
 				`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)

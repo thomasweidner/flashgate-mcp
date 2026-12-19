@@ -50,6 +50,51 @@ func checkEmpty(t testing.TB, root string) {
 	}
 }
 
+func assertPassiveProfileCheck(t *testing.T, path string, wantExit int, wantCode string) checkReport {
+	t.Helper()
+	exit, report, jsonOutput := invokeCheck(t, "--config", path)
+	if exit != wantExit || report.Code != wantCode || report.Config != "ok" || report.Roots != "bound" {
+		t.Fatalf("check exit=%d, report=%+v", exit, report)
+	}
+
+	var output, diagnostics bytes.Buffer
+	textExit := runMain(t.Context(), []string{"check", "--config", path}, &output, &diagnostics,
+		func(context.Context, string) error { t.Fatal("check entered the MCP server"); return nil })
+	if textExit != exit || diagnostics.Len() != 0 {
+		t.Fatalf("text exit=%d, diagnostic bytes=%d; JSON exit=%d", textExit, diagnostics.Len(), exit)
+	}
+	textReport := output.String()
+	for _, line := range []string{
+		"FlashGate check: " + wantCode + "\n",
+		"configuration: ok; roots: bound\n",
+		"Identity: " + report.Identity + "; backend: " + string(report.Backend) + "; audit: " + report.Audit + "\n",
+		"; files: " + report.Files + "\n",
+	} {
+		if !strings.Contains(textReport, line) {
+			t.Fatalf("missing shared observation %q", line)
+		}
+	}
+	for _, diagnostic := range []string{jsonOutput, textReport} {
+		assertNoHostPathLeak(t, diagnostic)
+		if len(diagnostic) > 4096 || strings.Contains(diagnostic, "profile_probe_root") ||
+			strings.Contains(diagnostic, "unmeasured effective profile") || strings.Contains(diagnostic, "invalid profile wire binding") {
+			t.Fatal("passive check exceeded its output bound or disclosed private details")
+		}
+	}
+	if report.FilesProbe != "not_checked" || report.ActiveFiles != nil {
+		t.Fatalf("passive check reported an active probe: %+v", report)
+	}
+	if wantExit == 0 {
+		if report.Identity != "bound" || report.Files != "supported" || report.FilesAdmission == nil {
+			t.Fatalf("supported profile did not report passive observations: %+v", report)
+		}
+	} else if report.Identity != "not_checked" || report.Backend != "" || report.Files != "not_checked" ||
+		report.FilesAdmission != nil || strings.Contains(textReport, "Files authorization:") {
+		t.Fatalf("rejected profile reported observations that did not run: %+v", report)
+	}
+	return report
+}
+
 func TestCheckCLIPropagatesOutputFailureWithoutFilesystemEffects(t *testing.T) {
 	source, first, second := checkFixture(t, true, "[audit]\nenabled = false\n")
 	for _, test := range []struct {
@@ -186,6 +231,12 @@ func TestCheckCLIAuditAndReadOnly(t *testing.T) {
 	}
 	if err := os.WriteFile(store, []byte("audit store unavailable"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if passive := assertPassiveProfileCheck(t, source, 0, "ok"); passive.Audit != "configured" {
+		t.Fatalf("passive check lost the configured audit status: %+v", passive)
+	}
+	if present, err := os.ReadFile(store); err != nil || string(present) != "audit store unavailable" {
+		t.Fatalf("passive check modified the audit fixture: %q, %v", present, err)
 	}
 	exit, report, _ := invokeCheck(t, "--config", source, "--active", "files")
 	if exit != 196 || report.ActiveFiles == nil || report.ActiveFiles.Results[0].Code != "audit_unavailable" ||

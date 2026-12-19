@@ -493,10 +493,14 @@ reports a safe category on stderr. See [startup troubleshooting](client-setup.md
 ## Runtime diagnostics
 
 Run `flashgate-mcp check` to validate the trusted configuration, native
-runtime and backend binding, roots and configured support. The report lists
-the production revision policy and the audit configuration. Configured audit
-does not establish that its store is healthy. Passive checks create no test
-objects, open no audit store and start no MCP transport.
+runtime and backend binding, roots and configured support. The passive
+check uses the same profile and effective catalog admission as STDIO
+startup for the production revisions. If admission fails, it reports
+`invalid_profile`, preserves the established configuration and root
+findings, and leaves identity and component observations unchecked.
+The report lists the production revision policy and the audit configuration.
+Configured audit does not establish that its store is healthy. Passive checks
+create no test objects, open no audit store and start no MCP transport.
 For files, `files` reports backend support and `files_admission` counts
 allowed, denied and unchecked roots under the current execution policy.
 `files_probe` records whether the active probe ran. Passive permission
@@ -539,11 +543,11 @@ preflight and does not determine the active exit code. Exit `1` covers
 other failures, such as a run that checked only some roots or observed a
 mix of outcomes. Exit `2` means malformed arguments or an unknown selected
 root, `3` an unavailable diagnostic, and `6` missing or invalid
-configuration or root binding. An incomplete or unverified operation
-takes precedence with exit `195`. A run blocked by unavailable required
-audit admission before any file effect can return `196`. Text and JSON
-expose the same result codes. Relative-path selection and repair are
-planned separately.
+configuration or root binding, including a rejected effective profile.
+An incomplete or unverified operation takes precedence with exit `195`.
+A run blocked by unavailable required audit admission before any file effect
+can return `196`. Text and JSON expose the same result codes. Relative-path
+selection and repair are planned separately.
 
 ## Configuration protection
 

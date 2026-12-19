@@ -49,6 +49,15 @@ func executeCheck(ctx context.Context, inv invocation, stdout, stderr io.Writer)
 			if err != nil {
 				return runtimecheck.Composition{}, stop, err
 			}
+			if active == "" {
+				catalog, err := registryForApplication(application, cfg.Files().MaxFileSize())
+				if err != nil {
+					return runtimecheck.Composition{}, stop, err
+				}
+				if err := admitProfile(catalog); err != nil {
+					return runtimecheck.Composition{}, stop, config.NewError(config.CategoryInvalidProfile, err)
+				}
+			}
 			files, err := application.DiagnosticFiles(cfg.Files().DefaultID(), selection)
 			if err == nil && audit.start != nil {
 				audit.start()
