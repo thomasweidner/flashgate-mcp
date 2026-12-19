@@ -1,0 +1,5 @@
+[
+  "cmd/server/catalog_budget_test.go",
+  "internal/protocol/mcp.go",
+  "internal/mcp/revision/revision.go"
+]

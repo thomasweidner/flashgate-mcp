@@ -48,6 +48,7 @@ NATIVE_DIRECTORY_GATE = 'native-directory'
 NATIVE_DIRECTORY_REPORT = 'native-directory.md'
 NATIVE_DIRECTORY_TIMEOUT = (65 if os.name == 'nt' else 40) * 60
 COVERAGE_INVENTORY_DIRECTORY = r'inventory-[0-9a-f]{32}'
+NATIVE_INVENTORY_HELPERS = 'cmd/mcpcheck/native-inventory-helpers.json'
 RELEASE_HEADING = re.compile(rb'^## \[[0-9][^\]\r\n]*\] - [0-9-]+[ \t]*\r?$', re.MULTILINE)
 GO_SCOPES = {'product', 'product-test', 'platform-security', 'test-fixture'}
 HOST_SCOPES = {'platform-security', 'host-lifecycle'}
@@ -1171,7 +1172,28 @@ def require_fast_selection(changed):
         raise Hold('FAST needs a changed source or an explicit --changed path')
 
 
-def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True, source_base=None):
+def native_inventory_inputs(root, current):
+    # mcpcheck reads these helpers directly, outside the Go import graph.
+    postimage = {name: (sha, mode) for name, sha, mode in current['sources']}
+    if NATIVE_INVENTORY_HELPERS not in postimage:
+        return None
+    body = bound_source_bytes(root, NATIVE_INVENTORY_HELPERS, postimage[NATIVE_INVENTORY_HELPERS])
+    try:
+        paths = json.loads(body.decode('utf-8'))
+        if (not isinstance(paths, list) or not paths or
+                any(not isinstance(path, str) or not re.fullmatch(r'[A-Za-z0-9_./-]+\.go', path)
+                    or path not in postimage for path in paths)
+                or len({path.lower() for path in paths}) != len(paths)):
+            return None
+        for path in paths:
+            source_parts(path)
+    except (ValueError, Hold):
+        return None
+    return set(paths)
+
+
+def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True, source_base=None,
+         inventory_inputs=()):
     go, pwsh, lint = (tools[name]['path'] for name in ('go', 'pwsh', 'golangci-lint'))
     ps = [pwsh, '-NoProfile', '-NonInteractive', '-File']
     host = 'windows' if os.name == 'nt' else 'linux'
@@ -1181,7 +1203,7 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
     scopes = scopes if scopes is not None else {p: path_scope(p) for p in changed}
     kinds = set(scopes.values())
     validation_change = 'validation-infrastructure' in kinds
-    full = (not integration_bound or not kinds or packages == ['./...']
+    full = (not integration_bound or not kinds or packages == ['./...'] or inventory_inputs is None
             or bool(kinds & (FULL_VALIDATION_SCOPES - {'validation-infrastructure'}))
             or (mode == 'CANDIDATE' and validation_change))
     product = bool(kinds & (GO_SCOPES | HOST_SCOPES))
@@ -1191,6 +1213,14 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
     docs = full or (mode == 'CANDIDATE' and product) or developer or bool(
         kinds & (DOCUMENT_SCOPES | {'release-source'}))
     shell = full or (validation_change and any(path.startswith(('.github/', 'scripts/')) for path in changed))
+    mcpcheck_changed = any(path.startswith('cmd/mcpcheck/') for path in changed)
+    whole_mcpcheck = mode == 'FAST' and not full and (mcpcheck_changed or './cmd/mcpcheck' in (packages or ()))
+    # Any test file in this package can acquire or drop a selected native test.
+    # The Go contract resolves the active files and exact identities.
+    if (full or whole_mcpcheck or mcpcheck_changed or
+            any(path in inventory_inputs or re.fullmatch(r'cmd/server/[^/]+_test\.go', path) for path in changed)):
+        selection = [] if whole_mcpcheck else ['-run', '^TestCoverageInventoryMatchesActiveSource$']
+        add('mcp-inventory', [go, 'test', '-json', *selection, './cmd/mcpcheck'])
     if docs:
         if os.name == 'nt':
             add('documentation-wrapper', ps + ['scripts/Test-DocumentationConsistency.ps1'])
@@ -1230,6 +1260,8 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
             if any(path in ('scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py',
                             'scripts/coverage-baseline.json', 'scripts/test_coverage_baseline.py') for path in changed):
                 add('coverage-fixtures', [sys.executable, '-B', 'scripts/test_coverage_baseline.py'])
+        if whole_mcpcheck:
+            focused.discard('./cmd/mcpcheck')
         if focused:
             add('focused-tests', [go, 'test', '-json', *(['./...'] if './...' in focused else sorted(focused))], True)
         return steps
@@ -2314,6 +2346,7 @@ GATE_GROUPS = {
     'shell': ['T01', 'T06'], 'shell-fixtures': ['T04', 'T06'],
     'snapshot-fixtures': ['T04', 'T05', 'T06'],
     'runner-regressions': ['T03', 'T04', 'T05'],
+    'mcp-inventory': ['T04', 'T05', 'T07'],
     'focused-tests': ['T03', 'T04', 'T05', 'T06', 'T07'],
     'format': ['T01'], 'vet': ['T01'], 'lint': ['T01'],
     'coverage-fixtures': ['T04', 'T08'], 'coverage': ['T03', 'T04', 'T05', 'T06', 'T07', 'T08'],
@@ -2329,6 +2362,7 @@ HOSTED_GATE_JOBS = {
     'lint': ['Lint'], 'focused-tests': ['Regression (windows)', 'Regression (linux)'],
     'coverage': ['Regression (windows)', 'Regression (linux)'],
     'runner-regressions': ['Regression (windows)', 'Regression (linux)'],
+    'mcp-inventory': ['Regression (windows)', 'Regression (linux)'],
     'mcp': ['Regression (windows)', 'Regression (linux)'],
     NATIVE_DIRECTORY_GATE: ['Native directory (windows)', 'Native directory (linux)'],
     'race': ['Linux race'],
@@ -2433,7 +2467,9 @@ def main(argv=None):
     mode = 'CANDIDATE' if args.mode == 'PUBLISH' else args.mode
     integration = integration_requirements(current)
     integration_bound = integration['state'] == 'PENDING_HOSTED_CI'
-    packages = packages_for_plan(mode, root, env, current, scopes, integration_bound)
+    inventory_inputs = native_inventory_inputs(root, current)
+    packages = (['./...'] if inventory_inputs is None else
+                packages_for_plan(mode, root, env, current, scopes, integration_bound))
     config = None
     native_required = needs_native(mode, scopes, integration_bound=integration_bound, packages=packages)
     if native_required:
@@ -2448,7 +2484,7 @@ def main(argv=None):
     # Bind stable artifact paths to the original run for evidence verification.
     plan_work = Path(args.evidence).resolve().parent if args.evidence else run
     steps = plan(mode, changes, root, plan_work, current['tools'], scopes=scopes, packages=packages,
-                 integration_bound=integration_bound, source_base=source_base)
+                 integration_bound=integration_bound, source_base=source_base, inventory_inputs=inventory_inputs)
     if native_required:
         steps.append({'name': 'native-linux', 'argv': ['native-config', identity(config) if config else '<required>'],
                       'heavy': True})

@@ -15,6 +15,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,7 +236,35 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "c3d7a33b115c63d9055206ad4116d85d18623e59f44a3d8efb0eb24314a7d695"
+const nativeSubtestSourceSHA256 = "9dbd6548a6e74540d118bb1fa1db73b97a4f7c2bace317ed82ea2262929b07d1"
+
+const nativeInventoryHelpersFile = "cmd/mcpcheck/native-inventory-helpers.json"
+
+var nativeInventoryHelperPath = regexp.MustCompile(`^[A-Za-z0-9_./-]+\.go$`)
+
+func nativeInventoryHelpers() ([]string, error) {
+	data, err := os.ReadFile(nativeInventoryHelpersFile)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	if err := json.Unmarshal(data, &paths); err != nil {
+		return nil, fmt.Errorf("invalid native inventory helpers: %w", err)
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("empty native inventory helper inputs")
+	}
+	seen := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		key := strings.ToLower(path)
+		if !nativeInventoryHelperPath.MatchString(path) || !fs.ValidPath(path) || !filepath.IsLocal(filepath.FromSlash(path)) ||
+			strings.Contains("/"+key+"/", "/.git/") || seen[key] {
+			return nil, fmt.Errorf("invalid or duplicate native inventory helper input: %q", path)
+		}
+		seen[key] = true
+	}
+	return paths, nil
+}
 
 // Go selects the active test files. Bind the reviewed subtest names to the
 // files declaring those tests and the helper/revision inputs that name rows.
@@ -281,9 +310,11 @@ func nativeTestNames(ctx context.Context) (map[string]bool, error) {
 	if len(names) == 0 {
 		return nil, errors.New("no selected native tests in active source")
 	}
-	// Catalog budget child names come from testCatalogBudgetMutations and
-	// serverWireCases. The snapshot names also depend on the revision constants.
-	for _, path := range []string{"cmd/server/catalog_budget_test.go", "internal/protocol/mcp.go", "internal/mcp/revision/revision.go"} {
+	helpers, err := nativeInventoryHelpers()
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range helpers {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
