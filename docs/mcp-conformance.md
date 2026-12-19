@@ -30,8 +30,9 @@ length and SHA-256, and original run identity. The consumer verifies the
 bytes it actually reads. Its active
 top-level test selection comes from the Go package's selected test sources.
 Coverage also requires the exact reviewed subtest identities in
-`cmd/mcpcheck/main.go`, bound to the active selected test files, the catalog
-budget helper and the snapshot revision definitions. The comparison detects
+`cmd/mcpcheck/main.go`, bound to the active selected test files and the
+inputs in `cmd/mcpcheck/native-inventory-helpers.json`. The catalog budget
+helper and revision definitions affect the child names. The comparison detects
 a missing subtest even if its parent completes and the log contains no event
 for that child. Skips outside the selection do not affect MCP. Missing,
 unexpected, failed, skipped, cached or inconsistent selected evidence fails
@@ -43,6 +44,12 @@ exact list with the standalone run on the supported platforms, then update
 the inventory and its digest. The digest reported on a source mismatch covers
 the sorted source paths and their LF-normalized SHA-256 values. Coverage
 reuse never updates the inventory or starts the standalone test process.
+
+Local validation schedules `mcp-inventory` first for changes to potential
+server test sources, declared helpers or the conformance tool, and in the
+full matrix. It runs the inventory assertion from `cmd/mcpcheck` before
+Coverage, Race and native directory acceptance. The full hosted regression
+continues to execute the same assertion as part of its Go package suite.
 
 The report identifies the Coverage producer and its original input. Its
 `.tests.jsonl` sidecar contains the original selected events. The full

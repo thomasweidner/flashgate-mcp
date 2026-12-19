@@ -1144,6 +1144,60 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(v.Hold):
             v.plan('FAST', [], self.work, self.work, tools)
 
+    def test_inventory_selection_covers_server_sources_and_declared_helpers(self):
+        project = Path(__file__).resolve().parents[1]
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        manifest = project / v.NATIVE_INVENTORY_HELPERS
+        helpers = json.loads(manifest.read_bytes())
+        inventory = {'sources': [[name, v.digest(project / name), (project / name).stat().st_mode & 0o777]
+                                 for name in (v.NATIVE_INVENTORY_HELPERS, *helpers)]}
+        inputs = v.native_inventory_inputs(project, inventory)
+        helper = 'internal/protocol/mcp.go'
+        self.assertIn(helper, inputs)
+        for path, packages in (('cmd/server/audit_wire_test.go', ['./cmd/server']),
+                               (helper, ['./internal/protocol']),
+                               ('internal/mcp/revision/revision.go', ['./internal/mcp/revision'])):
+            with self.subTest(path=path):
+                steps = v.plan('CANDIDATE', [path], project, self.work, tools,
+                               packages=packages, inventory_inputs=inputs)
+                self.assertEqual(steps[0]['name'], 'mcp-inventory')
+                self.assertEqual(steps[0]['argv'], ['go', 'test', '-json', '-run',
+                                                  '^TestCoverageInventoryMatchesActiveSource$', './cmd/mcpcheck'])
+                self.assertNotIn('coverage', {step['name'] for step in steps})
+
+        steps = v.plan('FAST', ['internal/version/read_test.go'], project, self.work, tools,
+                       packages=['./internal/version'], inventory_inputs=inputs)
+        self.assertEqual([step['name'] for step in steps], ['focused-tests'])
+        steps = v.plan('FAST', ['cmd/mcpcheck/main.go'], project, self.work, tools, inventory_inputs=inputs)
+        self.assertEqual(steps[0]['argv'], ['go', 'test', '-json', './cmd/mcpcheck'])
+        self.assertNotIn('focused-tests', {step['name'] for step in steps})
+
+        missing_helper = {'sources': [row for row in inventory['sources'] if row[0] != helper]}
+        unknown = v.native_inventory_inputs(project, missing_helper)
+        self.assertIsNone(unknown)
+        steps = v.plan('CANDIDATE', ['internal/version/read_test.go'], project, self.work, tools,
+                       packages=['./internal/version'], inventory_inputs=unknown)
+        self.assertEqual(steps[0]['name'], 'mcp-inventory')
+        self.assertIn('coverage', {step['name'] for step in steps})
+
+    def test_inventory_failure_stops_candidate_before_other_gates(self):
+        tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
+        current = {'tools': tools, 'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 0o644]]}
+        failure = {'status': 'FAIL', 'exit_code': 1, 'timed_out': False, 'seconds': 0}
+        with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
+                patch.object(v, 'deleted_sources', return_value=[]), \
+                patch.object(v, 'change_scopes', return_value={'scripts/validation.py': 'validation-infrastructure'}), \
+                patch.object(v, 'verify_git_postimage'), patch.object(v, 'needs_native', return_value=False), \
+                patch.object(v, 'run_process', return_value=failure) as process, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(v.main(['--mode', 'CANDIDATE', '--work-root', str(self.work)]), 2)
+        process.assert_called_once()
+        self.assertEqual(process.call_args.args[2], 'mcp-inventory')
+        summary = v.load(next(self.work.glob('validation-*/summary.json')))
+        self.assertEqual(summary['status'], 'FAIL')
+        self.assertEqual([row['name'] for row in summary['results']], ['mcp-inventory'])
+        for gate in ('coverage', 'mcp', v.NATIVE_DIRECTORY_GATE):
+            self.assertEqual(summary['gates'][gate]['state'], 'BLOCKED')
+
     def test_candidate_retains_distinct_gates(self):
         tools = {name: {'path': name} for name in ('go', 'pwsh', 'golangci-lint')}
         steps = v.plan('CANDIDATE', [], self.work, self.work, tools)
@@ -2136,6 +2190,7 @@ func TestPublisherConsumer(t *testing.T) {
         with patch.object(v, 'environment', return_value={}), patch.object(v, 'binding', return_value=current), \
                 patch.object(v, 'deleted_sources', return_value=[]), \
                 patch.object(v, 'change_scopes', return_value={'internal/version/read_test.go': 'product-test'}), \
+                patch.object(v, 'native_inventory_inputs', return_value=set()), \
                 patch.object(v, 'verify_git_postimage'), \
                 patch.object(v, 'heavy_lock', return_value=contextlib.nullcontext()), \
                 patch.object(v, 'assert_no_competing_go'), patch.object(v, 'run_process', side_effect=execute) as process, \

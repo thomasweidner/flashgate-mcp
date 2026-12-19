@@ -90,6 +90,15 @@ validation-tool change in FAST selects the runner, applicable shell checks and
 affected tool packages or fixtures. Unknown dependencies use the complete
 suite. An unproven source, Git or artifact identity produces HOLD.
 
+The MCP coverage inventory has file inputs outside the Go import graph.
+The runner adds the quick `mcp-inventory` gate for test files in `cmd/server`,
+the declared helpers in `cmd/mcpcheck/native-inventory-helpers.json` and
+changes to `cmd/mcpcheck`. Unresolvable helper inputs select the conservative
+plan. The full local matrix also runs `mcp-inventory` first on each platform.
+A failure stops that platform before Coverage, Race, native directory
+acceptance or other gates start. FAST folds a required `cmd/mcpcheck` package
+run into the first gate when the package is already in scope.
+
 CANDIDATE runs the local evidence needed for review. Ordinary documentation
 retains its documentation and applicable contract checks. A bounded product
 change runs focused native tests, documentation checks and static checks.

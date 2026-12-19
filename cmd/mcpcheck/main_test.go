@@ -138,6 +138,24 @@ func TestCoverageInventoryMatchesActiveSource(t *testing.T) {
 	}
 }
 
+func TestNativeInventoryHelpersRejectInvalidDeclarations(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Dir(nativeInventoryHelpersFile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`[]`, `{"path":"cmd/server/test.go"}`, `["../foreign.go"]`, `[".git/source.go"]`,
+		`["cmd/server/test.go", "cmd/server/TEST.go"]`,
+	} {
+		if err := os.WriteFile(nativeInventoryHelpersFile, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nativeInventoryHelpers(); err == nil {
+			t.Errorf("invalid native inventory helpers admitted: %s", body)
+		}
+	}
+}
+
 func TestCoverageEvidenceMatchesFocusedResults(t *testing.T) {
 	focused, expected := nativeFixture()
 	outside := fixtureEvent("other/cmd/server", "skip", "") + fixtureEvent(serverPackage, "skip", "TestUnrelated")
