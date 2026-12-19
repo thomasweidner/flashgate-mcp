@@ -641,8 +641,10 @@ func rootPolicyAuditCopyCase(route mcptest.AuthorizationRoute, wire mcpOperation
 				}
 			}
 			store := filepath.Join(root, "protected-audit")
+			// Allow for native audit-store latency in the authorization matrices.
+			// TestWireAuditFinalization covers the two-second deadline separately.
 			configPath := writeConfig(t, configDocument(t, root, "work.allowed_capabilities=['files.read','files.write']\n"+
-				profileSettings(false)+"[audit]\nstore_path="+quotedConfigPath(t, store)+"\n"))
+				profileSettings(false)+"[audit]\nflush_timeout = '10 s'\nstore_path="+quotedConfigPath(t, store)+"\n"))
 			deps := defaultBootstrapDependencies(configPath)
 			cfg, err := deps.loadConfig()
 			if err != nil {
