@@ -279,24 +279,15 @@ findings before the authorized freeze.
 ## Validation
 
 Start with the [project validation entry point](docs/testing.md#validation-entry-point).
-FAST selects development checks from the complete change. CANDIDATE runs the
-locally required checks on the applicable platforms and retains eligible
-original results. PUBLISH verifies the exact Candidate and its independent
-review. Before merge, verify the separate
+FAST selects focused development checks from the complete change. CANDIDATE
+runs the risk-based local plan on the applicable platforms and retains
+eligible original results. PUBLISH verifies the exact Candidate and its
+independent review. Before merge, verify the
 [hosted integration requirements](docs/testing.md#integration-evidence-before-merge)
-against the current pull request. Release freezes and unclassified technical
-changes retain comprehensive local validation. Release publication follows
+against the current pull request. Hosted CI runs the full regression on
+Windows and Linux. Validation infrastructure changes, release freezes and
+unclassified technical changes retain comprehensive local validation. Release publication follows
 its own complete quality and supply-chain contract.
-
-Run the checks relevant to the change. The normal code chain is:
-
-```bash
-go fmt ./...
-go vet ./...
-go test ./...
-golangci-lint run
-go build -o build/flashgate-mcp ./cmd/server
-```
 
 Changes to PowerShell, Bash, CI, build, release, smoke, or validation scripts
 also require the deterministic shell gates. On Windows, use PowerShell 7.6.x (Major 7, Minor 6):
