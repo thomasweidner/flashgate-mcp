@@ -954,9 +954,9 @@ through the same route.
 ![Version 1.0 target. Server-owned command definitions admit typed arguments and bounded native launches after policy checks. Managed process actions require the owning context.](../assets/diagrams/typed-execution.svg)
 
 The [staged launch boundary](planning/implementation-contract.md#managed-process-activation)
-keeps productive starts and managed-child advertisement disabled during
-SPR-056. BL-151 verifies actual BL-163 enforcement and consumes the native
-BL-152 security evidence before enabling reviewed routes in SPR-057.
+keeps productive starts and managed-child advertisement disabled during the
+non-launching foundation work. BL-151 verifies BL-163 enforcement and consumes native
+BL-152 security evidence before enabling reviewed routes.
 
 Version 1.0 command execution uses server-defined command IDs. A definition fixes or constrains:
 
@@ -1267,8 +1267,7 @@ automatic generation in later authorized release workflows, GitHub-native
 verification and minimal targeted permissions. No permanent keys, long-term
 credentials or extra release-download asset. Cover subject/source/repository/
 workflow mismatch, tampering, missing verification and excess permissions in
-security/negative tests. Neither BL-366 nor BL-367 has a sprint or release
-assignment or blocks any release; BL-367 remains inactive and BL-366 adds no
+security/negative tests. Neither BL-366 nor BL-367 has a release assignment or blocks any release; BL-367 remains inactive and BL-366 adds no
 permission change.
 See their [bindings](planning/implementation-contract.md#release-unassigned-security-task-bindings).
 

@@ -37,6 +37,7 @@ before retiring a document.
   to GitHub Issues and suspected vulnerabilities through the
   [security policy](SECURITY.md#reporting-a-vulnerability).
 - Keep changes inside one coherent, reviewable acceptance boundary.
+- Select individual or grouped work against the current backlog and actual technical prerequisites. Bind each assignment to its owner, scope, acceptance and review.
 - Apply the [implementation contract](docs/planning/implementation-contract.md)
   to accepted issue fixes. Bind acceptance and completion to the issue and
   the authorized fix scope.

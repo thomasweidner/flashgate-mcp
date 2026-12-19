@@ -203,10 +203,12 @@ func checkRepository(root string) (r report) {
 		r.Findings = append(r.Findings, checkIOCompletionAcceptance(trace, documents["BACKLOG.md"])...)
 	}
 	backlog := documents["BACKLOG.md"]
-	if _, hasProtocol := documents["docs/protocol.md"]; hasProtocol || strings.Contains(backlog, "## Canonical task catalog") {
+	_, hasProtocol := documents["docs/protocol.md"]
+	hasCatalog := hasBacklogCatalog(backlog)
+	if hasProtocol || hasCatalog {
 		r.Findings = append(r.Findings, checkProtocolAcceptance(backlog)...)
 	}
-	if strings.Contains(backlog, "## Canonical task catalog") {
+	if hasCatalog {
 		r.Findings = append(r.Findings, checkWorkflowAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
 		r.Findings = append(r.Findings, checkInstructionAcceptance(backlog, documents[workflowImplementation], documents[workflowTraceability])...)
 		r.Findings = append(r.Findings, checkSkillAcceptance(backlog)...)
@@ -227,6 +229,16 @@ func checkRepository(root string) (r report) {
 		r.Findings = append(r.Findings, checkOperationSelectorCatalog(catalog)...)
 	}
 	return r
+}
+
+func hasBacklogCatalog(backlog string) bool {
+	for _, line := range policyLines(backlog) {
+		switch strings.TrimRight(line, " \t\r") {
+		case "## Open task catalog", "## Completed task catalog", "## Canonical task catalog":
+			return true
+		}
+	}
+	return false
 }
 
 // checkDocuments is independent of Git and disk access so every rule can be

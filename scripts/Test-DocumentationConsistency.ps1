@@ -267,7 +267,6 @@ function Test-HumanStatusModel {
     $nonTerminal = [string[]]@('Planned', 'In Progress', 'Blocked')
     $findings = [System.Collections.Generic.List[string]]::new()
     $backlogRows = [regex]::Matches($BacklogText, '(?m)^\| (?<Id>BL-[0-9]{3}) \| (?<Status>[^|\r\n]+) \|')
-    $sprintRows = [regex]::Matches($BacklogText, '(?m)^\| (?<Id>SPR-[0-9]{3}) \| (?<Status>[^|\r\n]+) \| (?<Ids>[^|\r\n]+) \|')
     $backlogById = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($row in $backlogRows) {
         $id = $row.Groups['Id'].Value
@@ -283,77 +282,34 @@ function Test-HumanStatusModel {
         if ($backlogById.ContainsKey($id)) { $findings.Add('Duplicate backlog ID: {0}' -f $id) }
         else { $backlogById.Add($id, $status) }
     }
-    $sprintIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($row in $sprintRows) {
-        $id = $row.Groups['Id'].Value
-        $renderedStatus = $row.Groups['Status'].Value
-        $status = $renderedStatus.Trim().Trim([char[]]@('*', '_', '`'))
-        if ($status -cnotin $allowed) { $findings.Add(('Invalid sprint status: {0}:{1}' -f $id, $renderedStatus)) }
-        else {
-            $expectedRendering = if ($status -cin $nonTerminal) { '**{0}**' -f $status } else { $status }
-            if ($renderedStatus -cne $expectedRendering) {
-                $findings.Add(('Invalid sprint status rendering: {0}:{1}; expected {2}' -f $id, $renderedStatus, $expectedRendering))
-            }
-        }
-        if (-not $sprintIds.Add($id)) { $findings.Add('Duplicate sprint ID: {0}' -f $id) }
-    }
 
-    $unassignedTables = [regex]::Matches($BacklogText, '(?m)^\| Release-unassigned workstream \| Backlog IDs \| Direction \|\r?\n\|---\|---\|---\|\r?\n(?<Rows>(?:\|[^\r\n]*(?:\r?\n|\z))*)')
-    $placements = [System.Collections.Generic.List[object]]::new()
-    foreach ($row in $sprintRows) {
-        $placements.Add([pscustomobject]@{ Label = $row.Groups['Id'].Value; Ids = $row.Groups['Ids'].Value })
-    }
-    if ($unassignedTables.Count -ne 1) {
-        $findings.Add('Expected one release-unassigned workstream table.')
-    }
-    else {
-        $rows = $unassignedTables[0].Groups['Rows'].Value -split '\r?\n' | Where-Object { $_ -ne '' }
-        foreach ($row in $rows) {
-            $workstream = [regex]::Match($row, '^\| [^|]+ \| (?<Ids>[^|]+) \| [^|]+ \|$')
-            if (-not $workstream.Success) {
-                $findings.Add('Malformed release-unassigned workstream row.')
+    $unknown = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
+    $references = [regex]::Matches($BacklogText, '(?<![\w-])BL-(?<First>[0-9]{3})(?![0-9])(?:(?:[–—-](?:BL-)?(?<Last>[0-9]{3})(?![0-9]))|(?<Additional>/(?:BL-)?[0-9]{3}(?![0-9]))+)?')
+    foreach ($reference in $references) {
+        $first = [int]$reference.Groups['First'].Value
+        $numbers = @($first)
+        if ($reference.Groups['Last'].Success) {
+            $last = [int]$reference.Groups['Last'].Value
+            if ($last -lt $first) {
+                $findings.Add('Descending backlog reference: {0}' -f $reference.Value)
                 continue
             }
-            $placements.Add([pscustomobject]@{ Label = 'release-unassigned'; Ids = $workstream.Groups['Ids'].Value })
+            $numbers = $first..$last
+        }
+        foreach ($target in $reference.Groups['Additional'].Captures) {
+            $numbers += [int]($target.Value -replace '^/(?:BL-)?', '')
+        }
+        foreach ($number in $numbers) {
+            $id = 'BL-{0:D3}' -f $number
+            if (-not $backlogById.ContainsKey($id)) { [void]$unknown.Add($id) }
         }
     }
-    $unassignedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    $scheduledIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($placement in $placements) {
-        foreach ($token in ($placement.Ids -split ',')) {
-            $trimmed = $token.Trim()
-            $idMatch = [regex]::Match($trimmed, '^BL-(?<Start>[0-9]{3})(?:[–-]BL-(?<End>[0-9]{3}))?$')
-            if (-not $idMatch.Success) {
-                $findings.Add(('Malformed {0} reference: {1}' -f $placement.Label, $trimmed))
-                continue
-            }
-            $start = [int]$idMatch.Groups['Start'].Value
-            $end = if ($idMatch.Groups['End'].Success) { [int]$idMatch.Groups['End'].Value } else { $start }
-            if ($end -lt $start) {
-                $findings.Add(('Descending {0} range: {1}' -f $placement.Label, $trimmed))
-                continue
-            }
-            for ($number = $start; $number -le $end; $number++) {
-                $id = 'BL-{0:D3}' -f $number
-                if (-not $backlogById.ContainsKey($id)) { $findings.Add(('Missing canonical item for {0}: {1}' -f $placement.Label, $id)) }
-                if ($placement.Label -ceq 'release-unassigned') {
-                    if (-not $unassignedIds.Add($id)) { $findings.Add('Duplicate release-unassigned reference: {0}' -f $id) }
-                    if ($scheduledIds.Contains($id)) { $findings.Add('Release-unassigned item already has a sprint: {0}' -f $id) }
-                }
-                else {
-                    [void]$scheduledIds.Add($id)
-                }
-            }
-        }
-    }
+    foreach ($id in $unknown) { $findings.Add('Unknown backlog reference: {0}' -f $id) }
     [pscustomobject]@{
         Passed = $findings.Count -eq 0
         Findings = [string[]]$findings
         BacklogCount = $backlogRows.Count
-        SprintCount = $sprintRows.Count
-        UnassignedCount = $unassignedIds.Count
         BacklogIds = [string[]]@($backlogById.Keys)
-        SprintIds = [string[]]@($sprintIds)
     }
 }
 
@@ -445,17 +401,8 @@ $bl344ContradictoryStatusCount = [regex]::Matches(
     $backlog,
     '(?i)\bBL-344\s+is\s+`?In Progress`?'
 ).Count
-$bl344CompletedSummaryCount = [regex]::Matches(
-    $backlog,
-    '(?i)\bBL-344\s+(?:is|are)\s+`?Completed`?'
-).Count
-Add-Check -Id 'BACKLOG-BL344-STATUS-PARITY' -Passed (
-    $bl344ContradictoryStatusCount -eq 0 -and
-    $bl344CompletedSummaryCount -gt 0
-) -Message (
-    'CompletedSummaryCount={0}; ContradictoryStatusCount={1}.' -f
-    $bl344CompletedSummaryCount,
-    $bl344ContradictoryStatusCount
+Add-Check -Id 'BACKLOG-BL344-STATUS-PARITY' -Passed ($bl344ContradictoryStatusCount -eq 0) -Message (
+    'ContradictoryStatusCount={0}.' -f $bl344ContradictoryStatusCount
 )
 $backlogHighest = Get-BacklogHighestIdentifier -BacklogText $backlog
 $backlogDiagnosticsJson = ConvertTo-Json -InputObject ([string[]]$backlogHighest.Diagnostics) -Compress
@@ -467,20 +414,15 @@ Add-Check -Id 'BACKLOG-HIGHEST' -Passed $backlogHighest.Passed -Message (
 )
 
 $statusModel = Test-HumanStatusModel -BacklogText $backlog
-Add-Check -Id 'BACKLOG-HUMAN-STATUS-AND-PLACEMENT' -Passed $statusModel.Passed -Message (
-    'BL={0}; Sprints={1}; Unassigned={2}; Findings={3}' -f
-    $statusModel.BacklogCount, $statusModel.SprintCount, $statusModel.UnassignedCount,
+Add-Check -Id 'BACKLOG-HUMAN-STATUS-AND-REFERENCES' -Passed $statusModel.Passed -Message (
+    'BL={0}; Findings={1}' -f $statusModel.BacklogCount,
     (ConvertTo-Json -InputObject ([string[]]$statusModel.Findings) -Compress)
 )
-$missingStableIds = [string[]]@(
-    @(1..362 | ForEach-Object { 'BL-{0:D3}' -f $_ } | Where-Object { $_ -cnotin $statusModel.BacklogIds }) +
-    @(41..61 | ForEach-Object { 'SPR-{0:D3}' -f $_ } | Where-Object { $_ -cnotin $statusModel.SprintIds })
-)
+$missingStableIds = [string[]]@(1..362 | ForEach-Object { 'BL-{0:D3}' -f $_ } | Where-Object { $_ -cnotin $statusModel.BacklogIds })
 Add-Check -Id 'BACKLOG-STABLE-IDS' -Passed ($missingStableIds.Count -eq 0) -Message (
     'Missing={0}.' -f (ConvertTo-Json -InputObject $missingStableIds -Compress)
 )
 
-$fixtureHeader = [string[]]@('| Release-unassigned workstream | Backlog IDs | Direction |', '|---|---|---|')
 $canonicalStatusCells = [ordered]@{
     Planned = '**Planned**'
     'In Progress' = '**In Progress**'
@@ -490,47 +432,41 @@ $canonicalStatusCells = [ordered]@{
     Superseded = 'Superseded'
 }
 foreach ($status in [string[]]@($canonicalStatusCells.Keys)) {
-    foreach ($kind in [string[]]@('BL', 'SPR')) {
-        $blStatus = if ($kind -eq 'BL') { $canonicalStatusCells[$status] } else { '**Planned**' }
-        $sprintStatus = if ($kind -eq 'SPR') { $canonicalStatusCells[$status] } else { '**Planned**' }
-        $fixture = ([string[]]@(('| BL-001 | {0} | Fixture | Scope |' -f $blStatus), ('| SPR-001 | {0} | BL-001 | Fixture |' -f $sprintStatus)) + $fixtureHeader) -join "`n"
-        $actual = Test-HumanStatusModel -BacklogText ($fixture + "`n")
-        Add-Check -Id ('STATUS-FIXTURE-ACCEPT-{0}-{1}' -f $kind, ($status -replace ' ', '-')) -Passed $actual.Passed -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
-    }
+    $fixture = '| BL-001 | {0} | Fixture | Scope |' -f $canonicalStatusCells[$status]
+    $actual = Test-HumanStatusModel -BacklogText $fixture
+    Add-Check -Id ('STATUS-FIXTURE-ACCEPT-BL-{0}' -f ($status -replace ' ', '-')) -Passed $actual.Passed -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
 }
 foreach ($status in [string[]]@('Planned', 'In Progress', 'Blocked', '**Completed**', '**Rejected**', '**Superseded**')) {
-    foreach ($kind in [string[]]@('BL', 'SPR')) {
-        $blStatus = if ($kind -eq 'BL') { $status } else { '**Planned**' }
-        $sprintStatus = if ($kind -eq 'SPR') { $status } else { '**Planned**' }
-        $fixture = ([string[]]@(('| BL-001 | {0} | Fixture | Scope |' -f $blStatus), ('| SPR-001 | {0} | BL-001 | Fixture |' -f $sprintStatus)) + $fixtureHeader) -join "`n"
-        $actual = Test-HumanStatusModel -BacklogText ($fixture + "`n")
-        $diagnosticPrefix = if ($kind -eq 'BL') { 'Invalid backlog status rendering: BL-001:' } else { 'Invalid sprint status rendering: SPR-001:' }
-        $specificFinding = [string[]]@($actual.Findings | Where-Object { $_.StartsWith($diagnosticPrefix, [System.StringComparison]::Ordinal) })
-        Add-Check -Id ('STATUS-FIXTURE-REJECT-RENDERING-{0}-{1}' -f $kind, ($status -replace '[^A-Za-z0-9]', '-')) -Passed (-not $actual.Passed -and $specificFinding.Count -eq 1) -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
-    }
+    $fixture = '| BL-001 | {0} | Fixture | Scope |' -f $status
+    $actual = Test-HumanStatusModel -BacklogText $fixture
+    $specific = @($actual.Findings | Where-Object { $_.StartsWith('Invalid backlog status rendering: BL-001:', [System.StringComparison]::Ordinal) })
+    Add-Check -Id ('STATUS-FIXTURE-REJECT-RENDERING-BL-{0}' -f ($status -replace '[^A-Za-z0-9]', '-')) -Passed (-not $actual.Passed -and $specific.Count -eq 1) -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
 }
 foreach ($status in [string[]]@('Ready', 'Done', 'Later', 'Unknown', 'Planned (Post-1.0)')) {
-    foreach ($kind in [string[]]@('BL', 'SPR')) {
-        $blStatus = if ($kind -eq 'BL') { $status } else { '**Planned**' }
-        $sprintStatus = if ($kind -eq 'SPR') { $status } else { '**Planned**' }
-        $fixture = ([string[]]@(('| BL-001 | {0} | Fixture | Scope |' -f $blStatus), ('| SPR-001 | {0} | BL-001 | Fixture |' -f $sprintStatus)) + $fixtureHeader) -join "`n"
-        $actual = Test-HumanStatusModel -BacklogText ($fixture + "`n")
-        $diagnosticPrefix = if ($kind -eq 'BL') { 'Invalid backlog status: BL-001:' } else { 'Invalid sprint status: SPR-001:' }
-        $specificFinding = [string[]]@($actual.Findings | Where-Object { $_.StartsWith($diagnosticPrefix, [System.StringComparison]::Ordinal) })
-        Add-Check -Id ('STATUS-FIXTURE-REJECT-{0}-{1}' -f $kind, ($status -replace '[^A-Za-z0-9]', '-')) -Passed (-not $actual.Passed -and $specificFinding.Count -eq 1) -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
-    }
+    $fixture = '| BL-001 | {0} | Fixture | Scope |' -f $status
+    $actual = Test-HumanStatusModel -BacklogText $fixture
+    $specific = @($actual.Findings | Where-Object { $_.StartsWith('Invalid backlog status: BL-001:', [System.StringComparison]::Ordinal) })
+    Add-Check -Id ('STATUS-FIXTURE-REJECT-BL-{0}' -f ($status -replace '[^A-Za-z0-9]', '-')) -Passed (-not $actual.Passed -and $specific.Count -eq 1) -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
 }
-$placementFixture = ([string[]]@('| BL-001 | **Planned** | Fixture | Scope |', '| BL-002 | **Planned** | Fixture | Scope |', '| SPR-001 | **Planned** | BL-001 | Fixture |') + $fixtureHeader) -join "`n"
-$poolRow = '| Future | BL-002 | Fixture |'
-$poolResult = Test-HumanStatusModel -BacklogText ($placementFixture + "`n" + $poolRow + "`n")
-Add-Check -Id 'STATUS-FIXTURE-ACCEPT-UNASSIGNED' -Passed ($poolResult.Passed -and $poolResult.UnassignedCount -eq 1) -Message (ConvertTo-Json -InputObject ([string[]]$poolResult.Findings) -Compress)
-$scheduledFixture = $placementFixture.Replace('| SPR-001 | **Planned** | BL-001 |', '| SPR-001 | **Planned** | BL-001–BL-002 |') + "`n"
-$scheduledResult = Test-HumanStatusModel -BacklogText $scheduledFixture
-Add-Check -Id 'STATUS-FIXTURE-ACCEPT-NEW-SPRINT-ASSIGNMENT' -Passed ($scheduledResult.Passed -and $scheduledResult.UnassignedCount -eq 0) -Message (ConvertTo-Json -InputObject ([string[]]$scheduledResult.Findings) -Compress)
-$overlapResult = Test-HumanStatusModel -BacklogText ($scheduledFixture + $poolRow + "`n")
-Add-Check -Id 'STATUS-FIXTURE-REJECT-PLACEMENT-OVERLAP' -Passed (-not $overlapResult.Passed -and 'Release-unassigned item already has a sprint: BL-002' -cin $overlapResult.Findings) -Message (ConvertTo-Json -InputObject ([string[]]$overlapResult.Findings) -Compress)
-$missingReferenceResult = Test-HumanStatusModel -BacklogText ($placementFixture + "`n" + $poolRow.Replace('BL-002', 'BL-003') + "`n")
-Add-Check -Id 'STATUS-FIXTURE-REJECT-MISSING-BL' -Passed (-not $missingReferenceResult.Passed -and 'Missing canonical item for release-unassigned: BL-003' -cin $missingReferenceResult.Findings) -Message (ConvertTo-Json -InputObject ([string[]]$missingReferenceResult.Findings) -Compress)
+
+$catalogFixture = @(
+    '| ID | Status | Task | Scope and acceptance notes |'
+    '|---|---|---|---|'
+    '| BL-001 | **Planned** | Open owner | Requires BL-002/003 and BL-002–BL-003. |'
+    '| BL-002 | Completed | Foundation | Scope |'
+    '| BL-003 | **Planned** | Open predecessor | Scope |'
+) -join [Environment]::NewLine
+$catalogCases = @(
+    @{ Id = 'ACCEPT-WITHOUT-EXECUTION-PLAN'; Text = $catalogFixture; Finding = $null }
+    @{ Id = 'REJECT-DUPLICATE'; Text = $catalogFixture.Replace('| BL-003 |', '| BL-002 |'); Finding = 'Duplicate backlog ID: BL-002' }
+    @{ Id = 'REJECT-UNKNOWN-REFERENCE'; Text = $catalogFixture.Replace('BL-002/003', 'BL-002/004'); Finding = 'Unknown backlog reference: BL-004' }
+    @{ Id = 'REJECT-DESCENDING-RANGE'; Text = $catalogFixture.Replace('BL-002–BL-003', 'BL-003–BL-002'); Finding = 'Descending backlog reference: BL-003–BL-002' }
+)
+foreach ($case in $catalogCases) {
+    $actual = Test-HumanStatusModel -BacklogText $case.Text
+    $passed = if ($null -eq $case.Finding) { $actual.Passed } else { -not $actual.Passed -and $case.Finding -cin $actual.Findings }
+    Add-Check -Id ('BACKLOG-FIXTURE-{0}' -f $case.Id) -Passed $passed -Message (ConvertTo-Json -InputObject ([string[]]$actual.Findings) -Compress)
+}
 
 $readme = [string]$documents['README.md']
 $architecture = [string]$documents['docs/architecture.md']
@@ -795,7 +731,6 @@ $result = [pscustomobject]@{
     computedHighestAssignedBacklogIdentifier = $backlogHighest.ComputedHighestAssignedBacklogIdentifier
     declaredHighestAssignedBacklogIdentifier = $backlogHighest.DeclaredHighestAssignedBacklogIdentifier
     bl344ContradictoryStatusCount             = $bl344ContradictoryStatusCount
-    bl344CompletedSummaryCount                = $bl344CompletedSummaryCount
     humanStatusModel                          = $statusModel
     privateActiveHostPathCount                = $privateActiveHostPathCount
     privateHostPathFindings                   = [object[]]$privateHostPathFindings

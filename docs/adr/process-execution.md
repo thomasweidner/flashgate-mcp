@@ -31,8 +31,8 @@ executable identity and effective platform controls. Interactive shells
 require a separate future decision.
 
 The [staged activation contract](../planning/implementation-contract.md#managed-process-activation)
-keeps the SPR-056 foundations non-launching. BL-151 integrates the native
-launcher in SPR-057 with effective BL-163 policy and native security and
+keeps the Managed Process foundations non-launching. BL-151 integrates the native
+launcher with effective BL-163 policy and native security and
 lifecycle evidence before enabling public routes.
 
 ## Rationale

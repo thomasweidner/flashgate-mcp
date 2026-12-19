@@ -45,7 +45,7 @@ Local validation builds may be dirty and report `Modified: true`.
 Perform a project-wide consistency audit before each new regular release or
 prerelease. The audit may also run during normal development.
 
-- **Backlog:** Review all items regardless of status, sprint or release
+- **Backlog:** Review all items regardless of status or release
   placement. Derive applicable obligations from completed work and verify
   concrete acceptance in every affected open item.
 - **Implementation:** Check the actual code, shared components, security

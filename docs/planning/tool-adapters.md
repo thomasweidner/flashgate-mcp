@@ -15,7 +15,7 @@ FlashGate expands host functionality only when the result remains consistent wit
 - optional adapters add implementation capability, not authorization authority;
 - no mandatory interpreter runtime, remote listener, implicit elevation, or arbitrary plugin loading.
 
-The implemented baseline has eight filesystem operations and two named-root discovery tools. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog records sprint and optional release placement independently of owner status. Release-unassigned capabilities keep their technical and activation gates.
+The implemented baseline has eight filesystem operations and two named-root discovery tools. Future names below are accepted target names under their canonical backlog owners and remain absent from `tools/list` until implemented and authorized by the effective profile. The backlog records task acceptance and status. The release scope owns version requirements. Release-unassigned capabilities keep their technical and activation gates.
 
 ## 2. Public naming contract
 
@@ -409,8 +409,8 @@ Backlog applicability: BL-119–BL-152, BL-353.
 `start_process(command_id, typed_args)` and `run_command(command_id, typed_args)` use the same Managed Process / Typed Command engine. `run_command` is only the synchronous wrapper; FlashGate has no second arbitrary execution engine.
 
 The [staged activation contract](implementation-contract.md#managed-process-activation)
-keeps SPR-056 non-launching. BL-151 owns productive native launch and
-activation of the dependent managed-child routes in SPR-057. Those routes
+keeps the foundation work non-launching. BL-151 owns productive native launch and
+activation of the dependent managed-child routes. Those routes
 remain unavailable to direct calls and absent from the effective catalog
 until the applicable controls and activation evidence pass.
 
@@ -425,7 +425,7 @@ Only commands available to the effective profile/capability context are exposed.
 
 ### 6.3 System information
 
-Backlog applicability: BL-153–BL-158.
+Backlog applicability: BL-062 and BL-153–BL-158.
 
 The canonical planned public name is `get_system_info`, not `system_info`. Related V1 candidates remain `get_disk_usage` and `get_environment_info` with strict field allowlists/redaction.
 
@@ -956,7 +956,7 @@ narrower gate. All planned platform availability remains subject to proof.
 | Managed process | `stop_external_process` | BL-127 | Unassigned / CANDIDATE | High-risk external PID control / O | [Acceptance](#bl-220-managed-execution) |
 | Typed execution | `run_command` | BL-143 | 1.0 / PLANNED | Typed command execution over managed process / O | [Acceptance](#bl-220-managed-execution) |
 | System | `get_system_info` | BL-153 | 1.0 / PLANNED | Allowlisted system read / O | [Acceptance](#bl-220-system-and-platform) |
-| System | `get_disk_usage` | BL-154 | 1.0 / PLANNED | Scoped system read using BL-062 / O | [Acceptance](#bl-220-system-and-platform) |
+| System | `get_disk_usage` | BL-154 | 1.0 / PLANNED | Authorized root-scoped capacity from BL-062 / O | [Acceptance](#bl-220-system-and-platform) |
 | System | `get_environment_info` | BL-155 | 1.0 / PLANNED | Allowlisted and redacted system read / O | [Acceptance](#bl-220-system-and-platform) |
 | Network | `get_network_info`, `list_network_connections` | BL-158 | Unassigned / CANDIDATE | Network observation / O | [Acceptance](#bl-220-system-and-platform) |
 | Network | `resolve_host`, `test_tcp_connection` | BL-158 | Unassigned / CANDIDATE | Explicit bounded network probe / O | [Acceptance](#bl-220-system-and-platform) |
@@ -1026,7 +1026,7 @@ Public tool names and schemas belong to BL-373's later implementation planning.
   interfaces. BL-102/107 own the root/link retrofit, with BL-066 native tests.
 - Windows/Linux process APIs (BL-134) and execution isolation (BL-146/147).
 - Windows ReadDirectoryChangesW-class / Linux inotify-class watch (BL-347).
-- Windows/Linux system information (BL-062, BL-153–157) and network (BL-158).
+- Windows/Linux system information (BL-062, BL-153–BL-157) and network (BL-158).
 - Windows Event Log / Linux journald (BL-356).
 - Windows SCM / Linux systemd service control of other services (BL-357).
 - Windows Task Scheduler / Linux systemd timers (BL-358).
@@ -1270,6 +1270,22 @@ service control and scheduling, verify actual callbacks and deferred
 execution effects under the effective identity, including returned data and
 diagnostics that can disclose the source. Enforce protection again
 at execution when earlier validation cannot bind the object.
+
+#### BL-154 public disk usage
+
+BL-154 owns discovery, dispatch, result projection and activation acceptance
+for the versioned `get_disk_usage` tool. Reuse the [BL-062 native capacity
+operation](implementation-contract.md#bl-062-scoped-native-disk-usage) and
+its typed selector, proved scope and audited outcome. Use the same backend
+eligibility at discovery and dispatch. A granted operation authorizes only
+the selected scope.
+
+Verify the O-class catalog and schema delta, complete framed limits,
+semantic workflow, result units and disclosure, and end-to-end wire and
+latency budgets. Consume the BL-062 native-query and scope evidence in
+that workload. Qualify any scoped diagnostic projection under separate
+authorization. Test the effective instructions and portable storage
+guidance for eligible scopes, absent volumes and denied disclosure.
 
 <a id="adapter-acceptance-host-and-transport"></a>
 <a id="bl-220-host-and-transport"></a>
@@ -1578,7 +1594,7 @@ No general cross-root, directory copy or copy-delete fallback. Same-root restric
 
 ### F09
 
-Owners BL-061, BL-062, BL-154. Directory-size and root-scoped disk-usage routes separately
+Public guidance owners BL-061 and BL-154. Directory-size and root-scoped disk-usage routes separately
 
 > Use the bounded size operation for directory content and the scoped disk-usage operation for capacity; they answer different questions. Treat limits and partial scans as incomplete rather than exact totals.
 

@@ -8,6 +8,110 @@ import (
 	"testing"
 )
 
+func TestDiskUsageBindsImplementationAndPublicOwners(t *testing.T) {
+	const familyLink = "[Adapter acceptance](docs/planning/tool-adapters.md#bl-220-system-and-platform)"
+	const implementation = "| BL-062 | **Planned** | Native usage | " + diskUsageProjectionLink + ". " + familyLink + ". |\n"
+	const projection = "| BL-154 | **Planned** | Public usage | " + diskUsageImplementationLink + ". " + familyLink + ". |\n"
+	const inventory = "| System | `get_disk_usage` | BL-154 | 1.0 / PLANNED | Scoped / O | [Acceptance](#bl-220-system-and-platform) |\n"
+
+	plan, backlog := adapterFixture(inventory, map[string]string{"system-and-platform": "BL-062, BL-154"}, implementation+projection)
+	if issues := checkAdapterBindings(plan, backlog); len(issues) != 0 {
+		t.Fatalf("planned implementation and projection rejected: %+v", issues)
+	}
+	completed := strings.ReplaceAll(backlog, "| **Planned** |", "| Completed |")
+	activated := strings.Replace(plan, "1.0 / PLANNED", "1.0 / IMPLEMENTED", 1)
+	if issues := checkAdapterBindings(activated, completed); len(issues) != 0 {
+		t.Fatalf("completed implementation and projection rejected: %+v", issues)
+	}
+
+	for _, test := range []struct {
+		name, plan, backlog, detail string
+	}{
+		{"inactive implementation", plan, strings.Replace(backlog, "| **Planned** |", "| Rejected |", 1), "distinct eligible BL-062"},
+		{"inactive projection", plan, strings.Replace(backlog, "| BL-154 | **Planned** |", "| BL-154 | Superseded |", 1), "distinct eligible BL-062"},
+		{"missing implementation", plan, strings.Replace(backlog, implementation, "", 1), "distinct eligible BL-062"},
+		{"duplicate projection", plan, backlog + projection, "distinct eligible BL-062"},
+		{"missing public contract", plan, strings.Replace(backlog, diskUsageProjectionLink, "BL-154 handles projection", 1), "BL-062 must link once"},
+		{"conflicting public contract", plan, strings.Replace(backlog, diskUsageProjectionLink, diskUsageProjectionLink+" [Public projection owner BL-155](other.md)", 1), "BL-062 must link once"},
+		{"wrong implementation contract", plan, strings.Replace(backlog, diskUsageImplementationLink, "[Implementation owner BL-062](other.md)", 1), "BL-154 must link once"},
+		{"missing implementation link", plan, strings.Replace(backlog, diskUsageImplementationLink, "", 1), "BL-154 must link once"},
+		{"wrong inventory owner", strings.Replace(plan, "| BL-154 |", "| BL-062 |", 1), backlog, "one get_disk_usage entry owned by BL-154"},
+		{"missing public row", strings.Replace(plan, "`get_disk_usage`", "`another_tool`", 1), backlog, "one get_disk_usage entry owned by BL-154"},
+		{"duplicate public row", strings.Replace(plan, inventory, inventory+inventory, 1), backlog, "one get_disk_usage entry owned by BL-154"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, issue := range checkAdapterBindings(test.plan, test.backlog) {
+				if strings.Contains(issue.Detail, test.detail) {
+					return
+				}
+			}
+			t.Fatalf("missing ownership finding: %s", test.detail)
+		})
+	}
+}
+
+func TestDiskUsageOwnersKeepAcceptanceConsumers(t *testing.T) {
+	const implementation = "| BL-062 | Planned | Native usage |" +
+		" **BL-317 DIRECT_CONSUMER.** Reuse the independent native volume observation. Positive: accept the exact authorized totals. Negative: reject an unrelated volume observation. Gate: native usage boundary tests." +
+		" **BL-323 DIRECT_CONSUMER.** Scenario: Measure authorized native capacity. Evidence: Compare independent volume totals. Budget: Bound native query time and query count. Positive: Exact totals are returned. Negative: Wrong volume results fail. Gate: Native scoped workload tests." +
+		" **BL-380 NOT_APPLICABLE.** Reason: The native operation supplies facts to the separately owned public diagnostic projection." +
+		" **BL-216 NOT_APPLICABLE.** Reason: Public instructions are qualified by the adapter that consumes native totals." +
+		" **BL-350 not applicable.** Reason: The public projection owns the platform and storage guidance. |\n"
+	const projection = "| BL-154 | Planned | Public usage |" +
+		" **BL-317 DIRECT_CONSUMER.** Reuse independent native facts for the admitted response. Positive: return the admitted usage. Negative: reject a response for a different scope. Gate: scoped projection workflow tests." +
+		" **BL-323 DIRECT_CONSUMER.** Scenario: Measure the admitted public capacity query. Evidence: Compare the response against independent native facts. Budget: Bound wire bytes and end-to-end latency. Positive: Public totals match the exact authorized volume. Negative: Unrelated capacity disclosure fails. Gate: Scoped public workload tests." +
+		" **BL-380 INDIRECT_CONSUMER.** Reuse the bounded and authorized capacity observations. Positive: eligible roots report exact totals. Negative: denied roots reveal nothing. Gate: native scoped readiness tests. Diagnostic workloads: disk-usage:scoped-readiness." +
+		" **BL-216 DIRECT_CONSUMER.** Reuse the effective root-scoped instruction contract. Positive: describe admitted volume totals. Negative: hide unauthorized capacity output. Gate: scoped instruction parity tests." +
+		" **BL-350 acceptance.** Update the platform and storage reference. Positive: show authorized native usage. Negative: exclude foreign volume observations. Gate: native usage guidance tests. |\n"
+	const workflow = "| BL-317 | Completed | Workflow | **BL-317 FOUNDATION.** [Contract](implementation-contract.md#bl-317-workflow-semantics). |\n"
+	const benchmark = "| BL-323 | Completed | Benchmark | **BL-323 FOUNDATION.** [Contract](implementation-contract.md#bl-323-benchmark-coverage). |\n"
+	const diagnostics = "| BL-380 | Completed | Diagnostics | **BL-380 FOUNDATION.** [Contract](implementation-contract.md#bl-380-shared-runtime-diagnostics). |\n"
+	const instructions = "| BL-216 | Completed | Instructions | **BL-216 FOUNDATION.** [Contract](implementation-contract.md#bl-216-server-instructions). |\n"
+	const skill = "| BL-350 | Completed | Skill | **BL-350 foundation.** [Contract](implementation-contract.md#bl-350-agent-skill-and-offline-management). |\n"
+	proofs := []benchmarkOwnerAdmission{{Owner: "BL-380", Target: runtime.GOOS, Proof: diagnosticProofBinding,
+		Workloads: []string{"check:passive", "check:files"}, Executions: []benchmarkExecution{{Test: "TestBL380Coverage"}, {Test: "TestBL380Budget"}}}}
+
+	checks := []struct {
+		marker string
+		run    func(string) []finding
+	}{
+		{"BL-317", func(rows string) []finding {
+			return checkWorkflowAcceptance(workflow+rows, "### BL-317 workflow semantics\n", "implementation-contract.md"+workflowFoundationAnchor)
+		}},
+		{"BL-323", func(rows string) []finding {
+			return checkBenchmarkAcceptance(benchmark+rows, "### BL-323 benchmark coverage\n", "implementation-contract.md"+benchmarkFoundationAnchor, "", benchmarkAcceptanceEvidence{})
+		}},
+		{"BL-380", func(rows string) []finding {
+			return checkDiagnosticAcceptance(diagnostics+rows, "### BL-380 shared runtime diagnostics\n", "**Diagnostic consumers** BL-154\n", "", proofs)
+		}},
+		{"BL-216", func(rows string) []finding {
+			return checkInstructionAcceptance(instructions+rows, "### BL-216 server instructions\n", "implementation-contract.md"+instructionFoundationAnchor)
+		}},
+		{"BL-350", func(rows string) []finding {
+			return checkSkillAcceptance(skill + rows)
+		}},
+	}
+	for _, check := range checks {
+		t.Run(check.marker, func(t *testing.T) {
+			if issues := check.run(implementation + projection); len(issues) != 0 {
+				t.Fatalf("complete acceptance rejected: %+v", issues)
+			}
+			marker := "**" + check.marker + " "
+			if issues := check.run(strings.Replace(implementation, marker, "**Missing ", 1) + projection); len(issues) == 0 {
+				t.Fatal("missing native-owner disposition passed")
+			}
+			if issues := check.run(implementation + strings.Replace(projection, marker, "**Missing ", 1)); len(issues) == 0 {
+				t.Fatal("missing public-owner disposition passed")
+			}
+		})
+	}
+	const activated = adapterInventoryStart + "\n| System | `get_disk_usage` | BL-154 | 1.0 / IMPLEMENTED | Scoped / O | — |\n" + adapterInventoryEnd
+	if issues := checkBenchmarkAcceptance(benchmark+implementation+projection, "### BL-323 benchmark coverage\n",
+		"implementation-contract.md"+benchmarkFoundationAnchor, activated, benchmarkAcceptanceEvidence{}); len(issues) == 0 {
+		t.Fatal("the activated public owner passed without benchmark proof")
+	}
+}
+
 func TestWorkflowAcceptanceFindsNewIncompleteOwners(t *testing.T) {
 	const implementation = "### BL-317 workflow semantics\n"
 	const trace = "[Foundation](implementation-contract.md#bl-317-workflow-semantics)\n"

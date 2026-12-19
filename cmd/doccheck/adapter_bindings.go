@@ -244,6 +244,34 @@ func launchReceipt(acceptance string) (map[string]bool, error) {
 	return donors, nil
 }
 
+const (
+	diskUsageImplementationLink = "[Implementation owner BL-062](docs/planning/implementation-contract.md#bl-062-scoped-native-disk-usage)"
+	diskUsageProjectionLink     = "[Public projection owner BL-154](docs/planning/tool-adapters.md#bl-154-public-disk-usage)"
+)
+
+func checkDiskUsageOwners(owners map[string]adapterOwner, duplicate map[string]bool, publicOwner string, entries int) string {
+	const implementation, projection = "BL-062", "BL-154"
+	native, public := owners[implementation], owners[projection]
+	if entries == 0 && native.line == 0 && public.line == 0 {
+		return ""
+	}
+	switch {
+	case duplicate[implementation] || duplicate[projection] ||
+		(!native.active() && native.status != "Completed") ||
+		(!public.active() && public.status != "Completed"):
+		return "Scoped disk usage requires distinct eligible BL-062 implementation and BL-154 projection owners."
+	case entries != 1 || publicOwner != projection:
+		return "Scoped disk usage requires exactly one get_disk_usage entry owned by BL-154."
+	case strings.Count(native.acceptance, "[Public projection owner ") != 1 ||
+		!strings.Contains(native.acceptance, diskUsageProjectionLink):
+		return "BL-062 must link once to the BL-154 public projection contract."
+	case strings.Count(public.acceptance, "[Implementation owner ") != 1 ||
+		!strings.Contains(public.acceptance, diskUsageImplementationLink):
+		return "BL-154 must link once to the BL-062 native implementation contract."
+	}
+	return ""
+}
+
 // The inventory declares the applicable policy for the public surface.
 // Compare that classification with the independently declared owner scope.
 func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner, duplicate map[string]bool, expected, familyLinks map[string]string) []finding {
@@ -254,6 +282,7 @@ func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner,
 	inInventory := false
 	starts, ends, rowCount := 0, 0, 0
 	names := map[string]bool{}
+	diskUsageOwner, diskUsageEntries := "", 0
 	for i, line := range lines {
 		switch line {
 		case adapterInventoryStart:
@@ -280,8 +309,12 @@ func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner,
 			add(i+1, "Invalid public tool inventory row.")
 			continue
 		}
+		id, activationID, staged := strings.Cut(strings.TrimSpace(fields[3]), " / activation ")
 		for _, name := range strings.Split(strings.TrimSpace(fields[2]), ", ") {
 			match := publicToolName.FindStringSubmatch(name)
+			if match != nil && match[1] == "get_disk_usage" {
+				diskUsageOwner, diskUsageEntries = id, diskUsageEntries+1
+			}
 			if match == nil {
 				add(i+1, "Invalid public tool name in inventory: "+name)
 			} else if names[match[1]] {
@@ -290,7 +323,6 @@ func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner,
 				names[match[1]] = true
 			}
 		}
-		id, activationID, staged := strings.Cut(strings.TrimSpace(fields[3]), " / activation ")
 		owner, exists := owners[id]
 		if !exists || duplicate[id] {
 			add(i+1, "Public tool family needs exactly one canonical backlog owner: "+id)
@@ -349,6 +381,9 @@ func checkPublicAdapterInventory(lines []string, owners map[string]adapterOwner,
 	}
 	if starts != 1 || ends != 1 || inInventory || rowCount == 0 {
 		add(0, "Exactly one complete public tool inventory must be present.")
+	}
+	if reason := checkDiskUsageOwners(owners, duplicate, diskUsageOwner, diskUsageEntries); reason != "" {
+		add(0, reason)
 	}
 	return findings
 }
