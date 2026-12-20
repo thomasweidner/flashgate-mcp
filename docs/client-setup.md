@@ -7,7 +7,10 @@ The configuration and tool examples describe the current source checkout.
 For the public v0.4.0 package, use the
 [v0.4.0 quickstart](../README.md#configure-the-v040-data-root) and its
 [versioned setup reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract).
-The verification and extraction blocks below work with the public archives.
+For another published version, select its platform archive and `SHA256SUMS`
+from the same release. Substitute that archive's filename in the verification
+and extraction example. Keep the executable path printed by the block and
+check that `--version` reports the version in the selected archive's name.
 
 ![Verify the selected release archive, configure a small read-only root, connect a local STDIO client, then list the root and read a file.](../assets/diagrams/first-session.svg)
 
