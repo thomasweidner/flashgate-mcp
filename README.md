@@ -44,6 +44,10 @@ responses keep tool calls focused on the data they need.
 > documentation for your installed version when configuring FlashGate or
 > calling its tools.
 
+The v0.5.0 archives include this README. Use the
+[v0.5.0 documentation tree](https://github.com/thomasweidner/flashgate-mcp/tree/v0.5.0/docs)
+for the matching client setup and migration guide.
+
 ## Contents
 
 - [Download and verify](#download-and-verify)

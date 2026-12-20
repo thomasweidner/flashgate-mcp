@@ -10,6 +10,21 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+The planned release date is 2026-12-23 (Europe/Vienna).
+
+### Availability
+
+- Production supports MCP `2025-11-25` over direct local STDIO. MCP
+  `2026-07-28` remains disabled. Service, proxy and auto modes remain
+  unavailable.
+- The default read profile exposes five tools. Explicitly authorized write
+  profiles can expose up to ten tools, subject to effective grants, root
+  access and exclusions.
+- Windows and Linux x64 are Stable. Windows and Linux ARM64 are Preview.
+  The four platform archives are unsigned and share one `SHA256SUMS` file.
+
 ### Added
 
 - Embed one portable FlashGate agent skill with an optional offline CLI for
@@ -17,7 +32,6 @@ the intended release date. Publication evidence is separate.
 
 - Return profile-specific server instructions in MCP `2025-11-25` initialization.
   The instructions follow the effective catalog and its operation exclusions.
-  The stateless discovery equivalent is covered by the existing candidate tests.
 
 - Add optional profile exclusions for whole tools and special operations
   such as overwrite and recursive deletion. Discovery and execution use
@@ -39,8 +53,7 @@ the intended release date. Publication evidence is separate.
 ### Changed
 
 - Accept explicit `--mode stdio` through the same entry as the existing
-  no-argument launch. Define the shared `service <verb>` grammar for later
-  native service activation.
+  no-argument launch.
 
 - Bind the published benchmark inventory and backlog acceptance to executable
   workflow, conformance and wire sources, with doccheck drift checks for
@@ -57,13 +70,16 @@ the intended release date. Publication evidence is separate.
 
 - Refresh public documentation with direct release downloads, built-in Windows and Linux verification and extraction, local STDIO client examples, and diagrams for current behavior and planned architecture.
 - Support explicitly authorized regular releases before Version 1.0 through the existing verified publisher. Retain the separate prerelease channel, five-asset delivery and one-shot readback gates.
-- Plan accepted backlog work by priority and dependencies, with sprint placement independent of the Version 1.0 milestone and optional release assignment.
+- Consolidate planning in the backlog, remove obsolete active sprint planning,
+  and preserve the separate Version 1.0 release requirements.
 - Clarify all ten MCP tool definitions and validate both exposed catalogs with the official offline TDQS 1.2 lint.
+- Use change-aware local validation and split hosted product checks by purpose.
+  Release freezes continue to require the full native candidate matrix.
 
 ### Fixed
 
 - Report `invalid_profile` from the passive `flashgate-mcp check` when
-  STDIO startup would reject the effective profile or tool catalog.
+  STDIO startup would reject the effective profile or tool catalog (#418).
 - Reduce repeated Windows directory-entry path resolution while preserving
   native identity checks and complete listing results.
 - Route the v0.4.0 quickstart to its matching configuration and tool
