@@ -17,12 +17,8 @@ type Capabilities struct {
 	Extensions map[string]any `json:"extensions,omitempty"`
 }
 
-// Result describes revisions selectable through the stateless entry path.
-// The handshake-based 2025-11-25 path is never a modern follow-up selection.
+// Result describes the revisions supported by the endpoint. Legacy requests
+// still use their own handshake and cannot select it with modern metadata.
 func Result(policy revision.Policy) DiscoverResult {
-	versions := []string{}
-	if policy.Enabled(revision.Stateless) {
-		versions = append(versions, revision.Stateless)
-	}
-	return DiscoverResult{SupportedVersions: versions, Capabilities: Capabilities{}}
+	return DiscoverResult{SupportedVersions: policy.Supported(), Capabilities: Capabilities{}}
 }

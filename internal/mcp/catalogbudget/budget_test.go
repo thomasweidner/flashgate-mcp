@@ -2,9 +2,53 @@ package catalogbudget
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestPlannedCatalogCapacityCountsWholeComposition(t *testing.T) {
+	for _, capacity := range []struct {
+		name        string
+		tools       uint64
+		schemaBytes uint64
+		frameBytes  uint64
+	}{
+		{"Version 1.0 opt-in", 48, 48 * 1024, 96 * 1024},
+		{"extended opt-in", 128, 128 * 1024, 256 * 1024},
+	} {
+		t.Run(capacity.name, func(t *testing.T) {
+			limits := Limits{
+				MaxTools: capacity.tools, MaxNameBytes: capacity.tools * 32,
+				MaxTitleBytes: capacity.tools * 64, MaxDescriptionBytes: capacity.tools * 256,
+				MaxInputSchemaBytes: capacity.schemaBytes, MaxOutputSchemaBytes: capacity.schemaBytes,
+			}
+			// Two synthetic families contribute to one catalog allowance.
+			tools := make([]json.RawMessage, capacity.tools+1)
+			for i := range tools {
+				tools[i] = json.RawMessage(fmt.Sprintf(`{"name":"fixture_%s_%03d","description":"escaped <é>","inputSchema":{"type":"object"},"outputSchema":{"type":"object"}}`,
+					[]string{"a", "b"}[i%2], i))
+			}
+			for _, count := range []uint64{capacity.tools - 1, capacity.tools, capacity.tools + 1} {
+				catalog, err := json.Marshal(map[string][]json.RawMessage{"tools": tools[:count]})
+				if err != nil {
+					t.Fatal(err)
+				}
+				frame := `{"jsonrpc":"2.0","id":1,"result":` + string(catalog) + "}\n"
+				if uint64(len(frame)) >= capacity.frameBytes {
+					t.Fatal("synthetic tool count fixture is also over the frame limit")
+				}
+				actual, err := Check(catalog, limits)
+				if count <= capacity.tools && (err != nil || actual.MaxTools != count) {
+					t.Fatalf("%d tools within the effective limit failed: %v", count, err)
+				}
+				if count > capacity.tools && (err == nil || !strings.Contains(err.Error(), "tool count")) {
+					t.Fatalf("family composition exceeded the catalog allowance: %v", err)
+				}
+			}
+		})
+	}
+}
 
 func TestCheckCatalogUsesSerializedBytes(t *testing.T) {
 	t.Parallel()

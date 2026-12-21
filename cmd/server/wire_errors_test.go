@@ -211,12 +211,12 @@ func wireRPCErrors(base benchmark.WireIdentity, cases map[string]mcpToolCase) []
 	unsupported := wireRPCError(base, "tools/list", "unsupported-revision", "", "")
 	if base.Revision == revision.Stateless {
 		unsupported.request = strings.Replace(mcpRequest("tools/list", "{}", revision.Stateless), revision.Stateless, "2030-01-01", 1)
-		unsupported.want = json.RawMessage(`{"code":-32022,"message":"unsupported protocol version","data":{"requested":"2030-01-01","supported":["2026-07-28"]}}`)
+		unsupported.want = json.RawMessage(`{"code":-32022,"message":"unsupported protocol version","data":{"requested":"2030-01-01","supported":["2025-11-25","2026-07-28"]}}`)
 		plan = append(plan, wireRPCError(base, "ping", "unavailable-method", "{}", wireMethodNotFound))
 	} else {
-		unsupported.request = mcpRequest("tools/list", "{}", revision.Stateless)
-		unsupported.want = json.RawMessage(`{"code":-32022,"message":"unsupported protocol version","data":{"requested":"2026-07-28","supported":[]}}`)
-		plan = append(plan, wireRPCError(base, "server/discover", "unavailable-method", "{}", wireMethodNotFound))
+		unsupported.request = strings.Replace(mcpRequest("tools/list", "{}", revision.Stateless), revision.Stateless, "2025-11-25", 1)
+		unsupported.want = json.RawMessage(`{"code":-32022,"message":"unsupported protocol version","data":{"requested":"2025-11-25","supported":["2025-11-25","2026-07-28"]}}`)
+		plan = append(plan, wireRPCError(base, "server/discover", "missing-modern-metadata", "{}", wireInvalidParams))
 	}
 	plan = append(plan, unsupported)
 

@@ -109,15 +109,23 @@ func IsNull(raw json.RawMessage) bool {
 	return bytes.Equal(raw, []byte("null"))
 }
 
-// ParseToolCall binds the exact required name and optional argument object.
-func ParseToolCall(fields map[string]json.RawMessage) (string, json.RawMessage, *Error) {
+// ValidateInlineRequest rejects execution state unsupported by an inline route.
+func ValidateInlineRequest(fields map[string]json.RawMessage) *Error {
 	// Legacy task augmentation and stateless multi-round-trip continuations
 	// both require features this adapter does not implement. Reject the
 	// reserved parameters on presence, even when null or from another revision.
 	for _, key := range [...]string{"task", "requestState", "inputResponses"} {
 		if _, present := fields[key]; present {
-			return "", nil, InvalidParams()
+			return InvalidParams()
 		}
+	}
+	return nil
+}
+
+// ParseToolCall binds the exact required name and optional argument object.
+func ParseToolCall(fields map[string]json.RawMessage) (string, json.RawMessage, *Error) {
+	if err := ValidateInlineRequest(fields); err != nil {
+		return "", nil, err
 	}
 	name, ok := strictjson.String(fields["name"])
 	if !ok || strings.TrimSpace(name) == "" {

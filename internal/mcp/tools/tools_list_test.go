@@ -5,8 +5,24 @@ import (
 	"testing"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
+
+func TestDirectModernListRejectsUnsupportedExecutionState(t *testing.T) {
+	handler := NewListHandler(NewRegistry())
+	ctx := handlers.Context{Context: t.Context(), ProtocolVersion: revision.Stateless}
+	for _, params := range []json.RawMessage{
+		json.RawMessage(`{"task":null}`),
+		json.RawMessage(`{"requestState":{}}`),
+		json.RawMessage(`{"inputResponses":[]}`),
+	} {
+		result, rpcErr := handler.Handle(ctx, params)
+		if result != nil || rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams {
+			t.Fatalf("execution state returned %#v, %v", result, rpcErr)
+		}
+	}
+}
 
 func TestListHandlerReturnsRegisteredTools(t *testing.T) {
 	t.Parallel()

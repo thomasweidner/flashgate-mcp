@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -616,7 +617,11 @@ func runCheckWorkload(t testing.TB, source string, active bool) {
 		t.Fatalf("exit=%d, report bytes=%d, outcome=%+v", exit, len(raw), report)
 	}
 	observedRevision := strings.Join(report.Revisions, ",")
-	wantID := mcptest.OperationIdentity{Method: "check", Revision: "2025-11-25", Profile: "write",
+	expectedRevisions := "2025-11-25"
+	if runtime.GOARCH == "amd64" && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
+		expectedRevisions += ",2026-07-28"
+	}
+	wantID := mcptest.OperationIdentity{Method: "check", Revision: expectedRevisions, Profile: "write",
 		Transport: "cli", Route: "stdio", Backend: "current-process", Variant: checkWorkload(active)}
 	actualID := wantID
 	actualID.Revision, actualID.Route, actualID.Backend = observedRevision, string(report.Mode), string(report.Backend)

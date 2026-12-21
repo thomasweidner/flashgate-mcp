@@ -8,7 +8,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
 
-func TestDiscoverResultUsesOnlyStatelessEntryVersions(t *testing.T) {
+func TestDiscoverResultListsBothSupportedVersions(t *testing.T) {
 	policy := revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless)
 	result := Result(policy)
 	wire, err := json.Marshal(result)
@@ -23,8 +23,8 @@ func TestDiscoverResultUsesOnlyStatelessEntryVersions(t *testing.T) {
 		t.Fatalf("unexpected discovery fields: %s", wire)
 	}
 	var versions []string
-	if err := json.Unmarshal(fields["supportedVersions"], &versions); err != nil || len(versions) != 1 || versions[0] != revision.Stateless {
-		t.Fatalf("unexpected stateless versions: %s: %v", wire, err)
+	if err := json.Unmarshal(fields["supportedVersions"], &versions); err != nil || len(versions) != 2 || versions[0] != protocol.ProtocolVersion || versions[1] != revision.Stateless {
+		t.Fatalf("unexpected supported versions: %s: %v", wire, err)
 	}
 	var capabilities map[string]json.RawMessage
 	if err := json.Unmarshal(fields["capabilities"], &capabilities); err != nil || len(capabilities) != 1 || string(capabilities["tools"]) != `{}` || capabilities["extensions"] != nil {

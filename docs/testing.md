@@ -1012,11 +1012,13 @@ revision policy. See the [filesystem projection contract](adr/filesystem-abstrac
 ### MCP Compatibility Testing
 
 `internal/protocol` strictly decodes the
-[advertised revision matrix](mcp-protocol-matrix.json), rejects unknown or
-trailing JSON and unsupported entries, and checks parity with the implemented
-protocol constant. Focused `internal/mcp/initialize` tests cover the supported
+[advertised revision matrix](mcp-protocol-matrix.json), rejects unknown,
+duplicate, trailing or unsupported entries, and checks the exact platform and
+architecture targets against the direct STDIO revision policy. `cmd/server`
+checks its measured profile admission against the same matrix. Focused
+`internal/mcp/initialize` tests cover the supported
 proposal, an unsupported valid proposal that receives `2025-11-25`, and invalid
-params. `cmd/server` exercises both proposals and the unregistered
+params. `cmd/server` exercises both proposals and the modern
 `server/discover` method through the real JSON-RPC STDIO server path, including
 protocol-only stdout and exact current capabilities.
 
@@ -1026,13 +1028,21 @@ contracts; then pass the existing compatibility, conformance, schema, security,
 platform, and documentation gates. Only then add it to the advertised matrix.
 The matrix contains current support, not planned revisions.
 
-The production-enabled protocol remains MCP `2025-11-25`. DTO tests, the
-project-local decoder, unwrapped negative fixtures, and the wire tests
+Both direct STDIO revisions are covered. DTO tests, the project-local
+decoder, unwrapped negative fixtures, and the wire tests
 verify FlashGate's result subset. Successful results have a structured object
 and the blocks declared for their variant. Expected failures have
 `isError:true` and a single normalized error text block.
 
-The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
+The `2026-07-28` wire tests exercise direct STDIO discovery, per-request
+metadata, optional client info, response identity, supported version
+errors, private positive and zero freshness hints, and absent Tasks and
+subscriptions. Measure catalog field totals, tool count, escaped
+instructions, JSON-RPC overhead and the delimiter-inclusive frame using the
+effective profile. Check seeded fingerprint references independently of the
+runtime encoder and exercise current authorization after view changes.
+The BL-204 and BL-212 checks provide the native conformance and schema
+baselines. Official execution is tracked separately.
 
 ### Portable agent skill
 

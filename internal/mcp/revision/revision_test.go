@@ -72,8 +72,8 @@ func TestInspectRequiresValidPerRequestMetadata(t *testing.T) {
 	}
 }
 
-func TestUnsupportedContainsOnlyStatelessSelectableRevisions(t *testing.T) {
-	for _, policy := range []Policy{ProductionPolicy(), NewPolicy(protocol.ProtocolVersion, Stateless)} {
+func TestUnsupportedListsEnabledRevisions(t *testing.T) {
+	for _, policy := range []Policy{ProductionPolicy(), NewPolicy(protocol.ProtocolVersion)} {
 		for _, requested := range []string{"2025-11-25", "future", "draft-x", "2026-99-99"} {
 			rpcErr := Unsupported(requested, policy)
 			if rpcErr.Code != protocol.ErrUnsupportedProtocolVersion {
@@ -86,12 +86,12 @@ func TestUnsupportedContainsOnlyStatelessSelectableRevisions(t *testing.T) {
 			if err := json.Unmarshal(rpcErr.Data, &data); err != nil || data.Requested != requested {
 				t.Fatalf("unexpected unsupported data: %s: %v", rpcErr.Data, err)
 			}
-			want := 0
+			expected := []string{protocol.ProtocolVersion}
 			if policy.Enabled(Stateless) {
-				want = 1
+				expected = append(expected, Stateless)
 			}
-			if len(data.Supported) != want || (want == 1 && data.Supported[0] != Stateless) {
-				t.Fatalf("legacy revision leaked into stateless supported set: %s", rpcErr.Data)
+			if len(data.Supported) != len(expected) || strings.Join(data.Supported, ",") != strings.Join(expected, ",") {
+				t.Fatalf("incorrect supported revisions: %s", rpcErr.Data)
 			}
 		}
 	}
@@ -106,6 +106,18 @@ func TestCompleteDoesNotMutateDomainResult(t *testing.T) {
 	wire := result.(map[string]json.RawMessage)
 	if string(wire["resultType"]) != `"complete"` || string(wire["ttlMs"]) != `0` || string(wire["cacheScope"]) != `"private"` {
 		t.Fatalf("missing stateless fields: %#v", wire)
+	}
+}
+
+func TestDirectSTDIOPolicyIsPlatformBound(t *testing.T) {
+	for _, platform := range []string{"windows", "linux", "darwin"} {
+		for _, architecture := range []string{"amd64", "arm64"} {
+			policy := DirectSTDIOPolicy(platform, architecture)
+			modern := architecture == "amd64" && platform != "darwin"
+			if !policy.Enabled(protocol.ProtocolVersion) || policy.Enabled(Stateless) != modern {
+				t.Fatalf("unexpected revisions on %s/%s: %v", platform, architecture, policy.Supported())
+			}
+		}
 	}
 }
 
