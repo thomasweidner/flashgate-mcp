@@ -1,10 +1,15 @@
-param([switch]$ReadOnly)
+param(
+    [switch] $ReadOnly,
+    [string] $BinaryPath
+)
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot 'WindowsConfigFixture.ps1')
 
 $repoRoot = Resolve-Path "$PSScriptRoot\.."
-$binaryPath = Join-Path $repoRoot "build\flashgate-mcp.exe"
+if ([string]::IsNullOrWhiteSpace($BinaryPath)) {
+    $BinaryPath = Join-Path $repoRoot 'build\flashgate-mcp.exe'
+}
 $buildDir = Join-Path $repoRoot "build"
 [string]$stamp = "{0}-{1}" -f ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()), $PID
 $requestPath = Join-Path $buildDir "smoke-jsonrpc-$stamp-request.jsonl"

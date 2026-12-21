@@ -92,12 +92,21 @@ The verifier determines native eligibility. Windows uses the actual OS
 architecture even when the PowerShell process has a different architecture.
 Linux normalizes the controlled `uname -m` result. Nonmatching targets are
 automatically `SKIPPED`. Linux `--skip-execution` can only restrict eligible
-execution further. The current Linux archive validator passes that option for
-every ARM64 target, including on a matching host. A standalone Linux metadata
-check can run an ARM64 binary after successful static checks on a matching
-native host when execution is enabled. Current x64-hosted ARM64 evidence
-covers cross-build and static inspection and, in archive workflows, package
-verification.
+execution further. The archive validator runs the bounded CLI checks on a
+matching host and records a skip on a mismatched host. Hosted native archive
+jobs require affirmative runtime and help results and verify that the Go
+toolchain and runner match the target architecture.
+
+The [shared archive workflow](../.github/workflows/native-archives.yml)
+downloads the original uploaded archives for the exact source. Each matching
+host verifies the checksum and inventory, runs compact and verbose version
+and help, and exercises default and read-only MCP STDIO with the packaged
+executable. The aggregate binds the actual successful cases to version,
+source commit and time, runner and host, target, toolchain, run and attempt,
+and archive SHA-256. Missing, skipped or mismatched evidence fails the
+archive gate. The evidence is retained as Actions artifacts. Release
+acceptance and each platform's maturity follow the
+[promotion criteria](adr/product-metadata.md#stable-promotion).
 
 Every child process has a deterministic execution timeout and separate bounded
 stdout and stderr capture. Both streams are drained concurrently. Windows uses

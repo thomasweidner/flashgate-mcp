@@ -790,7 +790,9 @@ uses that boundary before Version 1.0 with the same verified assets and one-shot
 controls. BL-263 owns the separate Version 1.0 product gate.
 
 The BL-255 candidate lane reads root `VERSION`, runs the existing BL-248
-platform validators, reproduction comparison and archive leak scan, then binds
+platform validators, reproduction comparison and archive leak scan. Native
+archive jobs consume the four original archives on matching hosts and bind
+executed CLI and MCP checks to their exact bytes. The manifest job then binds
 four target records in a strict manifest. Each record links the original archive,
 sibling checksum and v2 leak report. It checks the report's two input digests
 against the original bytes. Local promotion copies those verified

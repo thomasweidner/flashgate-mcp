@@ -7,6 +7,12 @@ Use these operator checks alongside the
 Record visual inspection, static metadata inspection and native CLI results
 as separate checks.
 
+The [hosted metadata check](build-metadata.md#continuous-validation) runs
+the application metadata and CLI verification on each matching architecture.
+The [archive checks](artifact-verification.md#verification-layers) use the
+same checks on the packaged executable and bind results to its original
+archive. Record visual Explorer inspection separately when required.
+
 The automated standalone binary leak result uses the v1 report contract.
 For archive and checksum verification, use the v2 archive evidence and retain
 the native handoff identities from `native-summary.env`. The

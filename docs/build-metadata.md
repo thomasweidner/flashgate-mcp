@@ -313,20 +313,19 @@ checksum verification and extraction.
 
 ## Continuous validation
 
-The hosted Windows and Linux jobs use x64 `windows-latest` and `ubuntu-latest`
-runners. Metadata regression and the candidate and tagged build matrices target
-`windows/amd64`, `windows/arm64`, `linux/amd64` and `linux/arm64`. Each
-matrix job builds for its host OS. Its x64 target is native and its ARM64
-target is cross-built and statically inspected. Matching x64 binaries can
-exercise the bounded CLI checks under the
+Product and metadata CI use the
+[four native hosts](testing.md#native-platform-validation).
+Candidate and tagged builds retain the Windows and Linux x64 build runners
+and cross-build the ARM64 archives. Matching native archive jobs download
+and execute the already verified archives according to the
 [artifact verification contract](artifact-verification.md#verification-layers).
 
 | Workflow | Current work and evidence |
 |---|---|
-| [Product CI](../.github/workflows/ci.yml) | Native Windows and Linux x64 product validation including unit tests, coverage and JSON-RPC smokes, plus workflow, formatting, vet and lint checks. See [testing](testing.md#native-platform-validation). |
-| [Metadata regression](../.github/workflows/metadata-regression.yml) | On pushes and PRs for `main` or a canonical `maintenance/<major>.<minor>` branch, builds standalone binaries twice, verifies metadata and compares binary bytes. Checks the standalone v1 leak reports before uploading them with the binaries as temporary Actions evidence. |
-| [Current-version candidate](../.github/workflows/current-version-candidate.yml) | An unchanged VERSION on a PR uses the development changelog path. A valid release freeze enables the four-target matrix, archive and binary verification, independent second builds and reproducibility checks. Each target carries its original archive, checksum and v2 report into the verified Candidate manifest and Supply Chain bundle. See [candidate evidence](artifact-verification.md#current-validation-evidence). |
-| [Tagged release build](../.github/workflows/release-build.yml) | Validates the exact tag and source, then builds and validates the archives. Each target compares binary, archive, checksum and inventory reproducibility across two builds. It checks each v2 report against the exact archive and checksum before uploading them with the reproducibility report as temporary Actions artifacts. |
+| [Product CI](../.github/workflows/ci.yml) | All four native targets run the applicable unit, integration, coverage, MCP, security, lifecycle and resource checks. Linux runs both race lanes. Required checks consume the exact hosted execution record set. |
+| [Metadata regression](../.github/workflows/metadata-regression.yml) | Builds standalone binaries twice on matching hosts, verifies metadata and native CLI, and compares binary bytes. Validates and uploads standalone v1 leak reports with the binaries as temporary Actions evidence. |
+| [Current-version candidate](../.github/workflows/current-version-candidate.yml) | A release freeze runs the four-target archive matrix. A PR that changes the archive validation path exercises the same build and verification steps against its exact head without a freeze. Other unchanged-version PRs use the development changelog gate. Original archive, checksum and v2 reports carry through to the manifest and supply-chain bundle after native verification. |
+| [Tagged release build](../.github/workflows/release-build.yml) | Binds exact tag and source. Checks archive and binary reproducibility and verifies v2 leak evidence against the original archive and checksum. Matching native jobs then verify the uploaded archives. |
 
 Archive verification belongs to the candidate and tagged release build
 paths. The tagged build uses `contents: read`. Persistent public releases

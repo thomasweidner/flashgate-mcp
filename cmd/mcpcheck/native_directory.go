@@ -31,8 +31,9 @@ func nativeDirectoryResults(raw []byte) error {
 }
 
 func runNativeDirectory(reportPath string) error {
-	if (runtime.GOOS != "windows" && runtime.GOOS != "linux") || runtime.GOARCH != "amd64" {
-		return errors.New("native directory acceptance requires Windows or Linux AMD64")
+	if (runtime.GOOS != "windows" && runtime.GOOS != "linux") ||
+		(runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		return errors.New("native directory acceptance requires Windows or Linux on AMD64 or ARM64")
 	}
 	reportPath, logPath, err := evidencePaths(reportPath)
 	if err != nil {

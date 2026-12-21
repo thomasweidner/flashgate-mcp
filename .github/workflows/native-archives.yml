@@ -1,0 +1,158 @@
+name: Native archive verification
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      commit:
+        type: string
+        required: true
+      source_time:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+  NATIVE_KIND: ${{ inputs.kind }}
+  NATIVE_VERSION: ${{ inputs.version }}
+  NATIVE_COMMIT: ${{ inputs.commit }}
+  NATIVE_SOURCE_TIME: ${{ inputs.source_time }}
+  ARCHIVE_SUBDIRECTORY: ${{ inputs.kind == 'release' && '/release-1' || '' }}
+
+jobs:
+  select:
+    name: Select native archive hosts
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.native }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - name: Load the shared platform matrix
+        id: matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_KIND" == candidate || "$NATIVE_KIND" == release ]]
+          native=$(python -I -B scripts/native-platform.py matrix all)
+          printf 'native=%s\n' "$native" >> "$GITHUB_OUTPUT"
+
+  archive:
+    name: Native archive (${{ matrix.target }})
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          architecture: ${{ matrix.public_arch }}
+          cache: false
+
+      - name: Check host and Go architecture before archive execution
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
+
+      - name: Download original candidate archive
+        if: inputs.kind == 'candidate'
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate-target-${{ inputs.commit }}-${{ matrix.platform }}-${{ matrix.public_arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-archive
+
+      - name: Download original tagged archive
+        if: inputs.kind == 'release'
+        uses: actions/download-artifact@v7
+        with:
+          name: flashgate-mcp-${{ inputs.version }}-${{ matrix.platform }}-${{ matrix.public_arch }}
+          path: ${{ runner.temp }}/native-archive
+
+      - name: Bind Windows configuration fixtures to the runner profile
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profileRoot = [Environment]::GetFolderPath('UserProfile')
+          if ([string]::IsNullOrWhiteSpace($profileRoot)) {
+            throw 'Windows runner profile is unavailable.'
+          }
+          $fixtureRoot = Join-Path $profileRoot ('flashgate-ci-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+          @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Execute required CLI and MCP checks on the original archive
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          python -I -B scripts/native-platform.py archive "${{ matrix.target }}" \
+            "$RUNNER_TEMP/native-archive$ARCHIVE_SUBDIRECTORY" "$RUNNER_TEMP/native-archive.json"
+
+      - name: Upload native archive execution evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-archive-${{ matrix.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-archive.json
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    name: Require all four original archives to pass natively
+    needs: archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Download the current attempt's native execution evidence
+        uses: actions/download-artifact@v7
+        with:
+          pattern: native-archive-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-archive-evidence
+          merge-multiple: false
+
+      - name: Read back verified candidate archives
+        if: inputs.kind == 'candidate'
+        uses: actions/download-artifact@v7
+        with:
+          pattern: candidate-target-${{ inputs.commit }}-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/original-archives
+          merge-multiple: true
+
+      - name: Read back verified tagged archives
+        if: inputs.kind == 'release'
+        uses: actions/download-artifact@v7
+        with:
+          pattern: flashgate-mcp-${{ inputs.version }}-*
+          path: ${{ runner.temp }}/original-archives
+          merge-multiple: true
+
+      - name: Match each execution record to its exact original archive
+        shell: bash
+        run: |
+          python -I -B scripts/native-platform.py archive-verify \
+            "$RUNNER_TEMP/native-archive-evidence" "$RUNNER_TEMP/original-archives$ARCHIVE_SUBDIRECTORY"

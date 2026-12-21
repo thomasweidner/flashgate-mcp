@@ -10,6 +10,11 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+### Validation
+
+- Add native Windows and Linux ARM64 CI alongside the x64 lanes. Verify the
+  original candidate archives on matching native hosts before release acceptance.
+
 ## [0.5.0] - 2026-12-23
 
 The planned release date is 2026-12-23 (Europe/Vienna).

@@ -76,8 +76,9 @@ For v0.3.0, use its [versioned startup guide](https://github.com/thomasweidner/f
 
 Save your platform archive and [SHA256SUMS](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/SHA256SUMS)
 from the same release in one directory. Keep both original filenames. GitHub's
-separate **Source code** downloads are for building from source. ARM64 has
-x64-hosted cross-build and static checks. See the [platform policy](docs/adr/product-metadata.md#target-architectures).
+separate **Source code** downloads are for building from source. ARM64
+remains Preview until the first fully qualified release for each platform.
+See the [platform policy](docs/adr/product-metadata.md#target-architectures).
 
 <!-- The release archive-name contract test reads these canonical templates.
 flashgate-mcp_<version>_windows_x64.zip

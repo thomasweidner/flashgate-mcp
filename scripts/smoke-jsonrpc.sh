@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-BINARY_PATH="${REPO_ROOT}/build/flashgate-mcp"
+BINARY_PATH="${FLASHGATE_SMOKE_BINARY:-${REPO_ROOT}/build/flashgate-mcp}"
 read_only=false
 case "$#:${1:-}" in
   0:) ;;

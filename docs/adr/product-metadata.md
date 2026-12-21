@@ -413,12 +413,12 @@ for the checks currently implemented.
 |---|---|---|---|
 | `windows/amd64` | `windows_x64` | Windows x64, implemented | Stable |
 | `linux/amd64` | `linux_x64` | Linux x64, implemented | Stable |
-| `windows/arm64` | `windows_arm64` | Windows ARM64, planned | Preview |
-| `linux/arm64` | `linux_arm64` | Linux ARM64, planned | Preview |
+| `windows/arm64` | `windows_arm64` | Windows ARM64 | Preview |
+| `linux/arm64` | `linux_arm64` | Linux ARM64 | Preview |
 
 Hosted Windows and Linux x64 jobs cross-build and statically inspect the
-corresponding ARM64 binaries. [BL-384](../planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
-owns native CI and native release validation. Native support requires an
+corresponding ARM64 binaries. The [native validation contract](../testing.md#native-platform-validation)
+uses matching ARM64 runners for product CI and the original archives. Native support requires an
 available, supported runner and a toolchain suitable for the operating system,
 architecture and delivered features. Cross-build remains available without
 local ARM hardware. Add other architectures only for a concrete need and a

@@ -66,6 +66,10 @@ records the accepted distribution and its verification requirements.
    Obtain the complete four-target evidence bundle and independently trusted
    manifest/index SHA-256 values from its reviewed run evidence. Never derive
    trust solely from hashes read from an untrusted downloaded bundle.
+   For releases with the BL-384 workflow, the successful candidate run must
+   include the four native archive checks for those same original bytes. A
+   development archive run exercises the checks without authorizing release
+   acceptance or publication.
 3. Bind VERSION, full source commit, candidate run ID and attempt, and evidence
    artifact ID. The expected artifact name is
    `candidate-evidence-<commit>-<run>-<attempt>`. Missing, expired or unbound

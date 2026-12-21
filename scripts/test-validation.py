@@ -23,6 +23,178 @@ v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 
+class NativePlatformEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        helper = Path(__file__).with_name('native-platform.py')
+        loader = importlib.util.spec_from_file_location('native_platform', helper)
+        self.native = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(self.native)
+        temp = tempfile.TemporaryDirectory(
+            dir=os.environ['FLASHGATE_WORK_ROOT'], prefix='native-platform-evidence-')
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        binding = {
+            'GITHUB_RUN_ID': '123',
+            'GITHUB_RUN_ATTEMPT': '2',
+            'GITHUB_SHA': 'a' * 40,
+            'NATIVE_VERSION': '1.2.3',
+            'NATIVE_COMMIT': 'b' * 40,
+            'NATIVE_SOURCE_TIME': '2026-01-02T03:04:05Z',
+            'NATIVE_KIND': 'candidate',
+        }
+        # Isolate test inputs without rewriting the inherited process environment.
+        self.enterContext(patch.object(self.native.os, 'environ', {**os.environ, **binding}))
+
+    def test_matrix_preserves_required_hosts_and_timeouts(self):
+        self.assertEqual(
+            [(lane['target'], lane['runner'], lane['native_directory_timeout_minutes'])
+             for lane in self.native.matrix('all')['include']],
+            [('windows-amd64', 'windows-latest', 65), ('windows-arm64', 'windows-11-arm', 65),
+             ('linux-amd64', 'ubuntu-latest', 40), ('linux-arm64', 'ubuntu-24.04-arm', 40)])
+        self.assertEqual([lane['target'] for lane in self.native.matrix('race')['include']],
+                         ['linux-amd64', 'linux-arm64'])
+
+    def test_declared_windows_arm64_does_not_cover_emulated_shell_or_go(self):
+        module = self.native
+        job = {'RUNNER_OS': 'Windows', 'RUNNER_ARCH': 'ARM64'}
+        go = {'GOHOSTOS': 'windows', 'GOHOSTARCH': 'amd64',
+              'GOOS': 'windows', 'GOARCH': 'arm64', 'GOVERSION': 'go1.27.4'}
+        with patch.dict(os.environ, job), patch.object(module, 'run_output', return_value='arm64 x64'):
+            with self.assertRaisesRegex(ValueError, 'PowerShell is not native'):
+                module.require_native('windows-arm64')
+        with patch.dict(os.environ, job), patch.object(module, 'run_output',
+                                                      side_effect=['arm64 arm64', json.dumps(go)]):
+            with self.assertRaisesRegex(ValueError, 'Go host or target'):
+                module.require_native('windows-arm64')
+
+    def test_ci_record_disallows_a_skipped_required_check(self):
+        module = self.native
+        steps = {key: {'outcome': 'success', 'conclusion': 'success'}
+                 for key in module.ci_checks('regression', 'linux-arm64')}
+        steps['linux_smoke_read']['outcome'] = 'skipped'
+        output = self.work / 'native-ci.json'
+        with patch.dict(os.environ, {'NATIVE_CHECK_RESULTS': json.dumps(steps)}), \
+                patch.object(module, 'run_output', return_value='a' * 40), \
+                patch.object(module, 'require_native', return_value={}):
+            with self.assertRaisesRegex(ValueError, 'linux_smoke_read did not pass'):
+                module.record_ci('regression', 'linux-arm64', output)
+        self.assertFalse(output.exists())
+
+    def test_ci_record_retains_runner_and_go_evidence(self):
+        module = self.native
+        steps = {key: {'outcome': 'success', 'conclusion': 'success'}
+                 for key in module.ci_checks('regression', 'linux-arm64')}
+        go = {'GOHOSTOS': 'linux', 'GOHOSTARCH': 'arm64', 'GOOS': 'linux',
+              'GOARCH': 'arm64', 'GOVERSION': 'go1.27.4'}
+        output = self.work / 'native-ci.json'
+        with patch.dict(os.environ, {'RUNNER_OS': 'Linux', 'RUNNER_ARCH': 'ARM64',
+                                     'NATIVE_CHECK_RESULTS': json.dumps(steps)}), \
+                patch.object(module, 'run_output', return_value='a' * 40), \
+                patch.object(module, 'require_native', return_value=go):
+            module.record_ci('regression', 'linux-arm64', output)
+        recorded = json.loads(output.read_text(encoding='utf-8'))
+        self.assertEqual((recorded['runner_os'], recorded['runner_arch'], recorded['go']),
+                         ('linux', 'arm64', go))
+
+    def test_ci_aggregate_requires_every_native_execution(self):
+        module = self.native
+        commit = 'a' * 40
+        pin = '1.28.3'
+        for group in module.CI_GROUPS:
+            for lane in module.matrix(group)['include']:
+                target = lane['target']
+                platform, arch = target.split('-')
+                directory = self.work / f'native-ci-{group}-{target}-2'
+                directory.mkdir()
+                record = {
+                    **module.ci_identity(), 'group': group, 'target': target, 'status': 'PASS',
+                    'runner_os': platform, 'runner_arch': lane['public_arch'],
+                    'checks': dict.fromkeys(module.ci_checks(group, target), 'PASS'),
+                    'go': {'GOHOSTOS': platform, 'GOHOSTARCH': arch, 'GOOS': platform,
+                           'GOARCH': arch, 'GOVERSION': f'go{pin}'},
+                }
+                (directory / 'native-ci.json').write_text(json.dumps(record), encoding='utf-8')
+        path = self.work / 'native-ci-regression-windows-arm64-2' / 'native-ci.json'
+        record = json.loads(path.read_text(encoding='utf-8'))
+        go = record['go']
+        with patch.object(module, 'run_output', side_effect=lambda *args: {
+                ('git', 'rev-parse', 'HEAD'): commit,
+                ('git', 'show', f'{commit}:go.mod'): f'module example\n\ngo {pin}\n',
+        }[args]):
+            module.verify_ci(self.work)
+            for label, invalid in (
+                    ('missing version', {**record, 'go': {key: value for key, value in go.items()
+                                                          if key != 'GOVERSION'}}),
+                    ('malformed version', {**record, 'go': {**go, 'GOVERSION': 'go1.28'}}),
+                    ('foreign version', {**record, 'go': {**go, 'GOVERSION': 'go0.0.0'}}),
+                    ('foreign runner', {**record, 'runner_arch': 'x64'}),
+                    ('foreign Go host', {**record, 'go': {**go, 'GOHOSTARCH': 'amd64'}}),
+            ):
+                with self.subTest(label=label):
+                    path.write_text(json.dumps(invalid), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'invalid execution evidence for regression windows-arm64'):
+                        module.verify_ci(self.work)
+            path.write_text(json.dumps(record), encoding='utf-8')
+            (self.work / 'native-ci-race-linux-arm64-2').rename(self.work / 'other-attempt')
+            with self.assertRaisesRegex(ValueError, 'exact required lane set'):
+                module.verify_ci(self.work)
+
+    def test_ci_aggregate_requires_exact_checkout_and_pin(self):
+        module = self.native
+        with patch.object(module, 'run_output', return_value='b' * 40):
+            with self.assertRaisesRegex(ValueError, 'checked out source differs from the CI commit'):
+                module.verify_ci(self.work)
+        for module_source in ('module example\n', 'go 1.28\n', 'go 1.28.3\ngo 1.28.4\n'):
+            with self.subTest(module_source=module_source), \
+                    patch.object(module, 'run_output', side_effect=['a' * 40, module_source]):
+                with self.assertRaisesRegex(ValueError, 'go.mod must pin a single exact Go patch version'):
+                    module.verify_ci(self.work)
+
+    def test_archive_aggregate_binds_originals_and_executed_checks(self):
+        module = self.native
+        evidence, archives = self.work / 'evidence', self.work / 'archives'
+        evidence.mkdir()
+        archives.mkdir()
+        for target in module.PLATFORMS:
+            identity = module.archive_identity(target)
+            archive = archives / identity['archive']
+            archive.write_bytes(target.encode())
+            directory = evidence / f'native-archive-{target}-2'
+            directory.mkdir()
+            record = {
+                **identity, 'host_platform': identity['target_platform'],
+                'host_architecture': identity['target_architecture'], 'go_version': 'go1.27.4',
+                'archive_sha256': hashlib.sha256(target.encode()).hexdigest(),
+                'validation': 'native-release-artifact',
+                'checks': {key: 'PASS' for key in ('archive-metadata', 'cli-version',
+                           'cli-version-verbose', 'cli-help', 'mcp-stdio', 'mcp-stdio-read-only')},
+            }
+            (directory / 'native-archive.json').write_text(json.dumps(record), encoding='utf-8')
+
+        with patch.object(module, 'run_output', return_value='go1.27.4'):
+            module.verify_archive_records(evidence, archives)
+            extra = archives / 'unexpected.zip'
+            extra.write_bytes(b'unverified archive')
+            with self.assertRaisesRegex(ValueError, 'original archive inventory'):
+                module.verify_archive_records(evidence, archives)
+            extra.unlink()
+            path = evidence / 'native-archive-windows-arm64-2' / 'native-archive.json'
+            original = json.loads(path.read_text(encoding='utf-8'))
+            for key, value in (('source_commit', 'c' * 40), ('archive_sha256', 'd' * 64),
+                               ('target_architecture', 'amd64'), ('host_architecture', 'amd64'),
+                               ('archive', 'another.zip'), ('checks', {'cli-help': 'SKIPPED'}),
+                               ('checks', {**original['checks'], 'mcp-stdio': 'NOT_RUN'}),
+                               ('platform_maturity', 'Stable')):
+                with self.subTest(key=key, value=value):
+                    path.write_text(json.dumps({**original, key: value}), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'identity differs'):
+                        module.verify_archive_records(evidence, archives)
+            path.write_text(json.dumps(original), encoding='utf-8')
+            (archives / original['archive']).write_bytes(b'different bytes')
+            with self.assertRaisesRegex(ValueError, 'identity differs'):
+                module.verify_archive_records(evidence, archives)
+
+
 class ReleaseLeakEvidenceTests(unittest.TestCase):
     def setUp(self):
         helper = Path(__file__).with_name('verify-release-leak-evidence.py')
@@ -1653,8 +1825,11 @@ class ValidationTests(unittest.TestCase):
                                  set(v.BUILD_SMOKE_GATES) if host else set())
                 full_gates = {'coverage', 'mcp', v.NATIVE_DIRECTORY_GATE}
                 self.assertEqual(planned.keys() & full_gates, full_gates if full else set())
-                self.assertIn('Linux race', gates['race']['hosted_before_merge'])
-                self.assertIn('Native directory (windows)', gates[v.NATIVE_DIRECTORY_GATE]['hosted_before_merge'])
+                self.assertEqual(gates['race']['hosted_before_merge'], ['Linux race (amd64)', 'Linux race (arm64)'])
+                self.assertEqual(
+                    gates[v.NATIVE_DIRECTORY_GATE]['hosted_before_merge'],
+                    [f'Native directory ({target})' for target in
+                     ('windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64')])
                 if packages:
                     self.assertEqual(planned['focused-tests'][3:], sorted(packages))
                 if os.name == 'nt':
@@ -1952,9 +2127,12 @@ func TestPublisherConsumer(t *testing.T) {
             self.assertIn(gate, source)
         self.assertEqual(source.count('git cat-file -p HEAD'), 4)
         self.assertIn('needs: [regression, native-directory, race]', source)
-        self.assertIn('Regression (windows)', contract['jobs'])
-        self.assertIn('Native directory (linux)', contract['jobs'])
-        self.assertIn('Linux race', contract['jobs'])
+        self.assertIn('needs: [regression, native-directory, race, native-evidence]', source)
+        for target in ('windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64'):
+            self.assertIn(f'Regression ({target})', contract['jobs'])
+            self.assertIn(f'Native directory ({target})', contract['jobs'])
+        self.assertIn('Linux race (amd64)', contract['jobs'])
+        self.assertIn('Linux race (arm64)', contract['jobs'])
 
         _, _, jobs_source = source.partition('\njobs:\n')
         project_quality, _, rest = jobs_source.partition('\n  regression:\n')
@@ -1969,7 +2147,7 @@ func TestPublisherConsumer(t *testing.T) {
         platform_docs = '      - name: Validate documentation inventory, names, language, and links\n'
         project_setup = project_quality.split(fixture_name, 1)[1].split(docs_name, 1)[0]
         platform_setup = platform.split(fixture_name, 1)[1].split(platform_docs, 1)[0]
-        self.assertIn("        if: matrix.os == 'windows-latest'\n", platform_setup)
+        self.assertIn("        if: matrix.platform == 'windows'\n", platform_setup)
         self.assertEqual(platform_setup.split('\n', 1)[1], project_setup)
         for name in ('TMP', 'TEMP', 'GOTMPDIR'):
             self.assertIn(f'"{name}=$fixtureRoot"', project_setup)

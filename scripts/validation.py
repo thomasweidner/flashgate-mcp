@@ -36,11 +36,15 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '84ec1705e99bd3de8630d397c6b871114ee9cfe7cb4568c95e4d0658090dbb04'
+CI_WORKFLOW_SHA256 = '84df84cb698adc0a4a7c3660a25ad024814a22e7d4a8c0dde7a2d1cd53007433'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
+HOSTED_TARGETS = ('windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64')
+HOSTED_REGRESSION = [f'Regression ({target})' for target in HOSTED_TARGETS]
+HOSTED_DIRECTORY = [f'Native directory ({target})' for target in HOSTED_TARGETS]
+HOSTED_RACE = ['Linux race (amd64)', 'Linux race (arm64)']
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint',
-               'Regression (windows)', 'Regression (linux)', 'Native directory (windows)',
-               'Native directory (linux)', 'Linux race')
+               'Select native platforms', 'Require complete native execution evidence',
+               *HOSTED_REGRESSION, *HOSTED_DIRECTORY, *HOSTED_RACE)
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
 SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
 LOCAL_EVIDENCE_SCHEMA = 5
@@ -2290,7 +2294,7 @@ def integration_requirements(current):
             'event': 'pull_request', 'base_ref_pattern': r'main|maintenance/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)',
             'jobs': list(HOSTED_JOBS),
             'checkout': 'exact PR head for project quality; current two-parent PR merge for product checks and Lint',
-            'required_check_aggregation': 'Test (windows) and Test (linux) require both regression and native directory lanes and Linux race'}
+            'required_check_aggregation': 'Test (windows) and Test (linux) require all native product, directory, and Linux race records'}
 
 
 def verify_hosted_readback(contract, readback, head, *, pr_base, pr_number, expected_tree):
@@ -2355,18 +2359,18 @@ GATE_GROUPS = {
     **{gate: ['T06', 'T07', 'T11'] for gate in BUILD_SMOKE_GATES},
 }
 HOSTED_GATE_JOBS = {
-    'documentation': ['Regression (windows)', 'Regression (linux)'],
+    'documentation': HOSTED_REGRESSION,
     'documentation-wrapper': ['Project quality (exact PR head)'],
-    'shell': ['Project quality (exact PR head)', 'Regression (linux)'],
-    'shell-fixtures': ['Project quality (exact PR head)', 'Regression (linux)'],
-    'lint': ['Lint'], 'focused-tests': ['Regression (windows)', 'Regression (linux)'],
-    'coverage': ['Regression (windows)', 'Regression (linux)'],
-    'runner-regressions': ['Regression (windows)', 'Regression (linux)'],
-    'mcp-inventory': ['Regression (windows)', 'Regression (linux)'],
-    'mcp': ['Regression (windows)', 'Regression (linux)'],
-    NATIVE_DIRECTORY_GATE: ['Native directory (windows)', 'Native directory (linux)'],
-    'race': ['Linux race'],
-    **{gate: ['Regression (windows)', 'Regression (linux)'] for gate in ('format', 'vet', *BUILD_SMOKE_GATES)},
+    'shell': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
+    'shell-fixtures': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
+    'lint': ['Lint'], 'focused-tests': HOSTED_REGRESSION,
+    'coverage': HOSTED_REGRESSION,
+    'runner-regressions': HOSTED_REGRESSION,
+    'mcp-inventory': HOSTED_REGRESSION,
+    'mcp': HOSTED_REGRESSION,
+    NATIVE_DIRECTORY_GATE: HOSTED_DIRECTORY,
+    'race': HOSTED_RACE,
+    **{gate: HOSTED_REGRESSION for gate in ('format', 'vet', *BUILD_SMOKE_GATES)},
 }
 
 

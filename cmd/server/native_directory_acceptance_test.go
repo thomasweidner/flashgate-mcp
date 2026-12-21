@@ -8,8 +8,9 @@ import (
 )
 
 func TestNativeDirectoryAcceptance(t *testing.T) {
-	if (runtime.GOOS != "windows" && runtime.GOOS != "linux") || runtime.GOARCH != "amd64" {
-		t.Fatal("native directory acceptance requires Windows or Linux AMD64")
+	if (runtime.GOOS != "windows" && runtime.GOOS != "linux") ||
+		(runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Fatal("native directory acceptance requires Windows or Linux on AMD64 or ARM64")
 	}
 	const entries = 33_000
 	reference := newDirectoryWireFixture(t, "small", 8)

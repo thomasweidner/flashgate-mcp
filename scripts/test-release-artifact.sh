@@ -12,6 +12,7 @@ expected_goarch=""
 expected_commit=""
 expected_source_time=""
 expected_modified=""
+require_native=false
 errors=()
 warnings=()
 extraction_root=""
@@ -59,8 +60,9 @@ while (($# > 0)); do
         --expected-commit) expected_commit="$2"; shift 2 ;;
         --expected-source-time) expected_source_time="$2"; shift 2 ;;
         --expected-modified) expected_modified="$2"; shift 2 ;;
+        --require-native) require_native=true; shift ;;
         --help|-h)
-            printf 'Usage: scripts/test-release-artifact.sh --archive PATH --checksum PATH --expected-version VERSION --expected-public-arch x64|arm64 --expected-goarch amd64|arm64 --expected-commit SHA40 --expected-source-time RFC3339 --expected-modified true|false\n'
+            printf 'Usage: scripts/test-release-artifact.sh --archive PATH --checksum PATH --expected-version VERSION --expected-public-arch x64|arm64 --expected-goarch amd64|arm64 --expected-commit SHA40 --expected-source-time RFC3339 --expected-modified true|false [--require-native]\n'
             exit 0 ;;
         *) add_error "unknown argument: $1"; shift ;;
     esac
@@ -201,9 +203,15 @@ if ((${#errors[@]} == 0)); then
         --expected-source-time "$expected_source_time"
         --expected-modified "$expected_modified"
     )
-    [[ "$expected_goarch" == "arm64" ]] && metadata_arguments+=(--skip-execution)
-
-    if ! bash "$root_path/scripts/Test-LinuxMetadata.sh" "${metadata_arguments[@]}"; then
+    if metadata_report="$(bash "$root_path/scripts/Test-LinuxMetadata.sh" "${metadata_arguments[@]}")"; then
+        printf '%s\n' "$metadata_report"
+        if [[ "$require_native" == true ]] &&
+            { ! grep -Fxq 'RuntimeExecution: PASS' <<<"$metadata_report" ||
+              ! grep -Fxq 'HelpContract: PASS' <<<"$metadata_report"; }; then
+            add_error "the archive requires passing native runtime and help verification"
+        fi
+    else
+        printf '%s\n' "$metadata_report"
         add_error "Linux metadata validation failed"
     fi
 fi

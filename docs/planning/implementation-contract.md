@@ -3109,6 +3109,19 @@ remaining release or promotion obligation in the closing row and the concrete
 responsible owner before closing. Release publication needs its own explicit
 authorization.
 
+**Consumer binding.** Each new tool, backend, runtime mode or deployment route
+inherits the shared platform matrix. Extend the existing regression or archive
+fixtures where the feature changes the shipped contract. Identify platforms,
+route, actual executable, source and archive identity, applicable positive and
+negative test cases, and observed outcomes. Declare an unavailable technology
+as inapplicable only when the supported toolchain rules justify it. A skipped
+or absent required test blocks the related claim. BL-241/243/244 apply this
+contract to mode behavior, operator guidance and measured release gates.
+BL-249/250/320/329 retain architecture-bound benchmark evidence. BL-253/254/258
+extend the existing lifecycle, race and response gates. BL-383/395/397 consume
+the exact native archives for distribution, clean install and registered
+client launch where their respective owners activate those routes.
+
 ## BL-262 task binding
 
 Architecture role: release and validation. Hard prerequisite: completed BL-255;

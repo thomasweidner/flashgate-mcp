@@ -23,6 +23,26 @@ env:
   POWERSHELL_766_SHA256: 02FE458BE20493FBDF43F61EA20610B811EE6C738AB1676C61B9CFCD1A33C860
 
 jobs:
+  platforms:
+    name: Select native platforms
+    runs-on: ubuntu-latest
+    outputs:
+      product: ${{ steps.matrix.outputs.product }}
+      race: ${{ steps.matrix.outputs.race }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Load the shared platform matrix
+        id: matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          product=$(python -I -B scripts/native-platform.py matrix all)
+          race=$(python -I -B scripts/native-platform.py matrix race)
+          printf 'product=%s\nrace=%s\n' "$product" "$race" >> "$GITHUB_OUTPUT"
+
   project-quality:
     name: Project quality (exact PR head)
     runs-on: windows-latest
@@ -135,17 +155,13 @@ jobs:
         run: pwsh -NoLogo -NoProfile -NonInteractive -File ./scripts/Test-ShellScripts.Tests.ps1 -WorkingPath $env:RUNNER_TEMP
 
   regression:
-    name: Regression (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    name: Regression (${{ matrix.target }})
+    needs: platforms
+    runs-on: ${{ matrix.runner }}
 
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: windows
-          - os: ubuntu-latest
-            platform: linux
+      matrix: ${{ fromJSON(needs.platforms.outputs.product) }}
 
     steps:
       - name: Checkout
@@ -169,6 +185,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.27.4"
+          architecture: ${{ matrix.public_arch }}
           cache: false
 
       - name: Verify Go toolchain
@@ -179,19 +196,21 @@ jobs:
           test "$(go env GOVERSION)" = "go1.27.4"
 
       - name: Prepare Windows test PowerShell 7.6.6
-        if: matrix.os == 'windows-latest'
+        if: matrix.platform == 'windows'
         id: test_pwsh766
         shell: pwsh
         env:
-          POWERSHELL_URI: ${{ env.POWERSHELL_766_URI }}
-          POWERSHELL_SHA256: ${{ env.POWERSHELL_766_SHA256 }}
+          POWERSHELL_ARCH: ${{ matrix.public_arch }}
+          POWERSHELL_SHA256: ${{ matrix.goarch == 'arm64' && 'BBDE9DDA31D148415ECCB5FBE1638E6400A144187B006E5B3FD8EC2F39D781BE' || env.POWERSHELL_766_SHA256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $packagePath = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64-test.zip'
-          $installRoot = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64-test'
+          $packageName = "PowerShell-7.6.6-win-$($env:POWERSHELL_ARCH)"
+          $packageUri = "https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/$packageName.zip"
+          $packagePath = Join-Path $env:RUNNER_TEMP "$packageName-test.zip"
+          $installRoot = Join-Path $env:RUNNER_TEMP "$packageName-test"
           $pwshPath = Join-Path $installRoot 'pwsh.exe'
           try {
-            Invoke-WebRequest -Uri $env:POWERSHELL_URI -OutFile $packagePath
+            Invoke-WebRequest -Uri $packageUri -OutFile $packagePath
             $actualHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
             if ($actualHash -cne $env:POWERSHELL_SHA256) {
               throw "PowerShell package SHA-256 mismatch: expected=$($env:POWERSHELL_SHA256); actual=$actualHash"
@@ -215,12 +234,12 @@ jobs:
           }
 
       - name: Bind Windows test job to exact PowerShell 7.6.6
-        if: matrix.os == 'windows-latest'
+        if: matrix.platform == 'windows'
         shell: pwsh
         env:
           EXPECTED_PWSH_PATH: ${{ steps.test_pwsh766.outputs.pwsh_path }}
           PWSH_PACKAGE_PATH: ${{ steps.test_pwsh766.outputs.package_path }}
-          PWSH_PACKAGE_SHA256: ${{ env.POWERSHELL_766_SHA256 }}
+          PWSH_PACKAGE_SHA256: ${{ matrix.goarch == 'arm64' && 'BBDE9DDA31D148415ECCB5FBE1638E6400A144187B006E5B3FD8EC2F39D781BE' || env.POWERSHELL_766_SHA256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $result = $null
@@ -257,8 +276,12 @@ jobs:
             $result | Format-List
           }
 
+      - name: Verify native host and Go target
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
+
       - name: Validate Bash scripts natively
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.platform == 'linux'
         shell: bash
         env:
           FLASHGATE_WORK_ROOT: ${{ runner.temp }}/flashgate-shell-validation
@@ -284,7 +307,7 @@ jobs:
           fi
 
       - name: Bind Windows configuration fixtures to the runner profile
-        if: matrix.os == 'windows-latest'
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -303,7 +326,7 @@ jobs:
         run: go vet ./...
 
       - name: Check offline TDQS quality against the MCP snapshots
-        if: matrix.os == 'windows-latest'
+        if: matrix.target == 'windows-amd64'
         shell: bash
         run: |
           set -euo pipefail
@@ -361,6 +384,7 @@ jobs:
           )"
 
       - name: Check MCP conformance and snapshots
+        id: conformance
         shell: pwsh
         env:
           FLASHGATE_WORK_ROOT: ${{ steps.coverage.outputs.work }}
@@ -386,7 +410,7 @@ jobs:
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: mcp-conformance-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: mcp-conformance-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/mcp-conformance.md
             ${{ runner.temp }}/mcp-conformance.md.tests.jsonl
@@ -395,6 +419,7 @@ jobs:
           retention-days: 14
 
       - name: Test the validation runner
+        id: validation_runner
         shell: bash
         env:
           FLASHGATE_WORK_ROOT: ${{ runner.temp }}/flashgate-validation-regressions
@@ -407,12 +432,13 @@ jobs:
         if: ${{ always() && !cancelled() && steps.coverage.outputs.run != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: go-coverage-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: go-coverage-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.coverage.outputs.run }}/coverage/${{ matrix.platform }}/
           if-no-files-found: warn
           retention-days: 14
 
       - name: Build
+        id: build
         shell: bash
         run: |
           mkdir -p build
@@ -424,58 +450,74 @@ jobs:
           fi
 
       - name: JSON-RPC smoke test (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        id: linux_smoke
+        if: matrix.platform == 'linux'
         shell: bash
         run: bash scripts/smoke-jsonrpc.sh
 
       - name: JSON-RPC smoke test (Ubuntu read-only)
-        if: matrix.os == 'ubuntu-latest'
+        id: linux_smoke_read
+        if: matrix.platform == 'linux'
         shell: bash
         run: bash scripts/smoke-jsonrpc.sh --read-only
 
       - name: Negative JSON-RPC smoke test (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        id: linux_smoke_negative
+        if: matrix.platform == 'linux'
         shell: bash
         run: bash scripts/smoke-jsonrpc-negative.sh
 
       - name: Startup negative smoke test (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
+        id: linux_startup_negative
+        if: matrix.platform == 'linux'
         shell: bash
         run: bash scripts/smoke-startup-negative.sh
 
       - name: JSON-RPC smoke test (Windows)
-        if: matrix.os == 'windows-latest'
+        id: windows_smoke
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: .\scripts\smoke-jsonrpc.ps1
 
       - name: JSON-RPC smoke test (Windows read-only)
-        if: matrix.os == 'windows-latest'
+        id: windows_smoke_read
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: .\scripts\smoke-jsonrpc.ps1 -ReadOnly
 
       - name: Negative JSON-RPC smoke test (Windows)
-        if: matrix.os == 'windows-latest'
+        id: windows_smoke_negative
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: .\scripts\smoke-jsonrpc-negative.ps1
 
       - name: Startup negative smoke test (Windows)
-        if: matrix.os == 'windows-latest'
+        id: windows_startup_negative
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: .\scripts\smoke-startup-negative.ps1
 
+      - name: Record executed regression lane
+        shell: bash
+        env:
+          NATIVE_CHECK_RESULTS: ${{ toJSON(steps) }}
+        run: python -I -B scripts/native-platform.py ci-record regression "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
+
+      - name: Upload regression execution evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ci-regression-${{ matrix.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-ci.json
+          if-no-files-found: error
+          retention-days: 14
+
   native-directory:
-    name: Native directory (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    name: Native directory (${{ matrix.target }})
+    needs: platforms
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: windows
-            native_directory_timeout_minutes: 65
-          - os: ubuntu-latest
-            platform: linux
-            native_directory_timeout_minutes: 40
+      matrix: ${{ fromJSON(needs.platforms.outputs.product) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -499,6 +541,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.27.4"
+          architecture: ${{ matrix.public_arch }}
           cache: false
 
       - name: Verify Go toolchain
@@ -508,8 +551,12 @@ jobs:
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
 
+      - name: Verify native host and Go target
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
+
       - name: Bind Windows configuration fixtures to the runner profile
-        if: matrix.os == 'windows-latest'
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -522,6 +569,7 @@ jobs:
           @("TMP=$fixtureRoot", "TEMP=$fixtureRoot", "GOTMPDIR=$fixtureRoot") | Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
 
       - name: Verify large native directory acceptance
+        id: directory_acceptance
         timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
         shell: bash
         run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"
@@ -530,16 +578,34 @@ jobs:
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: native-directory-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: native-directory-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/native-directory.md
             ${{ runner.temp }}/native-directory.md.tests.jsonl
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Record executed native-directory lane
+        shell: bash
+        env:
+          NATIVE_CHECK_RESULTS: ${{ toJSON(steps) }}
+        run: python -I -B scripts/native-platform.py ci-record native-directory "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
+
+      - name: Upload native-directory execution evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ci-native-directory-${{ matrix.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-ci.json
+          if-no-files-found: error
+          retention-days: 14
+
   race:
-    name: Linux race
-    runs-on: ubuntu-latest
+    name: Linux race (${{ matrix.goarch }})
+    needs: platforms
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.platforms.outputs.race) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -562,6 +628,7 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version: "1.27.4"
+          architecture: ${{ matrix.public_arch }}
           cache: false
 
       - name: Verify Go toolchain
@@ -571,14 +638,53 @@ jobs:
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
 
+      - name: Verify native host and Go target
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
+
       - name: Test with the Linux race detector
+        id: go_race
         shell: bash
         run: go test -race -json ./...
+
+      - name: Record executed race lane
+        shell: bash
+        env:
+          NATIVE_CHECK_RESULTS: ${{ toJSON(steps) }}
+        run: python -I -B scripts/native-platform.py ci-record race "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
+
+      - name: Upload race execution evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-ci-race-${{ matrix.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-ci.json
+          if-no-files-found: error
+          retention-days: 14
+
+  native-evidence:
+    name: Require complete native execution evidence
+    runs-on: ubuntu-latest
+    needs: [regression, native-directory, race]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download the current attempt's execution records
+        uses: actions/download-artifact@v7
+        with:
+          pattern: native-ci-*-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-ci-evidence
+          merge-multiple: false
+
+      - name: Verify every expected native CI lane
+        shell: bash
+        run: python -I -B scripts/native-platform.py ci-verify "$RUNNER_TEMP/native-ci-evidence"
 
   test:
     name: Test (${{ matrix.platform }})
     runs-on: ubuntu-latest
-    needs: [regression, native-directory, race]
+    needs: [regression, native-directory, race, native-evidence]
     if: ${{ always() }}
     strategy:
       fail-fast: false
@@ -591,9 +697,10 @@ jobs:
           REGRESSION: ${{ needs.regression.result }}
           NATIVE_DIRECTORY: ${{ needs.native-directory.result }}
           RACE: ${{ needs.race.result }}
+          NATIVE_EVIDENCE: ${{ needs.native-evidence.result }}
         run: |
           set -euo pipefail
-          for result in "$REGRESSION" "$NATIVE_DIRECTORY" "$RACE"; do
+          for result in "$REGRESSION" "$NATIVE_DIRECTORY" "$RACE" "$NATIVE_EVIDENCE"; do
             test "$result" = success
           done
 
