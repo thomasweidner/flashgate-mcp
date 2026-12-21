@@ -159,10 +159,12 @@ func categorizeRootError(err error) error {
 
 func serverOptionsFromConfig(cfg config.Config, stderr io.Writer) server.Options {
 	logging := cfg.Logging()
+	profile, _ := measuredProfile(cfg.Profile().Policy())
 	return server.Options{
-		MaxMessageBytes:  cfg.Server().MaxMessageSize(),
-		MaxArgumentBytes: cfg.Server().MaxArgumentSize(),
-		MaxResponseBytes: cfg.Server().MaxResponseSize(),
+		MaxMessageBytes:      cfg.Server().MaxMessageSize(),
+		MaxArgumentBytes:     cfg.Server().MaxArgumentSize(),
+		MaxResponseBytes:     cfg.Server().MaxResponseSize(),
+		MaxCatalogFrameBytes: catalogFrameLimit(profile),
 		Diagnostics: diagnostics.NewBoundedLogger(
 			logging.Level == config.LogDebug, logging.Format == config.LogJSON,
 			logging.MaxRecordSize, logging.MaxRecords, stderr,

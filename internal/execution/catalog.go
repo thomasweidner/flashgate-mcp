@@ -128,7 +128,10 @@ func (b *dispatchBinding) operationAdmission(declaration Declaration) error {
 	if _, supported := b.operations[declaration.Key]; !supported {
 		return ErrUnsupported
 	}
-	return nil
+	// All currently bound dispatchers implement the bounded synchronous route.
+	// A declared task requirement cannot silently execute on this route.
+	_, err := declaration.Strategy.selectExecution(true, false, false)
+	return err
 }
 
 // CatalogRoutes is built once at trusted composition and reused for each

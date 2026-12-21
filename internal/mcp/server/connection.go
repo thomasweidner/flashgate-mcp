@@ -34,6 +34,9 @@ func (s *Server) process(ctx context.Context, message []byte, state *phase) erro
 		return nil
 	}
 	frameLimit := s.transport.ResponseLimit()
+	if request.Method == "tools/list" && s.maxCatalogFrameBytes > 0 {
+		frameLimit = min(frameLimit, s.maxCatalogFrameBytes)
+	}
 	entryMethod := request.Method == "initialize" || request.Method == "server/discover"
 	if entryMethod {
 		frameLimit = min(frameLimit, entry.MaxFrameBytes)

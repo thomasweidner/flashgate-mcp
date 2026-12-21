@@ -47,14 +47,14 @@ validation before BL-242 and BL-263.
 
 ### MCP revision migration
 
-The [protocol activation
-gates](protocol.md) govern when production can advertise `2026-07-28`.
+The [protocol matrix](mcp-protocol-matrix.json) records the current direct STDIO
+scope. The [activation gates](protocol.md) govern additional support claims.
 
 1. **BL-207 — completed revision matrix and dispatch contract:** the exact revision matrix and dispatch invariants are defined while production continues to advertise only enabled support.
-2. **BL-208 — completed `2026-07-28` stateless candidate path:** per-request metadata, `server/discover`, unsupported-version/result/cache semantics, and exact extension negotiation are implemented behind the production policy without weakening the `2025-11-25` path.
+2. **BL-208 — stateless adapter foundation:** the original candidate supplied per-request metadata, `server/discover`, and revision-specific errors, results, freshness fields and extension negotiation.
 3. **Completed BL-204 / BL-212 / BL-257 and BL-371:** the conformance, JSON Schema 2020-12, and CI baselines are in place. BL-371 independently closed the `2025-11-25` MCP `ping` gap.
-4. **BL-219:** implement fingerprints and safe cache scope after the effective catalog and state-binding contracts. Only then may the support matrix advertise `2026-07-28`.
-5. **BL-209 / BL-211, then conditional BL-210:** decide final Tasks support after BL-219, define the bounded fallback, and map eligible Operations/Jobs only if selected and the shared result store is in place.
+4. **BL-219 / BL-256:** qualified Windows and Linux amd64 direct STDIO uses both revisions for the effective read and write compositions, with content fingerprints, private freshness and catalog and entry budgets. ARM64 builds retain the legacy path.
+5. **BL-209 / BL-211:** the adapter uses the synchronous dispatch contract and defines strategy selection for the final Tasks extension. BL-210 owns qualified Tasks execution and the polling baseline. BL-400 owns the later notification analysis.
 
 Prepared Mobile PRs #60, #69 and #149 serve as inputs to those tasks.
 Integration requires separate approval.

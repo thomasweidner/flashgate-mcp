@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "flashgate-mcp-protocol-matrix/v1",
+  "schemaVersion": "flashgate-mcp-protocol-matrix/v2",
   "productTarget": "1.0",
   "revisions": [
     {
@@ -9,6 +9,33 @@
       "extensions": [],
       "transports": [
         "stdio"
+      ],
+      "targets": [
+        {"os": "windows", "arch": "amd64"},
+        {"os": "windows", "arch": "arm64"},
+        {"os": "linux", "arch": "amd64"},
+        {"os": "linux", "arch": "arm64"}
+      ],
+      "effectiveProfiles": [
+        "read",
+        "write"
+      ]
+    },
+    {
+      "protocolVersion": "2026-07-28",
+      "opening": "server/discover",
+      "unsupportedVersionBehavior": "error",
+      "extensions": [],
+      "transports": [
+        "stdio"
+      ],
+      "targets": [
+        {"os": "windows", "arch": "amd64"},
+        {"os": "linux", "arch": "amd64"}
+      ],
+      "effectiveProfiles": [
+        "read",
+        "write"
       ]
     }
   ]

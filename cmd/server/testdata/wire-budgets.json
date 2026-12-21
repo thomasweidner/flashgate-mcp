@@ -3,10 +3,10 @@
   "paths": {
     "production/2025-11-25/write/stdio-lf": {},
     "production/2025-11-25/read/stdio-lf": {},
-    "candidate/2026-07-28/write/stdio-lf": {
+    "production/2026-07-28/write/stdio-lf": {
       "max_revision_bytes": 160
     },
-    "candidate/2026-07-28/read/stdio-lf": {
+    "production/2026-07-28/read/stdio-lf": {
       "max_revision_bytes": 160
     },
     "synthetic/2026-07-28/fixture/synthetic-lf": {},
@@ -16,24 +16,24 @@
     "all": [
       "production/2025-11-25/write/stdio-lf",
       "production/2025-11-25/read/stdio-lf",
-      "candidate/2026-07-28/write/stdio-lf",
-      "candidate/2026-07-28/read/stdio-lf"
+      "production/2026-07-28/write/stdio-lf",
+      "production/2026-07-28/read/stdio-lf"
     ],
     "write": [
       "production/2025-11-25/write/stdio-lf",
-      "candidate/2026-07-28/write/stdio-lf"
+      "production/2026-07-28/write/stdio-lf"
     ],
     "read": [
       "production/2025-11-25/read/stdio-lf",
-      "candidate/2026-07-28/read/stdio-lf"
+      "production/2026-07-28/read/stdio-lf"
     ],
     "production": [
       "production/2025-11-25/write/stdio-lf",
       "production/2025-11-25/read/stdio-lf"
     ],
-    "candidate": [
-      "candidate/2026-07-28/write/stdio-lf",
-      "candidate/2026-07-28/read/stdio-lf"
+    "stateless": [
+      "production/2026-07-28/write/stdio-lf",
+      "production/2026-07-28/read/stdio-lf"
     ],
     "synthetic": [
       "synthetic/2026-07-28/fixture/synthetic-lf"
@@ -49,7 +49,7 @@
     },
     "server/discover///entry": {
       "class": "entry",
-      "group": "candidate"
+      "group": "stateless"
     },
     "tools/list///write": {
       "class": "catalog-write",
@@ -135,13 +135,13 @@
       "class": "error",
       "group": "all"
     },
-    "server/discover///unavailable-method": {
+    "server/discover///missing-modern-metadata": {
       "class": "error",
       "group": "production"
     },
     "ping///unavailable-method": {
       "class": "error",
-      "group": "candidate"
+      "group": "stateless"
     },
     "tools/call/list_directory/error/invalid_arguments": {
       "class": "error",

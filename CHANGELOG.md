@@ -10,6 +10,10 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+- Support MCP `2026-07-28` alongside `2025-11-25` for direct STDIO.
+- Enforce complete catalog and instruction budgets for effective profiles and
+  advertise private 24-hour freshness for qualified modern discovery results.
+
 ## [0.5.0] - 2026-12-23
 
 The planned release date is 2026-12-23 (Europe/Vienna).

@@ -13,8 +13,10 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/capability"
 	"github.com/thomasweidner/flashgate-mcp/internal/execution"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/catalogbudget"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/discovery"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/entry"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/initialize"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/operation"
@@ -177,7 +179,7 @@ func admitProfileForRevisions(registry *tools.Registry, revisions revision.Polic
 	for _, version := range revisions.Supported() {
 		contexts = append(contexts, handlers.Context{Context: context.Background(), ProtocolVersion: version})
 	}
-	return registry.Activate(contexts...)
+	return registry.ActivateStableSTDIO(contexts...)
 }
 
 func validateProfileView(view *tools.CatalogView) error {
@@ -230,7 +232,6 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 	path := "production/" + version + "/" + profile + "/stdio-lf"
 	entryCase := "initialize///entry"
 	if version == revision.Stateless {
-		path = "candidate/" + version + "/" + profile + "/stdio-lf"
 		entryCase = "server/discover///entry"
 	}
 	if budgets.Paths[path] == nil {
@@ -256,8 +257,27 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 		return errors.New("catalog budget class differs from the effective profile")
 	}
 	catalog := budgets.Classes[expectedClass]
-	if catalog.Catalog == nil {
+	if catalog.Catalog == nil || catalog.MaxResponse != uint64(catalogFrameLimit(profile)) {
 		return errors.New("missing catalog field limits")
+	}
+	list := registry.ListResult()
+	const fixtureVersion = "0.0.0-dev"
+	if version == revision.Stateless {
+		var rpcErr *protocol.Error
+		list, rpcErr = revision.Complete(list, "tools/list", "flashgate", fixtureVersion)
+		if rpcErr != nil {
+			return errors.New("effective catalog completion failed")
+		}
+	}
+	effectiveList, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	if err := check(catalogCase, "", effectiveList); err != nil {
+		return err
+	}
+	if _, err := catalogbudget.Check(effectiveList, *catalog.Catalog); err != nil {
+		return err
 	}
 	var compactList bytes.Buffer
 	if err := json.Compact(&compactList, snapshot.ToolsList); err != nil {
@@ -359,12 +379,44 @@ func checkProfileWire(registry *tools.CatalogView, version, profile string, fixt
 	if instructions != registry.Instructions() {
 		return errors.New("entry instructions differ from the effective operation fixtures")
 	}
-	entryFields["instructions"], _ = json.Marshal(instructions)
-	entryResult, err := json.Marshal(entryFields)
+	var effectiveEntry any
+	var rpcErr *protocol.Error
+	if version == revision.Stateless {
+		result := discovery.Result(revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless))
+		result.Instructions = registry.Instructions()
+		if registry.PrivateCache() {
+			effectiveEntry = revision.StableCatalogResult{Result: result}
+		} else {
+			effectiveEntry = result
+		}
+		effectiveEntry, rpcErr = revision.Complete(effectiveEntry, "server/discover", "flashgate", fixtureVersion)
+	} else {
+		handler := initialize.NewWithInstructions("flashgate", fixtureVersion, func(handlers.Context) (string, *protocol.Error) {
+			return registry.Instructions(), nil
+		})
+		effectiveEntry, rpcErr = handler.Handle(handlers.Context{Context: context.Background()}, json.RawMessage(
+			`{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"admission","version":"1"}}`,
+		))
+	}
+	if rpcErr != nil {
+		return errors.New("effective entry completion failed")
+	}
+	entryResult, err := json.Marshal(effectiveEntry)
 	if err != nil {
 		return err
 	}
 	return check(entryCase, "", entryResult)
+}
+
+func catalogFrameLimit(profile string) int64 {
+	switch profile {
+	case "read":
+		return 24 * 1024
+	case "write":
+		return 64 * 1024
+	default:
+		return 0
+	}
 }
 
 func denialContract(name string) string {

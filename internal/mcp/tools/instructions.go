@@ -14,15 +14,26 @@ import (
 
 // Instructions reads the same activated composition as tools/list.
 func (r *Registry) Instructions(ctx handlers.Context) (string, *protocol.Error) {
+	text, _, rpcErr := r.DiscoveryInstructions(ctx)
+	return text, rpcErr
+}
+
+// DiscoveryInstructions returns the text and freshness from the same
+// freshly authorized view used by tools/list.
+func (r *Registry) DiscoveryInstructions(ctx handlers.Context) (string, bool, *protocol.Error) {
 	view, _, err := r.activeView(ctx)
 	if err != nil || view.instructions == "" {
-		return "", &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
+		return "", false, &protocol.Error{Code: protocol.ErrInternalError, Message: "internal error"}
 	}
-	return view.instructions, nil
+	return view.instructions, view.privateCache, nil
 }
 
 // Instructions returns the projection for startup validation of this view.
 func (v *CatalogView) Instructions() string { return v.instructions }
+
+// PrivateCache reports the intended wire qualification of this projection.
+// Only an admitted view may be served to a client.
+func (v *CatalogView) PrivateCache() bool { return v.privateCache }
 
 // instructionProjection describes only the current native STDIO representations.
 // The executable activation fixtures independently bind their schemas and results.

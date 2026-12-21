@@ -22,6 +22,42 @@ func readyServer(input io.Reader, output io.Writer, r *router.Router, options Op
 	return NewWithOptions(io.MultiReader(strings.NewReader(initializeFrame+initializedFrame), input), output, r, options)
 }
 
+func TestCatalogFrameBudgetIncludesEscapedResultAndRequestID(t *testing.T) {
+	const request = `{"jsonrpc":"2.0","id":">","method":"tools/list"}` + "\n"
+	const frame = `{"jsonrpc":"2.0","id":"\u003e","result":{"tools":["\u003c\u003c\u003c\u003c\u003c\u003c"]}}` + "\n"
+	for _, test := range []struct {
+		name  string
+		limit int64
+		fits  bool
+	}{
+		{"within", int64(len(frame) + 1), true},
+		{"exact", int64(len(frame)), true},
+		{"over", int64(len(frame) - 1), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := router.New()
+			r.Register(&testHandler{method: "tools/list", result: map[string][]string{"tools": {"<<<<<<"}}})
+			var output bytes.Buffer
+			s := readyServer(strings.NewReader(request), &output, r, Options{MaxCatalogFrameBytes: test.limit})
+			if err := s.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			listed := afterInitialize(t, output.String())
+			if test.fits {
+				if listed != frame {
+					t.Fatalf("catalog frame = %q, want %q", listed, frame)
+				}
+				return
+			}
+			responses := decodeResponses(t, listed)
+			if len(responses) != 1 || responses[0].Error == nil || responses[0].Error.Code != protocol.ErrInternalError ||
+				responses[0].Result != nil || int64(len(listed)) > test.limit {
+				t.Fatalf("oversized catalog did not fail within the limit: %q", listed)
+			}
+		})
+	}
+}
+
 func afterInitialize(t *testing.T, output string) string {
 	t.Helper()
 	init, operations, found := strings.Cut(output, "\n")

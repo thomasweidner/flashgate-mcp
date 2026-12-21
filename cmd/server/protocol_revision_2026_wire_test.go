@@ -86,7 +86,7 @@ func TestStatelessCandidateWire(t *testing.T) {
 				t.Fatalf("nonconforming discovery result: %s", responses[i]["result"])
 			}
 			var versions []string
-			if err := json.Unmarshal(result["supportedVersions"], &versions); err != nil || len(versions) != 1 || versions[0] != revision.Stateless {
+			if err := json.Unmarshal(result["supportedVersions"], &versions); err != nil || len(versions) != 2 || versions[0] != protocol.ProtocolVersion || versions[1] != revision.Stateless {
 				t.Fatalf("unexpected discovery supportedVersions: %s: %v", responses[i]["result"], err)
 			}
 			var capabilities map[string]json.RawMessage
@@ -120,8 +120,8 @@ func TestStatelessCandidateWire(t *testing.T) {
 
 func TestStatelessMetadataAndProductionGate(t *testing.T) {
 	validMeta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
-	defaultRouter := createRouter("flashgate", "test-version", requireToolRegistry(t, noopFileSystem{}, 1024, true))
-	legacyResponses := runRevisionWire(t, defaultRouter,
+	legacyRouter := createRouterForRevisions("flashgate", "test-version", requireToolRegistry(t, noopFileSystem{}, 1024, true), revision.NewPolicy(protocol.ProtocolVersion))
+	legacyResponses := runRevisionWire(t, legacyRouter,
 		`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{`+validMeta+`}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"client","version":"1"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{`+validMeta+`}}`,
@@ -142,7 +142,7 @@ func TestStatelessMetadataAndProductionGate(t *testing.T) {
 		Requested string   `json:"requested"`
 		Supported []string `json:"supported"`
 	}
-	if err := json.Unmarshal(disabledModern.Data, &disabledData); err != nil || disabledData.Requested != revision.Stateless || len(disabledData.Supported) != 0 {
+	if err := json.Unmarshal(disabledModern.Data, &disabledData); err != nil || disabledData.Requested != revision.Stateless || len(disabledData.Supported) != 1 || disabledData.Supported[0] != protocol.ProtocolVersion {
 		t.Fatalf("default policy advertised a stateless revision: %s: %v", disabledModern.Data, err)
 	}
 
@@ -172,7 +172,7 @@ func TestStatelessMetadataAndProductionGate(t *testing.T) {
 	responses := runRevisionWire(t, statelessRouter(t), requests...)
 	for i, test := range cases {
 		if test.want == 0 {
-			if responses[i]["error"] != nil || !bytes.Contains(responses[i]["result"], []byte(`"supportedVersions":["2026-07-28"]`)) {
+			if responses[i]["error"] != nil || !bytes.Contains(responses[i]["result"], []byte(`"supportedVersions":["2025-11-25","2026-07-28"]`)) {
 				t.Fatalf("valid candidate discovery failed: %#v", responses[i])
 			}
 			continue
@@ -186,7 +186,7 @@ func TestStatelessMetadataAndProductionGate(t *testing.T) {
 				Requested string   `json:"requested"`
 				Supported []string `json:"supported"`
 			}
-			if err := json.Unmarshal(rpcErr.Data, &data); err != nil || data.Requested != test.requested || len(data.Supported) != 1 || data.Supported[0] != revision.Stateless {
+			if err := json.Unmarshal(rpcErr.Data, &data); err != nil || data.Requested != test.requested || len(data.Supported) != 2 || data.Supported[0] != protocol.ProtocolVersion || data.Supported[1] != revision.Stateless {
 				t.Fatalf("%s: unsafe or incorrect unsupported-version data: %s: %v", test.name, rpcErr.Data, err)
 			}
 		}
