@@ -3,14 +3,12 @@
 Use this guide to start a local FlashGate server and read a file through your
 MCP client. The setup uses the default `read` profile throughout.
 
-The configuration and tool examples describe the current source checkout.
-For the public v0.4.0 package, use the
-[v0.4.0 quickstart](../README.md#configure-the-v040-data-root) and its
-[versioned setup reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract).
-For another published version, select its platform archive and `SHA256SUMS`
-from the same release. Substitute that archive's filename in the verification
-and extraction example. Keep the executable path printed by the block and
-check that `--version` reports the version in the selected archive's name.
+The verification, configuration and first-read examples below apply to the
+public [v0.5.0 package](../README.md#download-and-verify). That release uses
+MCP `2025-11-25` over direct STDIO. For v0.4.0, use its
+[quickstart](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/README.md)
+and [versioned setup reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract).
+For development builds, see the [current source protocol matrix](protocol.md#current-implementation).
 
 ![Verify the selected release archive, configure a small read-only root, connect a local STDIO client, then list the root and read a file.](../assets/diagrams/first-session.svg)
 
@@ -115,8 +113,8 @@ the entire block together. The destination can contain spaces.
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $archive = 'flashgate-mcp_0.4.0_windows_x64.zip'
-    $destination = 'C:\Tools\FlashGate 0.4.0'
+    $archive = 'flashgate-mcp_0.5.0_windows_x64.zip'
+    $destination = 'C:\Tools\FlashGate 0.5.0'
     try {
         Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Archive
         if ($archive -cnotmatch '^flashgate-mcp_[0-9A-Za-z.+-]+_windows_(x64|arm64)\.zip$') {
@@ -165,8 +163,8 @@ entire block together. The destination can contain spaces.
 (
     set -eu
     export LC_ALL=C
-    archive='flashgate-mcp_0.4.0_linux_x64.tar.gz'
-    destination='/home/example/tools/FlashGate 0.4.0'
+    archive='flashgate-mcp_0.5.0_linux_x64.tar.gz'
+    destination='/home/example/tools/FlashGate 0.5.0'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
     [ -f "$archive" ] || fail "Archive missing: $archive"
@@ -201,7 +199,7 @@ entire block together. The destination can contain spaces.
 ```
 
 Continue after `Quickstart checks passed.` and keep the printed executable
-path. For the documented v0.4.0 downloads, expect `flashgate-mcp 0.4.0` and
+path. For the documented v0.5.0 downloads, expect `flashgate-mcp 0.5.0` and
 CLI help. Any failure ends the block. Inspect partial extraction output and
 choose a new destination before retrying. Linux also requires execute
 permission on a filesystem that permits execution. `--version --verbose`
@@ -382,10 +380,10 @@ read. See the [Cline MCP configuration source](https://github.com/cline/cline/bl
 
 ### Other MCP clients
 
-Check that the client can start a local executable over STDIO and negotiate
-MCP `2025-11-25`. Use the [launch contract](#stdio-launch-contract), reload
-the connection using the client's documented controls and run the same
-read-only acceptance checks. FlashGate offers a direct STDIO transport.
+For v0.5.0, check that the client can start a local executable over STDIO and
+negotiate MCP `2025-11-25`. Use the [launch contract](#stdio-launch-contract),
+reload the connection using the client's documented controls and run the same
+read-only acceptance checks.
 
 ## Current read-only behavior
 

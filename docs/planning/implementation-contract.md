@@ -3112,7 +3112,7 @@ implementation, and independent review of the later implementation.
 
 The publisher retrofit, selected-platform verification, required independent
 technical review and actual historical v0.3.0 normalization are accepted. BL-364
-is Completed: the current public release has four unchanged original archives
+is Completed. The normalized v0.3.0 release has four unchanged original archives
 and shared SHA256SUMS, with independently verified asset identities/digests and
 user-confirmed public-download hash parity. The original 40-asset publication
 remains true history. The later, explicitly approved cumulative notes contain
