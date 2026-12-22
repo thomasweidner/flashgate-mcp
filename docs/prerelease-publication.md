@@ -20,10 +20,11 @@ Version 1.0 product milestone. Review the [public release strategy](planning/rel
 and the [security policy](../SECURITY.md#release-policy) for the applicable
 gates before authorizing a regular release.
 
-[Version 0.4.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0)
-is the current public release. It has four platform archives and shared
-`SHA256SUMS`. The [download table](../README.md#download-and-verify) links to
-those assets. The [v0.3.0 normalization](#historical-v030-normalization-preparation)
+[Version 0.5.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.5.0)
+is the current public release. Its four platform archives share one
+`SHA256SUMS`. Windows and Linux x64 are Stable, and Windows and Linux ARM64
+are Preview. The [download table](../README.md#download-and-verify) links to
+the published assets. The [v0.3.0 normalization](#historical-v030-normalization-preparation)
 is a completed historical maintenance operation. Stable Version 1.0 and its
 release gate remain BL-263.
 
