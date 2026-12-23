@@ -742,7 +742,7 @@ Version 1.0 release evidence includes:
 - build provenance;
 - signing plan and configured signing where available;
 - reproducible-build comparison;
-- pinned/validated CI workflows;
+- [pinned and validated CI workflows](workflow-pinning.md);
 - no silent automatic update;
 - atomic update/rollback guidance;
 - direct/proxy/service and cross-project benchmark artifacts.

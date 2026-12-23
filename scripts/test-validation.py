@@ -373,7 +373,8 @@ class ValidationTests(unittest.TestCase):
                 case_env = {**env, 'FLASHGATE_COVERAGE_FIXTURE_RELEASE': str(release),
                             'FLASHGATE_COVERAGE_FIXTURE_EXIT': str(go_exit)}
                 command = [pwsh, '-NoProfile', '-NonInteractive', '-File', str(scripts / 'Test-GoCoverage.ps1'),
-                           '-PlatformName', platform, '-MinimumCoverage', '90', '-OutputRoot', str(output)]
+                           '-PlatformName', platform, '-Phase', 'Measure', '-PackageTimeoutSeconds', '17',
+                           '-OutputRoot', str(output)]
                 with subprocess.Popen(command, cwd=self.work, env=case_env, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT) as process:
                     try:
@@ -397,13 +398,16 @@ class ValidationTests(unittest.TestCase):
                             raise
                 self.assertEqual(process.returncode, int(go_exit != 0), transcript.decode(errors='replace'))
                 self.assertEqual(log.read_bytes(), complete)
-                summary = json.loads(log.with_name('summary.json').read_bytes())
-                self.assertEqual(summary['test_log'], str(log))
-                self.assertEqual(summary['test_log_format'], 'go-test-json')
-                self.assertEqual(summary['status'], 'FAIL' if go_exit else 'PASS')
-                error = (f'go test failed with exit code {go_exit}.' + os.linesep + os.linesep.join(lines[-25:])
-                         if go_exit else None)
-                self.assertEqual(summary['error'], error)
+                receipt = log.with_name('go-test.json')
+                self.assertEqual(receipt.is_file(), go_exit == 0)
+                self.assertFalse(log.with_name('summary.json').exists())
+                if go_exit:
+                    self.assertIn(f'go test failed with exit code {go_exit}.', transcript.decode(errors='replace'))
+                    self.assertIn('Zeile 32', transcript.decode(errors='replace'))
+                else:
+                    proof = json.loads(receipt.read_bytes())
+                    self.assertEqual(proof['exit_code'], 0)
+                    self.assertIn('-timeout=17s', proof['arguments'])
 
     def test_native_export_must_match_original_inventory(self):
         export = self.work / 'native-evidence'
@@ -1913,10 +1917,18 @@ func TestPublisherConsumer(t *testing.T) {
         system = v.platform.system()
         platform = system.lower()
         directory = self.work / 'coverage' / platform
-        self.assertEqual(coverage[0]['argv'], [
-            sys.executable, '-B', 'scripts/check-coverage-baseline.py', '--pwsh', 'pwsh',
-            '--platform', platform, '--summary', str(directory / 'summary.json'), '--base-revision', revision,
-        ])
+        measure = next(row for row in rows if row['name'] == v.coverage_contract.MEASUREMENT_GATE)
+        common = [sys.executable, '-B', 'scripts/check-coverage-baseline.py', '--pwsh', 'pwsh',
+                  '--platform', platform, '--summary', str(directory / 'summary.json'),
+                  '--coverage-package-timeout-seconds', '1200']
+        self.assertEqual(measure['argv'], [*common, '--phase', 'measure',
+                                          '--coverage-measurement-timeout-seconds', '3000'])
+        self.assertEqual(measure['timeout_seconds'], 3000)
+        self.assertEqual(coverage[0]['argv'], [*common, '--phase', 'report',
+                                              '--coverage-reporting-timeout-seconds', '600',
+                                              '--base-revision', revision])
+        self.assertEqual(coverage[0]['timeout_seconds'], 600)
+        self.assertLess(rows.index(measure), rows.index(coverage[0]))
 
     def test_coverage_capture_binds_native_inventory_before_final_verification(self):
         run = self.work
@@ -1935,6 +1947,113 @@ func TestPublisherConsumer(t *testing.T) {
         proof['artifacts'] = v.artifact_inventory(run)
         with self.assertRaisesRegex(v.Hold, 'Gate artifact binding differs: coverage'):
             v.verify_gate_artifacts(result, proof)
+
+    def test_coverage_budgets_are_finite_and_ordered(self):
+        contract = v.coverage_contract
+        defaults = {name: limits[0] for name, limits in contract.BUDGETS.items()}
+        self.assertEqual(contract.budgets(defaults.copy()), defaults)
+        for candidate in ('0', '-1', 'unlimited', '1.5', '10000', '10\n'):
+            with self.subTest(candidate=candidate), self.assertRaises(v.argparse.ArgumentTypeError):
+                contract.seconds(candidate)
+        for name, (_, maximum) in contract.BUDGETS.items():
+            invalid = {**defaults, name: maximum + 1}
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                contract.budgets(invalid)
+        with self.assertRaisesRegex(ValueError, '60 seconds'):
+            contract.budgets({**defaults, contract.MEASUREMENT_SECONDS: 1200})
+        self.assertEqual(contract.budgets({**defaults, contract.REPORT_SECONDS: 900})[contract.REPORT_SECONDS], 900)
+
+    def test_coverage_log_requires_all_terminal_package_events(self):
+        log = self.work / 'test.log'
+        events = [{'Action': 'start', 'Package': 'a'}, {'Action': 'start', 'Package': 'b'},
+                  {'Action': 'pass', 'Package': 'a'}, {'Action': 'skip', 'Package': 'b'}]
+        content = ''.join(json.dumps(event) + '\n' for event in events)
+        log.write_text(content, encoding='utf-8')
+        v.coverage_contract.verify_test_log(log, {'a', 'b'})
+        for invalid in (content.rstrip(), content.splitlines(keepends=True)[0], content + content,
+                        content.replace('"skip"', '"fail"'), content.replace('"Package": "b"', '"Package": "c"')):
+            with self.subTest(log=invalid), self.assertRaises(ValueError):
+                log.write_text(invalid, encoding='utf-8')
+                v.coverage_contract.verify_test_log(log, {'a', 'b'})
+
+    def test_interrupted_coverage_reporting_reuses_only_completed_measurement(self):
+        contract = v.coverage_contract
+        gate = contract.MEASUREMENT_GATE
+        fixture_root = self.work / 'project'
+        fixture_root.mkdir()
+        system = v.platform.system()
+        binding = {'sources': [[v.CI_WORKFLOW, v.CI_WORKFLOW_SHA256, 420]], 'tools': {}}
+        commands = []
+
+        def plan_fixture(*args, **kwargs):
+            output = str(args[3] / contract.coverage_path(system, 'summary.json'))
+            budget = kwargs['coverage_budgets'][contract.REPORT_SECONDS]
+            return [{'name': gate, 'argv': ['measure', '--summary', output], 'heavy': True, 'timeout_seconds': 2000},
+                    {'name': 'coverage', 'argv': ['report', '--summary', output], 'heavy': True, 'timeout_seconds': budget}]
+
+        def execute(root, run, name, argv, env, *, timeout):
+            commands.append((name, timeout))
+            directory = (run / contract.coverage_path(system, 'summary.json')).parent
+            if name == gate:
+                row = self.gate_fixture(run, name)
+                (directory / contract.MEASUREMENT_RECORD).unlink()
+                package = 'example.invalid/module'
+                for leaf in ('product-packages.txt', 'test-packages.txt'):
+                    (directory / leaf).write_text(package + '\n', encoding='utf-8')
+                (directory / 'test.log').write_text(''.join(
+                    json.dumps({'Action': action, 'Package': package}) + '\n'
+                    for action in ('start', 'pass')), encoding='utf-8')
+                (directory / 'go-test.json').write_text(json.dumps({
+                    'exit_code': 0, 'native_build': {'goos': system.lower()},
+                    'arguments': ['test', '-json', '-timeout=1200s', '-covermode=atomic', '-coverpkg=' + package,
+                                  '-coverprofile=' + str(directory / 'coverage.out'), './...'],
+                }), encoding='utf-8')
+                contract.measurement_record(directory, system.lower(), 1200,
+                                            {'source_revision': 'a' * 40, 'sha256': 'b' * 64}, produce=True)
+                row['artifacts'] = [[file, v.digest(run / file)] for file in ('coverage-measurement.stdout',
+                                                                            'coverage-measurement.stderr')]
+                return row
+            if timeout == 60:
+                return {'status': 'FAIL', 'timed_out': True, 'exit_code': 1, 'failure_reason': 'Timeout'}
+            for name in v.required_gate_files('coverage', system):
+                artifact = run / name
+                if not artifact.exists():
+                    artifact.write_bytes(b'original report')
+            (directory / 'summary.json').write_text(json.dumps({
+                'status': 'PASS', 'platform': system.lower(), 'test_log_format': 'go-test-json',
+                'test_log': str(directory / 'test.log'),
+                'measurement_sha256': v.digest(directory / contract.MEASUREMENT_RECORD),
+            }), encoding='utf-8')
+            return {'status': 'PASS', 'exit_code': 0, 'timed_out': False,
+                    'artifacts': [[file, v.digest(run / file)] for file in ('coverage.stdout', 'coverage.stderr')]}
+
+        with contextlib.ExitStack() as stack:
+            for name, value in {
+                '__file__': str(fixture_root / 'scripts/validation.py'),
+                'environment': lambda *a, **k: {}, 'binding': lambda *a, **k: binding,
+                'plan': plan_fixture, 'change_scopes': lambda *a: {}, 'native_inventory_inputs': lambda *a: set(),
+                'needs_native': lambda *a, **k: False, 'source_hygiene': lambda *a: {},
+                'git': lambda *a: b'a' * 40, 'deleted_sources': lambda *a: [], 'verify_absent': lambda *a: None,
+                'verify_git_postimage': lambda *a: None, 'heavy_lock': lambda *a: contextlib.nullcontext(),
+                'assert_no_competing_go': lambda: None, 'run_process': execute,
+            }.items():
+                stack.enter_context(patch.object(v, name, value))
+            args = ['--mode', 'CANDIDATE', '--work-root', str(self.work)]
+            capture = io.StringIO()
+            with contextlib.redirect_stdout(capture):
+                self.assertEqual(v.main([*args, '--coverage-reporting-timeout-seconds', '60']), 2)
+            rows = [json.loads(line) for line in capture.getvalue().splitlines()]
+            checkpoint = next(row for row in rows if row['status'] == 'CHECKPOINT')
+            self.assertTrue(v.load(rows[-1]['report_path'])['resumable'])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(v.main([*args, '--resume', checkpoint['report_path'],
+                                         '--resume-sha256', checkpoint['sha256']]), 0)
+            record = Path(checkpoint['report_path']).parent / contract.coverage_path(system, 'coverage.out')
+            record.write_bytes(b'changed or incomplete measurement')
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(v.main([*args, '--resume', checkpoint['report_path'],
+                                         '--resume-sha256', checkpoint['sha256']]), 2)
+        self.assertEqual(commands, [(gate, 2000), ('coverage', 60), ('coverage', 600)])
 
     def test_integration_workflow_and_merge_readback_are_bound(self):
         workflow = Path(__file__).resolve().parents[1] / v.CI_WORKFLOW
@@ -1960,10 +2079,13 @@ func TestPublisherConsumer(t *testing.T) {
         project_quality, _, rest = jobs_source.partition('\n  regression:\n')
         platform, _, _ = rest.partition('\n  native-directory:\n')
         coverage = platform.split('      - name: Test with coverage\n', 1)[1].split('      - name:', 1)[0]
-        self.assertEqual(coverage.count('scripts/Test-GoCoverage.ps1'), 1)
-        self.assertIn('-MinimumCoverage 95 -MinimumPackageCoverage 90', coverage)
-        self.assertLess(coverage.index('scripts/Test-GoCoverage.ps1'), coverage.index('scripts/check-coverage-baseline.py'))
-        self.assertNotIn('--pwsh', coverage)
+        self.assertEqual(coverage.count('scripts/check-coverage-baseline.py'), 1)
+        self.assertIn('--pwsh (Get-Process -Id $PID).Path', coverage)
+        self.assertNotIn('--producer-only', coverage)
+        conformance = platform.split('      - name: Check MCP conformance and snapshots\n', 1)[1]
+        self.assertIn("$measurement.artifacts.'test.log'", conformance)
+        self.assertIn('-coverage-sha256 $logBinding.sha256', conformance)
+        self.assertIn('-coverage-bytes $logBinding.bytes', conformance)
         fixture_name = '      - name: Bind Windows configuration fixtures to the runner profile\n'
         docs_name = '      - name: Validate documentation consistency\n'
         platform_docs = '      - name: Validate documentation inventory, names, language, and links\n'
@@ -2373,25 +2495,24 @@ func TestPublisherConsumer(t *testing.T) {
 
     def test_scoped_lock_blocks_same_checkout_but_not_independent_checkout(self):
         # A second process is needed: POSIX locks in one process may coalesce.
-        code = ('import importlib.util,pathlib,sys; '
-                's=importlib.util.spec_from_file_location("v",sys.argv[1]); '
-                'v=importlib.util.module_from_spec(s); s.loader.exec_module(v); '
-                'c=v.heavy_lock(pathlib.Path(sys.argv[2]),pathlib.Path(sys.argv[3])); '
+        scripts = Path(v.__file__).resolve().parent
+        code = ('import pathlib,sys,validation; '
+                'c=validation.heavy_lock(pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2])); '
                 'c.__enter__(); c.__exit__(None,None,None)')
         checkout, other_checkout, other_work = (self.work / name for name in ('checkout', 'other-checkout', 'other-work'))
         for directory in (checkout, other_checkout, other_work):
             directory.mkdir()
         with v.heavy_lock(self.work, checkout):
-            result = subprocess.run([sys.executable, '-B', '-c', code, v.__file__, str(other_work), str(checkout)],
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            result = subprocess.run([sys.executable, '-B', '-c', code, str(other_work), str(checkout)],
+                                    cwd=scripts, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'Checkout heavy validation', result.stderr)
             with v.heavy_lock(other_work, other_checkout):
                 pass
             with contextlib.nullcontext():
                 self.assertTrue(True)  # lightweight gates take no heavy lock
-        released = subprocess.run([sys.executable, '-B', '-c', code, v.__file__, str(other_work), str(checkout)],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        released = subprocess.run([sys.executable, '-B', '-c', code, str(other_work), str(checkout)],
+                                  cwd=scripts, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
         self.assertEqual(released.returncode, 0, released.stderr.decode(errors='replace'))
 
     @unittest.skipIf(os.name == 'nt', 'Native directory descriptor lock contract')

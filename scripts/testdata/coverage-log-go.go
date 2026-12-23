@@ -32,6 +32,9 @@ func run(args []string) error {
 	case len(args) >= 2 && args[0] == "list" && args[1] == "-deps":
 		_, err := fmt.Fprintln(os.Stdout, productPackage+"|"+module)
 		return err
+	case len(args) == 2 && args[0] == "list" && args[1] == "./...":
+		_, err := fmt.Fprintln(os.Stdout, productPackage)
+		return err
 	case len(args) >= 2 && args[0] == "test" && args[1] == "-json":
 		return emitTests(args[2:])
 	case len(args) == 3 && args[0] == "tool" && args[1] == "cover" && strings.HasPrefix(args[2], "-func="):
@@ -45,6 +48,9 @@ func run(args []string) error {
 }
 
 func emitTests(args []string) error {
+	if len(args) == 0 || args[0] != "-timeout=17s" {
+		return fmt.Errorf("Go did not receive the selected package watchdog: %q", args)
+	}
 	release := os.Getenv("FLASHGATE_COVERAGE_FIXTURE_RELEASE")
 	exitCode, err := strconv.Atoi(os.Getenv("FLASHGATE_COVERAGE_FIXTURE_EXIT"))
 	if release == "" || err != nil {

@@ -164,15 +164,17 @@ func supplyOpen(dir string) (*os.Root, error) {
 }
 
 const (
-	resourceModule    = "github.com/akavel/rsrc"
-	versionInfoModule = "github.com/josephspurrier/goversioninfo"
-	tomlModule        = "github.com/pelletier/go-toml/v2"
-	tomlVersion       = "v2.4.3"
-	schemaModule      = "github.com/santhosh-tekuri/jsonschema/v6"
-	textModule        = "golang.org/x/text"
-	buildDependency   = "BUILD_DEPENDENCY_OF"
-	testDependency    = "TEST_DEPENDENCY_OF"
-	runtimeDependency = "RUNTIME_DEPENDENCY_OF"
+	resourceModule      = "github.com/akavel/rsrc"
+	versionInfoModule   = "github.com/josephspurrier/goversioninfo"
+	tomlModule          = "github.com/pelletier/go-toml/v2"
+	tomlVersion         = "v2.4.3"
+	schemaModule        = "github.com/santhosh-tekuri/jsonschema/v6"
+	workflowYAMLModule  = "go.yaml.in/yaml/v3"
+	workflowYAMLVersion = "v3.0.6"
+	textModule          = "golang.org/x/text"
+	buildDependency     = "BUILD_DEPENDENCY_OF"
+	testDependency      = "TEST_DEPENDENCY_OF"
+	runtimeDependency   = "RUNTIME_DEPENDENCY_OF"
 )
 
 type supplyModule struct{ path, version, h1, modH1 string }
@@ -309,6 +311,12 @@ func supplyModules(mod, sums, vendor []byte) ([]supplyModule, error) {
 		}
 		expected++
 	}
+	if required[workflowYAMLModule] != "" {
+		if expected != 5 || required[workflowYAMLModule] != workflowYAMLVersion {
+			return nil, errors.New("reviewed dependency graph changed")
+		}
+		expected++
+	}
 	if required[resourceModule] == "" || required[versionInfoModule] == "" ||
 		len(required) != expected {
 		return nil, errors.New("reviewed dependency graph changed")
@@ -362,6 +370,8 @@ func supplyDocuments(manifest candidateManifest, manifestHash, sourceTime string
 		switch m.path {
 		case schemaModule, textModule:
 			purpose, relation = "Test-only JSON Schema validation dependency.", testDependency
+		case workflowYAMLModule:
+			purpose, relation, license = "Test-only workflow policy parser.", testDependency, "Apache-2.0 AND MIT"
 		case tomlModule:
 			purpose, relation, license = "Runtime TOML configuration parser.", runtimeDependency, "MIT"
 		}

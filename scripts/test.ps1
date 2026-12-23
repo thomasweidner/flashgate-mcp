@@ -31,6 +31,9 @@ param(
     [ValidateSet('local', 'native')][string]$PlatformPhase,
     [string]$ResumePath,
     [string]$ResumeSHA256,
+    [ValidatePattern('^[1-9][0-9]{0,3}$')][string]$CoveragePackageTimeoutSeconds,
+    [ValidatePattern('^[1-9][0-9]{0,3}$')][string]$CoverageMeasurementTimeoutSeconds,
+    [ValidatePattern('^[1-9][0-9]{0,3}$')][string]$CoverageReportingTimeoutSeconds,
     [switch]$PlanOnly
 )
 
@@ -68,6 +71,16 @@ try {
         if (-not [string]::IsNullOrWhiteSpace($path)) {
             $start.ArgumentList.Add('--changed')
             $start.ArgumentList.Add($path)
+        }
+    }
+    foreach ($pair in @(
+        @('CoveragePackageTimeoutSeconds', '--coverage-package-timeout-seconds'),
+        @('CoverageMeasurementTimeoutSeconds', '--coverage-measurement-timeout-seconds'),
+        @('CoverageReportingTimeoutSeconds', '--coverage-reporting-timeout-seconds')
+    )) {
+        if ($PSBoundParameters.ContainsKey($pair[0])) {
+            $start.ArgumentList.Add($pair[1])
+            $start.ArgumentList.Add($PSBoundParameters[$pair[0]])
         }
     }
     if ($PlanOnly) { $start.ArgumentList.Add('--plan-only') }

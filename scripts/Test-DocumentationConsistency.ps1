@@ -614,7 +614,8 @@ Add-Check -Id 'STORAGE-PLANNING-TERMINOLOGY' -Passed (
 
 Add-Check -Id 'CI-PRODUCT-GATES' -Passed (
     $ci.Contains('go vet ./...') -and
-    $ci.Contains('Test-GoCoverage.ps1') -and
+    $ci.Contains('scripts/check-coverage-baseline.py --pwsh') -and
+    $ci.Contains('--minimum-coverage 95 --minimum-package-coverage 90') -and
     $ci.Contains('golangci-lint run') -and
     $ci.Contains('go build')
 ) -Message 'Go vet, coverage, lint, and build remain active.'

@@ -3,10 +3,15 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
+
+import coverage_validation as contract
 
 
 PLATFORMS = ("windows", "linux")
@@ -209,14 +214,72 @@ def previous_at(revision):
     return json.loads(git_output("cat-file", "blob", match[1]), object_pairs_hook=unique_fields)
 
 
-def run_producer(pwsh, platform, summary):
+def run_producer(args, phase, settings):
+    summary, platform = args.summary, args.platform
     if summary.name != "summary.json" or summary.parent.name != platform:
         raise ValueError("the coverage summary must use the native producer output layout")
+    directory = summary.parent
+    package_seconds = settings[contract.PACKAGE_SECONDS]
+    if phase == "measure":
+        inputs = contract.measurement_inputs(directory, args.pwsh)
+    proof_args = ["-MeasurementSHA256", args.measurement_sha256] if phase == "report" else []
     subprocess.run([
-        pwsh, "-NoProfile", "-NonInteractive", "-File", "scripts/Test-GoCoverage.ps1",
-        "-PlatformName", platform, "-MinimumCoverage", str(NATIVE_MINIMUM),
-        "-MinimumPackageCoverage", str(PACKAGE_MINIMUM), "-OutputRoot", str(summary.parent.parent),
-    ], check=True)
+        args.pwsh, "-NoProfile", "-NonInteractive", "-File", str(Path(__file__).with_name("Test-GoCoverage.ps1")),
+        "-PlatformName", platform, "-MinimumCoverage", str(args.minimum_coverage),
+        "-MinimumPackageCoverage", str(args.minimum_package_coverage), "-OutputRoot", str(directory.parent),
+        "-Phase", phase.title(), "-PackageTimeoutSeconds", str(package_seconds), "-ProofPython", sys.executable,
+        *proof_args,
+    ], check=True, env=contract.coverage_environment(os.environ))
+    if phase == "report":
+        return
+    product = contract.package_inventory(directory / "product-packages.txt")
+    profile_blocks((directory / "coverage.out").read_bytes(), product)
+    if contract.measurement_inputs(directory, args.pwsh) != inputs:
+        raise ValueError("native coverage inputs changed during measurement")
+    receipt = contract.measurement_record(directory, platform, package_seconds, inputs, produce=True)
+    print("Coverage measurement SHA-256: " + receipt["measurement_sha256"])
+
+
+def run_bounded_phases(args, settings):
+    # Hosted CI and the direct PowerShell entry point use the same process-tree
+    # owner and commands as the local candidate. Only local runs retain a
+    # digest-anchored candidate checkpoint.
+    from validation import Hold, run_process, safe_directory, successful_result
+
+    directory = args.summary.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    safe_directory(directory)
+    for name in (*contract.MEASUREMENT_FILES, contract.MEASUREMENT_RECORD,
+                 "summary.json", "coverage.txt", "coverage.html"):
+        (directory / name).unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="coverage-process-", dir=directory) as work:
+        work = Path(work)
+        common = [sys.executable, "-B", str(Path(__file__).resolve()), "--pwsh", args.pwsh,
+                  "--platform", args.platform, "--summary", str(args.summary), "--baseline", str(args.baseline),
+                  *contract.budget_arguments(settings)]
+        for option in ("previous", "base_revision", "revision"):
+            if (value := getattr(args, option)) is not None:
+                common.extend(("--" + option.replace("_", "-"), str(value)))
+        if args.producer_only:
+            common.extend(("--producer-only", "--minimum-coverage", str(args.minimum_coverage),
+                           "--minimum-package-coverage", str(args.minimum_package_coverage)))
+        reporting_input = []
+        for phase, budget in (("measure", contract.MEASUREMENT_SECONDS), ("report", contract.REPORT_SECONDS)):
+            try:
+                result = run_process(Path.cwd(), work, phase, [*common, "--phase", phase, *reporting_input],
+                                     contract.coverage_environment(os.environ), timeout=settings[budget])
+            except Hold as error:
+                raise ValueError(str(error)) from error
+            for suffix, stream in (("stdout", sys.stdout), ("stderr", sys.stderr)):
+                stream.write((work / f"{phase}.{suffix}").read_text(encoding="utf-8", errors="replace"))
+            if not successful_result(result):
+                raise ValueError(f"coverage {phase} failed ({result['failure_reason']}, exit {result['exit_code']})")
+            if phase == "measure":
+                transcript = (work / "measure.stdout").read_text(encoding="utf-8").splitlines()
+                match = re.fullmatch(r"Coverage measurement SHA-256: ([0-9a-f]{64})", transcript[-1] if transcript else "")
+                if match is None:
+                    raise ValueError("the completed measuring process did not emit a measurement identity")
+                reporting_input = ["--measurement-sha256", match[1]]
 
 
 def main():
@@ -229,9 +292,34 @@ def main():
     parser.add_argument("--platform", required=True, choices=PLATFORMS)
     parser.add_argument("--revision")
     parser.add_argument("--pwsh", help="Run the native coverage producer before checking its artifacts")
+    parser.add_argument("--measurement-sha256", help="Retained measurement SHA-256 for an existing report or report-only execution")
+    parser.add_argument("--phase", choices=("all", "measure", "report"), default="all", help=argparse.SUPPRESS)
+    parser.add_argument("--producer-only", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--minimum-coverage", type=float, default=NATIVE_MINIMUM, help=argparse.SUPPRESS)
+    parser.add_argument("--minimum-package-coverage", type=float, default=PACKAGE_MINIMUM, help=argparse.SUPPRESS)
+    contract.add_budget_arguments(parser)
     args = parser.parse_args()
     failure = None
     try:
+        settings = contract.selected_budgets(args)
+        if (not args.pwsh and (args.phase != "all" or args.producer_only)
+                or any(not math.isfinite(value) or not 0 <= value <= 100
+                       for value in (args.minimum_coverage, args.minimum_package_coverage))
+                or not args.producer_only and
+                (args.minimum_coverage, args.minimum_package_coverage) != (NATIVE_MINIMUM, PACKAGE_MINIMUM)):
+            raise ValueError("invalid native coverage producer parameters")
+        args.summary = args.summary.absolute()
+        if (args.phase == "report" or not args.pwsh) and not re.fullmatch(r"[0-9a-f]{64}", args.measurement_sha256 or ""):
+            raise ValueError("native reporting requires the retained measurement SHA-256")
+        if args.pwsh:
+            if args.summary.name != "summary.json" or args.summary.parent.name != args.platform:
+                raise ValueError("the coverage summary must use the native producer output layout")
+            if args.phase == "all":
+                run_bounded_phases(args, settings)
+                return
+            run_producer(args, args.phase, settings)
+            if args.phase == "measure" or args.producer_only:
+                return
         revision = args.revision or git_output("rev-parse", "--verify", "HEAD").strip()
         baseline = baseline_lanes(read(args.baseline))
         previous = read(args.previous) if args.previous is not None else (
@@ -239,10 +327,11 @@ def main():
         )
         if previous is not None:
             require_no_reduction(baseline, baseline_lanes(previous))
-        if args.pwsh is not None:
-            run_producer(args.pwsh, args.platform, args.summary)
         summary, profile_counts = read_native_evidence(args.summary)
         covered, total = check_summary(summary, args.platform, baseline, revision, profile_counts)
+        receipt = contract.verify_measurement(args.summary.parent, args.platform, args.pwsh or "pwsh", args.measurement_sha256)
+        if any(summary.get(name) != value for name, value in receipt.items()):
+            raise ValueError("coverage summary is detached from its original native measurement")
     except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
         failure = error
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):

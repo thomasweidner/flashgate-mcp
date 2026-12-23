@@ -2056,6 +2056,9 @@ current authorization at delivery. Record affected shared abstractions,
 implementation cost, client/transport compatibility and a justified
 ADOPT, DEFER or REJECT decision. Any adoption requires a separate approval.
 
+If qualification changes a workflow reference, CI toolchain or job permission,
+apply the [workflow dependency policy](../workflow-pinning.md) in that change.
+
 <a id="bl-215-catalog-and-entry-budget-binding"></a>
 
 ## Catalog and entry budgets
@@ -3196,6 +3199,35 @@ contracts. If technical delivery closes before that release, record the
 remaining release or promotion obligation in the closing row and the concrete
 responsible owner before closing. Release publication needs its own explicit
 authorization.
+
+## BL-172 Workflow dependency policy
+
+The [workflow dependency policy](../workflow-pinning.md) binds every active
+workflow to reviewed references and its executed configuration. Apply it to
+the current CI, metadata, candidate, release and manual prerelease workflows.
+Preserve the exact publication job's token scope and the existing candidate
+trust, artifact and post-publication security checks.
+
+Run positive and negative policy tests in local validation and require the
+exact-head project-quality gate in hosted CI. Validate the complete Candidate
+matrix on Windows and native Linux AMD64. Preserve the active STDIO revisions,
+snapshots, effective catalog and instruction budgets, documentation checks and
+the TDQS lock. The YAML parser is a vendored test dependency.
+
+Use the [coverage budget and resume contract](../testing.md#coverage-time-budgets-and-resume)
+for the native coverage gate in the existing validation runner. Measure with
+bounded package and suite budgets, seal the verified native measurement before
+reporting, and resume through the existing candidate evidence path. Require the
+compiled layout, coverage floors, baseline ratchet and digest-bound MCP log in
+the final result. BL-384 can reuse this path at integration for its separately
+qualified lanes.
+
+BL-384 and subsequent workflow owners carry forward the policy and qualify new
+dependencies and exceptions in their own scope. In particular, apply it to
+attestation inputs and permissions under BL-367 and to later release,
+benchmark, provider or qualification work when those owners change covered
+CI dependencies. BL-400 may consume this policy without an implementation
+prerequisite for the notification analysis.
 
 ## BL-262 task binding
 

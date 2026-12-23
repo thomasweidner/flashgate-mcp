@@ -5,6 +5,9 @@
 Read the current repository state and identify the owning backlog item,
 accepted GitHub Issue, or maintenance assignment. Review the directly
 affected architecture, security, testing, and ADR material.
+
+Use the [workflow dependency update process](docs/workflow-pinning.md) for
+changes to a GitHub Action, reusable workflow, CI toolchain or job permission.
 Use the [repository agent guide](AGENTS.md) for project instructions that apply
 to assisted contributions.
 Keep the change focused and preserve completed backlog entries as history.

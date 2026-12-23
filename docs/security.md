@@ -1273,7 +1273,7 @@ See their [bindings](planning/implementation-contract.md#release-unassigned-secu
 
 Version 1.0 requires:
 
-- pinned/validated workflow strategy;
+- [pinned and validated workflow dependencies](workflow-pinning.md);
 - checksums;
 - SBOM and dependency inventory;
 - build provenance;
