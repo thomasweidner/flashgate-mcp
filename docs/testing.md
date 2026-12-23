@@ -24,6 +24,12 @@ builds use `0.0.0-dev` and Windows file version `0.0.0.0`.
 
 ## Validation entry point
 
+The [workflow dependency policy](workflow-pinning.md) runs offline on
+workflow-related FAST changes and as part of the Candidate matrix and hosted
+project-quality check. It binds active workflows, dependencies and effective
+permissions while the existing release and publication tests check their
+specialized contracts.
+
 Use `scripts/test.ps1` from PowerShell 7.6 or the equivalent
 `python -B scripts/validation.py` from a native checkout. Python 3.11 or newer
 is development tooling only; the shipped server gains no runtime dependency.
@@ -485,6 +491,59 @@ Both native CI lanes compare the unrounded result with the versioned coverage
 baseline. A lower baseline requires an explicit product-quality decision and
 an updated measurement contract. See the [coverage methodology and baseline
 procedure](development/code-coverage.md).
+
+#### Coverage time budgets and resume
+
+Local candidates and hosted regression use identical finite defaults on Windows
+and native Linux. The package watchdog starts with each Go test binary. The
+measurement budget covers inventory discovery, any compilation and package
+scheduling, Go test execution, and confirmation of complete native artifacts.
+The reporting budget covers the independently compiled layout, text and HTML
+reports, package and total checks, and the baseline comparison.
+
+| Scope | Default seconds | Maximum seconds | Python option | PowerShell runner parameter |
+|---|---:|---:|---|---|
+| Go package watchdog | 1200 | 1800 | `--coverage-package-timeout-seconds` | `-CoveragePackageTimeoutSeconds` |
+| Full native measurement | 3000 | 3600 | `--coverage-measurement-timeout-seconds` | `-CoverageMeasurementTimeoutSeconds` |
+| Reporting and baseline | 600 | 900 | `--coverage-reporting-timeout-seconds` | `-CoverageReportingTimeoutSeconds` |
+
+Use positive whole seconds. The measurement budget must exceed the package
+watchdog by at least 60 seconds. Allow for compilation and all packages when
+setting it. `scripts/test.ps1` forwards these options to `scripts/validation.py`.
+The direct `scripts/check-coverage-baseline.py --pwsh` entry point accepts the
+same Python options. Candidate and PUBLISH evidence checks reconstruct the
+selected plan, including any explicit budgets. FAST selection and unrelated
+gate budgets retain their existing contract.
+
+After Go exits successfully, the runner verifies the atomic profile and the
+terminal Go test JSON events against the native `go list ./...` inventory. It
+then prints a `CHECKPOINT` record with a summary path and SHA-256. Retain the
+printed digest separately. If reporting is interrupted, pass that path and
+digest through the existing `--resume` and `--resume-sha256` options
+(`-ResumePath` and `-ResumeSHA256` in PowerShell). Resume verifies the same
+source, tests, dependencies, native environment, tool identities, and measurement
+arguments, plus the hashes and sizes of the raw artifacts. Reporting recomputes
+the compiled layout, counts and baseline from these admitted bytes. A package
+timeout, measurement timeout, missing Go exit proof, incomplete log or profile,
+or drift requires a fresh measurement. Scope and resource guards apply when any
+Go phase starts.
+
+The measurement record binds the measuring Git revision and checkout bytes,
+including tests and vendored dependencies, to native tool identities and the
+effective Go configuration. The standalone PowerShell report and the Python
+baseline entry point verify the same record against the live inputs. The
+report retains the revision recorded by the measuring process. Standalone
+coverage uses vendored inputs and uncached package tests. `GOFLAGS` accepts
+the vendor, package parallelism and single-run settings used by the local
+runner and CI. A standalone check of an existing report requires
+`--measurement-sha256` from the completed measuring run.
+
+MCP conformance consumes the log from a passing coverage report. The runner
+binds that report to the completed measurement and carries the log SHA-256,
+byte count and producer origin into conformance. The native AMD64 baseline
+applies to the two qualified lanes. Native ARM64 acceptance reuses these
+budgets and guards when its platform-specific coverage baseline is qualified
+under its own contract.
 
 Coverage reports remain platform-specific artifacts so Windows- and Linux-only
 production paths cannot hide behind one blended number. Security-sensitive code

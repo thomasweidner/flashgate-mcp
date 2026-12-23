@@ -5,7 +5,9 @@ import hashlib
 import io
 import json
 import os
+import platform
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -132,22 +134,29 @@ class CoverageBaselineTests(unittest.TestCase):
                 GATE["require_no_reduction"](lower, current)
 
     def test_ci_reports_regression_verdict_after_successful_native_producer(self):
-        argv = [sys.executable, "-B", str(COMPARATOR), "--platform", "windows", "--summary", str(self.summary),
-                "--baseline", str(self.baseline_path), "--revision", REVISION]
+        argv = [str(COMPARATOR), "--platform", "windows", "--summary", str(self.summary),
+                "--baseline", str(self.baseline_path), "--revision", REVISION, "--measurement-sha256", "d" * 64]
         for extra_covered, status in ((False, "FAIL"), (True, "PASS")):
-            with self.subTest(status=status):
+            with (self.subTest(status=status),
+                  patch.object(sys, "argv", argv),
+                  patch.object(os, "environ", {**os.environ, "GITHUB_STEP_SUMMARY": str(self.step_summary)}),
+                  patch.object(GATE["contract"], "verify_measurement", return_value={"source_revision": REVISION}),
+                  contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO())):
                 self.summary.write_text(json.dumps(self.write_measurement(extra_covered=extra_covered)), encoding="utf-8")
                 self.step_summary.write_text("| Native producer status | PASS |\n", encoding="utf-8")
-                result = subprocess.run(argv, env={**os.environ, "GITHUB_STEP_SUMMARY": str(self.step_summary)},
-                                        capture_output=True, text=True, timeout=30, check=False)
-                self.assertEqual(result.returncode, 0 if extra_covered else 1, result.stderr)
+                if extra_covered:
+                    GATE["main"]()
+                else:
+                    with self.assertRaises(SystemExit) as stopped:
+                        GATE["main"]()
+                    self.assertEqual(stopped.exception.code, 1)
                 self.assertEqual(self.step_summary.read_text(encoding="utf-8"),
                                  f"| Native producer status | PASS |\n\n**Coverage regression gate (windows): {status}**\n")
 
     def test_standalone_default_uses_checkout_revision(self):
         self.summary.write_text(json.dumps(self.write_measurement()), encoding="utf-8")
         argv = ["check-coverage-baseline.py", "--platform", "windows", "--summary", str(self.summary),
-                "--baseline", str(self.baseline_path)]
+                "--baseline", str(self.baseline_path), "--measurement-sha256", "d" * 64]
         globals_ = GATE["main"].__globals__
         with (patch.object(sys, "argv", argv), patch.object(os, "environ", {}),
               patch.dict(globals_, {"git_output": lambda *args: "b" * 40 + "\n"})):
@@ -155,3 +164,112 @@ class CoverageBaselineTests(unittest.TestCase):
                 GATE["main"]()
         self.assertEqual(stopped.exception.code, 1)
         self.assertIn("different revision", errors.getvalue())
+
+    def test_native_report_entry_points_bind_original_inputs(self):
+        system = platform.system().lower()
+        pwsh = shutil.which("pwsh")
+        self.assertIsNotNone(pwsh)
+        root = self.directory / "fixture"
+        server = root / "cmd/server"
+        server.mkdir(parents=True)
+        (root / ".gitignore").write_bytes(b"/build/\n")
+        module = root / "go.mod"
+        module.write_bytes(f"module {GATE['MODULE']}\n\ngo 1.23.0\n".encode())
+        source = server / "main.go"
+        source.write_bytes(b"package main\n\nfunc main() { _ = value() }\nfunc value() int { return 1 }\n")
+        test = server / "main_test.go"
+        test.write_bytes(b'package main\n\nimport "testing"\n\nfunc TestMainCode(t *testing.T) { main() }\n')
+        env = {**os.environ, "GOFLAGS": "-mod=vendor -p=1 -count=1"}
+        env.pop("GITHUB_STEP_SUMMARY", None)
+        git_setting = int(env.get("GIT_CONFIG_COUNT", "0"))
+        env.update({"GIT_CONFIG_COUNT": str(git_setting + 1),
+                    f"GIT_CONFIG_KEY_{git_setting}": "flashgate.fixtureBoundary",
+                    f"GIT_CONFIG_VALUE_{git_setting}": ""})
+
+        def execute(command, *, environment=env):
+            return subprocess.run(command, cwd=root, env=environment, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace", timeout=180, check=False)
+
+        git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"]
+        for action in (["init", "-q"], ["add", "."], ["commit", "-qm", "Coverage fixture"]):
+            result = execute([*git, *action])
+            self.assertEqual(result.returncode, 0, result.stderr)
+        build = root / "build"
+        build.mkdir()
+        (build / "flashgate-mcp.exe").write_bytes(b"existing smoke output")
+
+        output = self.directory / "native"
+        summary = output / system / "summary.json"
+        cli = [sys.executable, "-B", str(COMPARATOR), "--platform", system, "--summary", str(summary),
+               "--baseline", str(self.baseline_path)]
+        raw_report = [pwsh, "-NoProfile", "-NonInteractive", "-File", str(COMPARATOR.with_name("Test-GoCoverage.ps1")),
+                      "-PlatformName", system, "-Phase", "Report", "-OutputRoot", str(output),
+                      "-MinimumCoverage", "95", "-MinimumPackageCoverage", "90", "-ProofPython", sys.executable]
+        for lane in self.baseline["platforms"].values():
+            lane["required_packages"] = [SERVER]
+        self.baseline_path.write_text(json.dumps(self.baseline), encoding="utf-8")
+        measured = execute([*cli, "--pwsh", pwsh, "--phase", "measure"])
+        self.assertEqual(measured.returncode, 0, measured.stdout + measured.stderr)
+        digest = measured.stdout.splitlines()[-1].removeprefix("Coverage measurement SHA-256: ")
+        record = summary.parent / "measurement.json"
+        self.assertEqual(digest, hashlib.sha256(record.read_bytes()).hexdigest())
+        cli += ["--measurement-sha256", digest]
+        raw_report += ["-MeasurementSHA256", digest]
+        (build / "flashgate-mcp").write_bytes(b"additional smoke output")
+        for command in (raw_report, cli):
+            result = execute(command)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        original = summary.read_bytes()
+        profile = (summary.parent / "coverage.out").read_bytes()
+        ignored_source = build / "unexpected_test.go"
+        try:
+            ignored_source.write_bytes(b"package build\n")
+            result = execute(cli)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("ignored checkout input", result.stderr)
+        finally:
+            ignored_source.unlink(missing_ok=True)
+        original_record = record.read_bytes()
+        record.write_bytes(original_record + b"\n")
+        altered_record = execute(raw_report)
+        self.assertNotEqual(altered_record.returncode, 0, altered_record.stdout)
+        self.assertIn("retained SHA-256", altered_record.stderr)
+        record.write_bytes(original_record)
+
+        for path, replacement in ((source, source.read_bytes().replace(b"return 1", b"return 2")),
+                                  (test, test.read_bytes().replace(b"main() }", b"main(); _ = value() }")),
+                                  (module, module.read_bytes() + b"\n// Dependency subject drift.\n")):
+            with self.subTest(path=path.name):
+                initial = path.read_bytes()
+                path.write_bytes(replacement)
+                try:
+                    for command in (cli, [*cli, "--pwsh", pwsh, "--phase", "report"], raw_report):
+                        summary.write_bytes(original)
+                        result = execute(command)
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertIn("original inputs or artifacts", result.stderr)
+                finally:
+                    path.write_bytes(initial)
+
+        summary.write_bytes(original)
+        measured_build = json.loads((summary.parent / "go-test.json").read_bytes())["native_build"]
+        other_cgo = "0" if measured_build["cgo_enabled"] == "1" else "1"
+        changed_toolchain = execute(cli, environment={**env, "CGO_ENABLED": other_cgo})
+        self.assertNotEqual(changed_toolchain.returncode, 0, changed_toolchain.stdout)
+        self.assertIn("original inputs or artifacts", changed_toolchain.stderr)
+        alternate_tools = self.directory / "alternate-tools"
+        alternate_tools.mkdir()
+        shutil.copy2(pwsh, alternate_tools / Path(pwsh).name)
+        changed_tool = execute(cli, environment={**env, "PATH": str(alternate_tools) + os.pathsep + env["PATH"]})
+        self.assertNotEqual(changed_tool.returncode, 0, changed_tool.stdout)
+        self.assertIn("original inputs or artifacts", changed_tool.stderr)
+        revision = json.loads(original)["source_revision"]
+        moved = execute([*git, "commit", "--allow-empty", "-qm", "Same source with a different HEAD"])
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        stale = execute([*cli, "--revision", revision])
+        self.assertNotEqual(stale.returncode, 0, stale.stdout)
+        self.assertIn("original inputs or artifacts", stale.stderr)
+        result = execute(raw_report)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("original inputs or artifacts", result.stderr)
+        self.assertEqual((summary.parent / "coverage.out").read_bytes(), profile)

@@ -53,5 +53,12 @@ attribution; the ICO is a deterministic raster derivative of that SVG.
 - Purpose: transitive test dependency of the schema validator
 - License: BSD 3-Clause
 
+## Go YAML
+
+- Module: `go.yaml.in/yaml/v3`
+- Version: `v3.0.6`
+- Purpose: structured workflow policy validation during development and CI
+- License: Apache 2.0 and MIT
+
 The exact Go dependency graph and checksums are recorded in `go.mod`,
 `go.sum`, and `vendor/modules.txt`.

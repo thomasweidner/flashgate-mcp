@@ -40,6 +40,7 @@ func TestSecurityInventoryAnchors(t *testing.T) {
 		{versionInfoModule, "v1.7.0", "DIRECT", "BUILD"},
 		{tomlModule, tomlVersion, "DIRECT", "RUNTIME"},
 		{schemaModule, "v6.0.3", "DIRECT", "TEST"},
+		{workflowYAMLModule, workflowYAMLVersion, "DIRECT", "TEST"},
 		{textModule, "v0.41.0", "INDIRECT", "TEST"},
 	}
 	if !reflect.DeepEqual(modules, want) {

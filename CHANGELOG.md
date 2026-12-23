@@ -13,6 +13,10 @@ the intended release date. Publication evidence is separate.
 - Support MCP `2026-07-28` alongside `2025-11-25` for direct STDIO.
 - Enforce complete catalog and instruction budgets for effective profiles and
   advertise private 24-hour freshness for qualified modern discovery results.
+- Pin CI and release workflow dependencies to reviewed identities and validate
+  their toolchains, offline TDQS lock and job permissions.
+- Bound native coverage measurement and reporting separately, and resume
+  interrupted reporting from a verified measurement.
 
 ## [0.5.0] - 2026-12-23
 

@@ -9,7 +9,12 @@ import (
 	"testing"
 )
 
-const mcpCheckCommand = "          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log.FullName"
+const mcpCheckCommand = "          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log"
+const coverageCommand = "python -B scripts/check-coverage-baseline.py --pwsh (Get-Command pwsh -CommandType Application).Source --platform $platform `\n" +
+	"              --summary (Join-Path $coverage \"$platform/summary.json\") `\n" +
+	"              --minimum-coverage 95 --minimum-package-coverage 90 `\n" +
+	"              --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA\n"
+const coverageLogBinding = "$logBinding = $measurement.artifacts.'test.log'"
 const coverageGateName = "      - name: Test with coverage\n"
 const mcpGateName = "      - name: Check MCP conformance and snapshots\n"
 const nativeGateName = "      - name: Verify large native directory acceptance\n"
@@ -76,9 +81,8 @@ func validateMCPWorkflow(contents string) error {
 		!strings.Contains(coverage, coverageBashLaunch+"\n") ||
 		!strings.Contains(coverage, "\n          POWERSHELL\n          )\"\n") ||
 		!strings.Contains(coverage, "GOFLAGS: -mod=vendor -count=1") ||
-		!strings.Contains(coverage, "-MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage") ||
-		!strings.Contains(coverage, "--base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA") ||
-		strings.Count(coverage, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") != 2 {
+		strings.Count(coverage, coverageCommand) != 1 ||
+		strings.Count(coverage, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") != 1 {
 		return errors.New("Coverage requires a blocking Bash launch and preserves the native coverage and baseline checks")
 	}
 	gate := workflowStep(regression, mcpGateName)
@@ -87,8 +91,10 @@ func validateMCPWorkflow(contents string) error {
 		strings.Contains(gate, "\n        if:") || strings.Contains(gate, "\n        continue-on-error:") ||
 		!strings.Contains(gate, "COVERAGE_RUN: ${{ steps.coverage.outputs.run }}") ||
 		!strings.Contains(gate, mcpCheckCommand+" `\n") ||
-		!strings.Contains(gate, "-coverage-origin $env:COVERAGE_ORIGIN -coverage-sha256 (Get-FileHash -LiteralPath $log.FullName).Hash") ||
-		!strings.Contains(gate, "-coverage-bytes $log.Length") ||
+		!strings.Contains(gate, "$measurement = Get-Content -LiteralPath (Join-Path $coverageRoot 'measurement.json') -Raw | ConvertFrom-Json") ||
+		!strings.Contains(gate, coverageLogBinding) ||
+		!strings.Contains(gate, "-coverage-origin $env:COVERAGE_ORIGIN -coverage-sha256 $logBinding.sha256") ||
+		!strings.Contains(gate, "-coverage-bytes $logBinding.bytes") ||
 		!strings.Contains(gate, "$mcpExit = $LASTEXITCODE") ||
 		!strings.Contains(gate, "if ($mcpExit -ne 0) { exit $mcpExit }") ||
 		strings.Index(regression, coverageGateName) > strings.Index(regression, mcpGateName) {
@@ -150,14 +156,16 @@ func TestMCPWorkflowPolicy(t *testing.T) {
 		{"nonblocking step", mcpGateName, mcpGateName + "        continue-on-error: true\n"},
 		{"nonblocking job", "\n  regression:\n", "\n  regression:\n    continue-on-error: true\n"},
 		{"conditional job", "\n  regression:\n", "\n  regression:\n    if: false\n"},
-		{"unbound producer", mcpCheckCommand, strings.Replace(mcpCheckCommand, "-coverage-evidence $log.FullName", "", 1)},
+		{"unbound producer", mcpCheckCommand, strings.Replace(mcpCheckCommand, "-coverage-evidence $log", "", 1)},
+		{"unbound log digest", coverageLogBinding, "$logBinding = Get-Item -LiteralPath $log"},
 		{"updates snapshots", mcpCheckCommand, mcpCheckCommand + " -update-mcp-snapshots"},
 		{"missing native Windows fixture", windowsFixtureGateName + windowsFixtureSetup + "\n\n" + nativeGateName, nativeGateName},
 		{"native fixture after test", windowsFixtureGateName + windowsFixtureSetup + "\n\n" + nativeGateName + nativeGateBody, nativeGateName + nativeGateBody + "\n\n" + windowsFixtureGateName + windowsFixtureSetup},
 		{"coverage bypasses Bash", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: pwsh\n"},
 		{"nonblocking coverage", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: bash\n        continue-on-error: true\n"},
 		{"coverage loses Bash argument boundary", coverageBashLaunch, strings.Replace(coverageBashLaunch, "MSYS2_ARG_CONV_EXCL='*' ", "", 1)},
-		{"coverage threshold reduced", "-MinimumCoverage 95 -MinimumPackageCoverage 90", "-MinimumCoverage 94 -MinimumPackageCoverage 90"},
+		{"coverage threshold reduced", "--minimum-coverage 95 --minimum-package-coverage 90", "--minimum-coverage 94 --minimum-package-coverage 90"},
+		{"baseline omitted", coverageCommand, strings.Replace(coverageCommand, "--base-revision $env:COVERAGE_BASE", "--producer-only", 1)},
 		{"skipped large directory", nativeGateName, nativeGateName + "        if: false\n"},
 		{"wrong Windows directory timeout", nativeWindowsTimeout, strings.Replace(nativeWindowsTimeout, "65", "40", 1)},
 		{"wrong Linux directory timeout", nativeLinuxTimeout, strings.Replace(nativeLinuxTimeout, "40", "65", 1)},

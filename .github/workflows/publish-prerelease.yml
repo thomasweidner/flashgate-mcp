@@ -21,6 +21,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: local
+
 concurrency:
   group: flashgate-public-prerelease
   cancel-in-progress: false
@@ -36,7 +39,7 @@ jobs:
       FLASHGATE_AUTHORIZATION_SHA256: ${{ inputs.authorization_sha256 }}
     steps:
       - name: Checkout publication implementation from main
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -44,7 +47,7 @@ jobs:
           path: publisher
 
       - name: Set up Go for releaseaudit tooling only
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: publisher/go.mod
           cache: false
@@ -99,7 +102,7 @@ jobs:
         id: authorization
 
       - name: Checkout exact frozen candidate source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.authorization.outputs.commit }}
           fetch-depth: 0
@@ -213,7 +216,7 @@ jobs:
       - name: Retain temporary post-publication security assessment
         if: always() && steps.publication.outcome == 'success'
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: publication-security-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.FLASHGATE_WORK_ROOT }}/security-assessment/
@@ -222,7 +225,7 @@ jobs:
 
       - name: Retain plan and one-shot journal for reconciliation
         if: always() && steps.workspace.outcome == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: publication-attempt-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

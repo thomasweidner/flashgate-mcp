@@ -1,0 +1,33 @@
+{
+  "Version": 1,
+  "References": {
+    "actions/checkout": {
+      "d23441a48e516b6c34aea4fa41551a30e30af803": "v6.1.0",
+      "3d3c42e5aac5ba805825da76410c181273ba90b1": "v7.0.1"
+    },
+    "actions/setup-go": {
+      "924ae3a1cded613372ab5595356fb5720e22ba16": "v6.5.0"
+    },
+    "actions/upload-artifact": {
+      "cf430e030ddbb5b0abf93d22962f4752f3646cd9": "v7.0.2"
+    },
+    "actions/download-artifact": {
+      "37930b1c2abaa49bbe596cd826c3c89aef350131": "v7.0.0"
+    }
+  },
+  "Containers": [],
+  "Documents": {
+    ".github/workflows/ci.yml": "c203f6fef3b254db7ac813617b6f060a196f0b5ad899786c667ec18bac9e2f59",
+    ".github/workflows/current-version-candidate.yml": "07532cc932dff00d6a68bbaf5dc516040299babf923e60d5072c7fd0a92345fa",
+    ".github/workflows/metadata-regression.yml": "8423ed7dc19e46aee469af1e70027ee20566c4d5c60f28ac737e7501fac733c1",
+    ".github/workflows/publish-prerelease.yml": "1a37fff3e390139c6a3184fb27b8e143edd6a253e85ae931a938ce5685f21a76",
+    ".github/workflows/release-build.yml": "e96b9f1714e507060097a38e4119c0903b3562c92f09714fcd6120426653a032"
+  },
+  "TDQSLock": "3f3ee83a470de89fd8e552776cf45c845ab16c6362874a9ac78de0964b9ddd37",
+  "CIEnvironment": {
+    "POWERSHELL_WINDOWS_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip",
+    "POWERSHELL_WINDOWS_SHA256": "6BE9B24D7675E053209E4C7A388F01524D95C8EB083523B45EE40523D91A463A",
+    "POWERSHELL_LINUX_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-x64.tar.gz",
+    "POWERSHELL_LINUX_SHA256": "8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798"
+  }
+}
