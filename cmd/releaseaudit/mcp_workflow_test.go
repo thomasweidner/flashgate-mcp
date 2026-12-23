@@ -10,7 +10,7 @@ import (
 )
 
 const mcpCheckCommand = "          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log"
-const coverageCommand = "python -B scripts/check-coverage-baseline.py --pwsh (Get-Command pwsh -CommandType Application).Source --platform $platform `\n" +
+const coverageCommand = "python -B scripts/check-coverage-baseline.py --pwsh (Get-Process -Id $PID).Path --platform $platform `\n" +
 	"              --summary (Join-Path $coverage \"$platform/summary.json\") `\n" +
 	"              --minimum-coverage 95 --minimum-package-coverage 90 `\n" +
 	"              --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA\n"
@@ -164,6 +164,7 @@ func TestMCPWorkflowPolicy(t *testing.T) {
 		{"coverage bypasses Bash", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: pwsh\n"},
 		{"nonblocking coverage", "        id: coverage\n        shell: bash\n", "        id: coverage\n        shell: bash\n        continue-on-error: true\n"},
 		{"coverage loses Bash argument boundary", coverageBashLaunch, strings.Replace(coverageBashLaunch, "MSYS2_ARG_CONV_EXCL='*' ", "", 1)},
+		{"coverage enumerates PowerShell candidates", coverageCommand, strings.Replace(coverageCommand, "(Get-Process -Id $PID).Path", "(Get-Command pwsh -CommandType Application).Source", 1)},
 		{"coverage threshold reduced", "--minimum-coverage 95 --minimum-package-coverage 90", "--minimum-coverage 94 --minimum-package-coverage 90"},
 		{"baseline omitted", coverageCommand, strings.Replace(coverageCommand, "--base-revision $env:COVERAGE_BASE", "--producer-only", 1)},
 		{"skipped large directory", nativeGateName, nativeGateName + "        if: false\n"},

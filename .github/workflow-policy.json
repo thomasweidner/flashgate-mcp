@@ -17,7 +17,7 @@
   },
   "Containers": [],
   "Documents": {
-    ".github/workflows/ci.yml": "c203f6fef3b254db7ac813617b6f060a196f0b5ad899786c667ec18bac9e2f59",
+    ".github/workflows/ci.yml": "22b91b6cf3a3b27f5b502fafe481b6b343f95279a8a853d6981da41b97f718df",
     ".github/workflows/current-version-candidate.yml": "07532cc932dff00d6a68bbaf5dc516040299babf923e60d5072c7fd0a92345fa",
     ".github/workflows/metadata-regression.yml": "8423ed7dc19e46aee469af1e70027ee20566c4d5c60f28ac737e7501fac733c1",
     ".github/workflows/publish-prerelease.yml": "1a37fff3e390139c6a3184fb27b8e143edd6a253e85ae931a938ce5685f21a76",

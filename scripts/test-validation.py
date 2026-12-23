@@ -2080,7 +2080,7 @@ func TestPublisherConsumer(t *testing.T) {
         platform, _, _ = rest.partition('\n  native-directory:\n')
         coverage = platform.split('      - name: Test with coverage\n', 1)[1].split('      - name:', 1)[0]
         self.assertEqual(coverage.count('scripts/check-coverage-baseline.py'), 1)
-        self.assertIn('--pwsh (Get-Command pwsh -CommandType Application).Source', coverage)
+        self.assertIn('--pwsh (Get-Process -Id $PID).Path', coverage)
         self.assertNotIn('--producer-only', coverage)
         conformance = platform.split('      - name: Check MCP conformance and snapshots\n', 1)[1]
         self.assertIn("$measurement.artifacts.'test.log'", conformance)

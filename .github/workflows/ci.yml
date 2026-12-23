@@ -371,7 +371,7 @@ jobs:
             $platform = $env:COVERAGE_PLATFORM
             [void][IO.Directory]::CreateDirectory($run)
             @("work=$work", "run=$run", "origin=$origin") | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
-            python -B scripts/check-coverage-baseline.py --pwsh (Get-Command pwsh -CommandType Application).Source --platform $platform `
+            python -B scripts/check-coverage-baseline.py --pwsh (Get-Process -Id $PID).Path --platform $platform `
               --summary (Join-Path $coverage "$platform/summary.json") `
               --minimum-coverage 95 --minimum-package-coverage 90 `
               --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA
