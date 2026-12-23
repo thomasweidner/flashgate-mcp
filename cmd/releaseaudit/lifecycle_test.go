@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -400,6 +401,34 @@ func TestLifecycleNewAttemptRejectsLegacyAuthorization(t *testing.T) {
 		if err := runPublication(args, mode); err == nil || !strings.Contains(err.Error(), "G4: new attempts") {
 			t.Errorf("%s accepted legacy authorization: %v", mode, err)
 		}
+	}
+}
+
+func TestLifecyclePreTagRejectsForeignCandidateOrigin(t *testing.T) {
+	dir, plan := publicationFixture(t)
+	a := plan.Authorization
+	a.Schema = publicationAuthorizationV3
+	a.LifecycleSHA256 = strings.Repeat("a", 64)
+	auth, err := supplyJSON(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "authorization.json")
+	if err := os.WriteFile(path, auth, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader := newPublicReleaseReader()
+	reader.client.Transport = publicationTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Path != "/repos/"+publicationRepository+"/actions/runs/123/attempts/2" {
+			t.Fatalf("Unexpected pre-tag request: %s %s", req.Method, req.URL.Path)
+		}
+		body := `{"id":123,"run_attempt":2,"head_sha":"foreign","path":".github/workflows/current-version-candidate.yml","status":"completed","conclusion":"success","repository":{"full_name":"` + publicationRepository + `"}}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	args := []string{"--root", dir, "--dir", dir, "--authorization", path,
+		"--authorization-sha256", supplyDigest(auth), "--lifecycle-evidence", filepath.Join(dir, "lifecycle.json")}
+	if err := runPublicationWithPublicReader(args, "pretag", reader); err == nil || !strings.Contains(err.Error(), "G3: candidate origin: candidate run identity/status mismatch") {
+		t.Fatalf("Expected pre-tag candidate origin denial, got %v", err)
 	}
 }
 

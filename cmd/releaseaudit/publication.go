@@ -862,6 +862,10 @@ func publicationFinalReadbackState(ctx context.Context, p publicationReadProvide
 }
 
 func runPublication(arguments []string, mode string) error {
+	return runPublicationWithPublicReader(arguments, mode, newPublicReleaseReader())
+}
+
+func runPublicationWithPublicReader(arguments []string, mode string, qualityReader *githubPublication) error {
 	flags := flag.NewFlagSet("publication-"+mode, flag.ContinueOnError)
 	root := flags.String("root", "", "exact clean source checkout")
 	dir := flags.String("dir", "", "verified evidence directory (new directory for download)")
@@ -888,7 +892,6 @@ func runPublication(arguments []string, mode string) error {
 		(mode == "reclassification" && continuation != nil) {
 		return errors.New("G4: metadata reclassification requires its separate read-only preflight and exact original release binding")
 	}
-	qualityReader := newPublicReleaseReader()
 	gates := func(assets []publicationAsset) error {
 		data, err := publicationReadFile(*lifecyclePath)
 		if err != nil {
@@ -941,6 +944,11 @@ func runPublication(arguments []string, mode string) error {
 		assetJSON, err := supplyJSON(assets)
 		if err != nil || supplyDigest(assetJSON) != a.AssetsSHA256 {
 			return errors.New("G3: asset projection differs from the authorized release")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := qualityReader.verifyEvidenceOrigin(ctx, a); err != nil {
+			return fmt.Errorf("G3: candidate origin: %w", err)
 		}
 		if err := gates(assets); err != nil {
 			return err
