@@ -27,6 +27,7 @@ type finding struct {
 }
 
 type report struct {
+	Release                 *documentationRelease     `json:"release,omitempty"`
 	BenchmarkOwnerProofs    []benchmarkOwnerAdmission `json:"benchmarkOwnerProofs,omitempty"`
 	SchemaVersion           int                       `json:"schemaVersion"`
 	Status                  string                    `json:"status"`

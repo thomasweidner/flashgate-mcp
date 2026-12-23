@@ -119,6 +119,9 @@ jobs:
           mkdir -p build/audit
           go -C . run -mod=vendor ./cmd/releaseaudit source \
             --root "$PWD" --candidate --report build/audit/candidate-source.json
+          go -C . run -mod=vendor ./cmd/doccheck \
+            --root "$PWD" --package-version "$version" --publication-channel candidate \
+            > build/audit/candidate-documentation.json
           source_epoch="$(git show -s --format=%ct HEAD)"
           flashgate_validate_source_date_epoch "$source_epoch"
           source_time="$(date -u -d "@$source_epoch" '+%Y-%m-%dT%H:%M:%SZ')"
@@ -134,7 +137,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-source-${{ steps.source.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: build/audit/candidate-source.json
+          path: |
+            build/audit/candidate-source.json
+            build/audit/candidate-documentation.json
           if-no-files-found: error
           retention-days: 14
 

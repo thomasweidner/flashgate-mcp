@@ -275,9 +275,10 @@ report never closes a finding.
 
 Run `scripts/Test-DocumentationConsistency.ps1` for documentation changes and complete the manual checklist in [docs/documentation-quality-gate.md](docs/documentation-quality-gate.md). The automated gate does not replace validation of implementation and status claims against code, CI, reports, and Git history.
 
-Run the [pre-release consistency audit](docs/build-metadata.md#pre-release-consistency-audit)
-before a new regular release or prerelease. Resolve release-relevant
-findings before the authorized freeze.
+Follow the [release lifecycle](docs/prerelease-publication.md#release-lifecycle)
+for release freezes and publication. Run the pre-release consistency audit
+before a new regular zero-patch release and resolve release-relevant findings
+before the authorized freeze.
 
 ## Validation
 

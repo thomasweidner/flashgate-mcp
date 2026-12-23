@@ -18,10 +18,10 @@
   "Containers": [],
   "Documents": {
     ".github/workflows/ci.yml": "22b91b6cf3a3b27f5b502fafe481b6b343f95279a8a853d6981da41b97f718df",
-    ".github/workflows/current-version-candidate.yml": "07532cc932dff00d6a68bbaf5dc516040299babf923e60d5072c7fd0a92345fa",
+    ".github/workflows/current-version-candidate.yml": "002106a40c8621e2750b371459c1b384e994331dd8c602672e2b4c9e5b000d53",
     ".github/workflows/metadata-regression.yml": "8423ed7dc19e46aee469af1e70027ee20566c4d5c60f28ac737e7501fac733c1",
-    ".github/workflows/publish-prerelease.yml": "1a37fff3e390139c6a3184fb27b8e143edd6a253e85ae931a938ce5685f21a76",
-    ".github/workflows/release-build.yml": "e96b9f1714e507060097a38e4119c0903b3562c92f09714fcd6120426653a032"
+    ".github/workflows/publish-prerelease.yml": "1b6f79e159fc0f3d5018ecb9d639c0e4c5bd113aa893fe85594d6db7234f7632",
+    ".github/workflows/release-build.yml": "48854473a7cddbef342943f196c7ba23595dff88d52756d46d9331ce88dcca0c"
   },
   "TDQSLock": "3f3ee83a470de89fd8e552776cf45c845ab16c6362874a9ac78de0964b9ddd37",
   "CIEnvironment": {
