@@ -56,6 +56,9 @@ jobs:
             --root "$PWD" --release --tagged-freeze \
             --report build/audit/release-source.json \
             --notes-output build/audit/release-notes.md
+          go -C . run -mod=vendor ./cmd/doccheck \
+            --root "$PWD" --package-version "$version" --publication-channel candidate --downloads-only \
+            > build/audit/release-documentation.json
 
           git tag --points-at HEAD | grep -Fxq -- "$expected_tag"
           [[ -z "$(git status --porcelain=v1 --untracked-files=all)" ]]
@@ -75,6 +78,7 @@ jobs:
           path: |
             build/audit/release-source.json
             build/audit/release-notes.md
+            build/audit/release-documentation.json
           if-no-files-found: error
           retention-days: 30
 

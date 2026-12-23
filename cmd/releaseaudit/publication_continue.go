@@ -9,6 +9,7 @@ import (
 const (
 	continueAuthorizationV1     = "flashgate-publication-continuation-authorization/v1"
 	continueAuthorizationV2     = "flashgate-publication-continuation-authorization/v2"
+	continueAuthorizationV3     = "flashgate-publication-continuation-authorization/v3"
 	continuePrereleaseAction    = "COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE"
 	continueRegularLatestAction = "COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST"
 )
@@ -56,7 +57,7 @@ func readPublicationRequest(name, anchor, manifest string) (publicationAuthoriza
 	}
 	legacy := continuation.Schema == continueAuthorizationV1
 	regular := continuation.Action == continueRegularLatestAction
-	if (!legacy && continuation.Schema != continueAuthorizationV2) ||
+	if (!legacy && continuation.Schema != continueAuthorizationV2 && continuation.Schema != continueAuthorizationV3) ||
 		(continuation.Action != continuePrereleaseAction && !regular) || (legacy && regular) ||
 		continuation.Repository != publicationRepository || continuation.ReleaseID < 1 ||
 		continuation.PreState != "EXACT_EMPTY_DRAFT" || !hashPattern.MatchString(continuation.PlanSHA256) ||
@@ -78,8 +79,10 @@ func readPublicationRequest(name, anchor, manifest string) (publicationAuthoriza
 	canonical, err := supplyJSON(plan)
 	if err != nil || !bytes.Equal(canonical, original) || plan.Schema != "flashgate-publication-manifest/v1" ||
 		validatePublicationAuthorization(plan.Authorization) != nil || !hashPattern.MatchString(plan.AuthorizationSHA256) ||
+		plan.Authorization.reclassification() ||
 		continuation.OriginalApproval == plan.Authorization.OriginalApproval ||
-		regular != plan.Authorization.regularLatest() || (legacy && plan.Authorization.Schema != publicationAuthorizationV1) {
+		regular != plan.Authorization.regularLatest() || (legacy && plan.Authorization.Schema != publicationAuthorizationV1) ||
+		(continuation.Schema == continueAuthorizationV3) != (plan.Authorization.Schema == publicationAuthorizationV3) {
 		return plan.Authorization, nil, nil, errors.New("original plan invalid or consumed approval reused")
 	}
 	return plan.Authorization, &continuation, &plan, nil

@@ -2930,6 +2930,9 @@ documentation checks cover the same original archives and five-asset inventory.
 The authorization schema and exact action bind the publication class. Legacy
 actions retain their prerelease scope. A regular Latest release requires the
 new explicit action and a version without a SemVer prerelease identifier.
+Apply the [release lifecycle](../prerelease-publication.md#release-lifecycle)
+to new publication attempts. Preserve historical authorization and
+reconciliation evidence with the applicable original acceptance.
 Check class, title and Latest by provider readback. Bind continuations to the
 original manifest, its class and an independently approved empty draft. Keep
 the run-history and one-shot guards, workflow identity and permissions. Review

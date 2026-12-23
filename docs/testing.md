@@ -69,6 +69,11 @@ Use FAST for development and CANDIDATE for the required local gates before
 independent review. Before merge, verify the hosted integration gates for
 the current pull request and merge tree. Release freezes and publication
 retain their full release and supply-chain quality chains.
+The [release lifecycle](prerelease-publication.md#release-lifecycle) consumes
+the exact candidate run and its original artifact evidence. The publisher
+revalidates their bindings without rebuilding or rerunning the candidate
+matrix. Test audit, channel, continuation, evidence and public readback
+failures with isolated fixtures and provider doubles.
 
 Ordinary Markdown at recognized documentation paths, including status edits
 and additions or deletions of guides, runs the documentation and link checks.

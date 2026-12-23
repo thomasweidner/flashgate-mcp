@@ -443,9 +443,10 @@ separate future implementation/authorization decisions.
 
 ## Version 1.0 release gate
 
-Before any regular release or prerelease freeze, complete the
-[pre-release consistency audit](../build-metadata.md#pre-release-consistency-audit)
-and resolve findings that affect the intended release scope.
+Apply the [release lifecycle](../prerelease-publication.md#release-lifecycle)
+before freezing and publishing. The final Version 1.0 release requires the
+pre-release consistency audit and resolution of release-relevant findings.
+The Version 1.0 product acceptance below remains a separate requirement.
 
 The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
 direct resource, restrictive-selection and Registry-preparation work in

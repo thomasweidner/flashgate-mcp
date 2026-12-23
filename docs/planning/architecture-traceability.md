@@ -28,6 +28,14 @@ also inherits its owner's focused tests and `T`.
 
 ## Release and protocol contracts
 
+The [release lifecycle](../prerelease-publication.md#release-lifecycle) combines
+the freeze and version contracts from BL-245/372, artifact and candidate
+verification from BL-248/255, supply-chain evidence from BL-262, public
+distribution from BL-363/364 and documentation from BL-365. Use the existing
+security policy under BL-173 and native platform acceptance under BL-384.
+BL-263 retains the Version 1.0 acceptance. BL-366/367 retain their independent
+applicability, and BL-369 may consume the common evidence in its own scope.
+
 The [regular publication contract](implementation-contract.md#regular-release-publication)
 traces maintainer-owned release engineering to the existing candidate,
 supply-chain, publisher and distribution controls. The release acceptance uses
