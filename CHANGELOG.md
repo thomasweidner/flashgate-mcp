@@ -10,6 +10,8 @@ the intended release date. Publication evidence is separate.
 
 ## [Unreleased]
 
+- Require release audit and readiness evidence for the applicable publication
+  gates, and complete releases only after public asset and documentation checks.
 - Support MCP `2026-07-28` alongside `2025-11-25` for direct STDIO.
 - Enforce complete catalog and instruction budgets for effective profiles and
   advertise private 24-hour freshness for qualified modern discovery results.

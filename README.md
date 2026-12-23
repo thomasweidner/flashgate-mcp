@@ -34,11 +34,10 @@ under your OS account, needs no interpreter runtime and accepts local STDIO
 connections from compatible MCP clients. Bounded work and compact catalogs and
 responses keep tool calls focused on the data they need.
 
-> **Current public release v0.5.0**
+> **Latest regular release**
 >
 > [Download](#download-and-verify) ·
-> [Release notes](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.5.0) ·
-> [Release documentation](https://github.com/thomasweidner/flashgate-mcp/tree/v0.5.0/docs)
+> [Latest release and notes](https://github.com/thomasweidner/flashgate-mcp/releases/latest)
 >
 > **Development documentation** includes unreleased changes. Use the
 > documentation for your installed version when configuring FlashGate or
@@ -47,6 +46,7 @@ responses keep tool calls focused on the data they need.
 ## Contents
 
 - [Download and verify](#download-and-verify)
+- [Version 0.5.0 downloads](#version-050-downloads)
 - [Quickstart for Windows and Linux](#quickstart-for-windows-and-linux)
 - [Connect your MCP client](#connect-your-mcp-client)
 - [Try your first task](#try-your-first-task)
@@ -58,8 +58,15 @@ responses keep tool calls focused on the data they need.
 
 ## Download and verify
 
-Download FlashGate MCP v0.5.0 below or browse
-[all versions](https://github.com/thomasweidner/flashgate-mcp/releases).
+Open the [latest regular release](https://github.com/thomasweidner/flashgate-mcp/releases/latest)
+or browse [all versions](https://github.com/thomasweidner/flashgate-mcp/releases).
+Download your platform archive and `SHA256SUMS` from the same release. Use
+the README and quickstarts at that release's tag.
+If you opened this page at a release tag, select that version in the release
+list, including its prerelease suffix when present.
+
+## Version 0.5.0 downloads
+
 For v0.3.0, use its [versioned startup guide](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 
 | Platform | Platform status | Download |

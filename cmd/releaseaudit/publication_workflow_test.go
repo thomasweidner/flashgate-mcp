@@ -28,9 +28,13 @@ func validatePublicationWorkflow(contents string) error {
 		"PUBLICATION_AUTHORIZATION: ${{ inputs.authorization }}",
 		"PUBLICATION_MANIFEST: ${{ inputs.publication_manifest }}",
 		"assert hashlib.sha256(original).hexdigest() == value['planSha256']",
-		"if value['schema'] in ('flashgate-publication-continuation-authorization/v1', 'flashgate-publication-continuation-authorization/v2'):",
-		"assert value['schema'] in ('flashgate-publication-authorization/v1', 'flashgate-publication-authorization/v2') and not original",
-		"commit = json.loads(original)['authorization']['sourceCommit']",
+		"if value['schema'] == 'flashgate-publication-continuation-authorization/v3':",
+		"else:\n              assert not original\n              authorization = value",
+		"authorization = json.loads(original)['authorization']",
+		"assert authorization['schema'] == 'flashgate-publication-authorization/v3'",
+		"LIFECYCLE_EVIDENCE: ${{ inputs.lifecycle_evidence }}",
+		"assert hashlib.sha256(lifecycle).hexdigest() == authorization['lifecycleSha256']",
+		"(root / 'lifecycle.json').open('xb')",
 		"manifest_args=(--publication-manifest \"$FLASHGATE_WORK_ROOT/original-plan.json\")",
 		"${{ env.FLASHGATE_WORK_ROOT }}/original-plan.json",
 		"hashlib.sha256(data).hexdigest() == os.environ['FLASHGATE_AUTHORIZATION_SHA256']",
@@ -120,6 +124,7 @@ func validatePublicationWorkflow(contents string) error {
 	}
 	if strings.Count(contents, `--dir "$FLASHGATE_WORK_ROOT/evidence"`) != 3 ||
 		strings.Count(contents, `--authorization "$FLASHGATE_WORK_ROOT/authorization.json"`) != 3 ||
+		strings.Count(contents, `--lifecycle-evidence "$FLASHGATE_WORK_ROOT/lifecycle.json"`) != 3 ||
 		strings.Count(contents, `--authorization-sha256 "$FLASHGATE_AUTHORIZATION_SHA256"`) != 3 {
 		return errors.New("publication download, preflight and publish must share the original evidence and authorization")
 	}
@@ -155,9 +160,11 @@ func TestPublicationWorkflowPolicy(t *testing.T) {
 		{"      actions: read", "      actions: write\n      issues: write"},
 		{"PUBLICATION_AUTHORIZATION: ${{ inputs.authorization }}", "PUBLICATION_AUTHORIZATION: empty"},
 		{"assert hashlib.sha256(original).hexdigest() == value['planSha256']", "assert original"},
-		{"and not original", "or original"},
-		{"'flashgate-publication-authorization/v2'", "'flashgate-publication-authorization/v3'"},
-		{"'flashgate-publication-continuation-authorization/v2'", "'flashgate-publication-continuation-authorization/v3'"},
+		{"assert not original", "assert original"},
+		{"'flashgate-publication-authorization/v3'", "'flashgate-publication-authorization/v2'"},
+		{"'flashgate-publication-continuation-authorization/v3'", "'flashgate-publication-continuation-authorization/v2'"},
+		{"assert hashlib.sha256(lifecycle).hexdigest() == authorization['lifecycleSha256']", "assert lifecycle"},
+		{`--lifecycle-evidence "$FLASHGATE_WORK_ROOT/lifecycle.json"`, `--lifecycle-evidence "$FLASHGATE_WORK_ROOT/other.json"`},
 		{"manifest_args=(--publication-manifest", "manifest_args=(--unbound-manifest"},
 		{"      FLASHGATE_AUTHORIZATION_SHA256:", "      GOCACHE: ${{ runner.temp }}/publication/go-cache\n      FLASHGATE_AUTHORIZATION_SHA256:"},
 		{"PUBLICATION_RUNNER_TEMP: ${{ runner.temp }}", "PUBLICATION_RUNNER_TEMP: fixed"},

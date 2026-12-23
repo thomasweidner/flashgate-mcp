@@ -17,6 +17,10 @@ on:
         required: false
         default: ''
         type: string
+      lifecycle_evidence:
+        description: Original lifecycle evidence JSON bound by the publication authorization
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -77,6 +81,7 @@ jobs:
         env:
           PUBLICATION_AUTHORIZATION: ${{ inputs.authorization }}
           PUBLICATION_MANIFEST: ${{ inputs.publication_manifest }}
+          LIFECYCLE_EVIDENCE: ${{ inputs.lifecycle_evidence }}
         shell: python
         run: |
           import hashlib, json, os, pathlib
@@ -88,14 +93,20 @@ jobs:
               output.write(data)
           value = json.loads(data)
           original = os.environ['PUBLICATION_MANIFEST'].encode('utf-8')
-          if value['schema'] in ('flashgate-publication-continuation-authorization/v1', 'flashgate-publication-continuation-authorization/v2'):
+          if value['schema'] == 'flashgate-publication-continuation-authorization/v3':
               assert hashlib.sha256(original).hexdigest() == value['planSha256']
               with (root / 'original-plan.json').open('xb') as output:
                   output.write(original)
-              commit = json.loads(original)['authorization']['sourceCommit']
+              authorization = json.loads(original)['authorization']
           else:
-              assert value['schema'] in ('flashgate-publication-authorization/v1', 'flashgate-publication-authorization/v2') and not original
-              commit = value['sourceCommit']
+              assert not original
+              authorization = value
+          assert authorization['schema'] == 'flashgate-publication-authorization/v3'
+          lifecycle = os.environ['LIFECYCLE_EVIDENCE'].encode('utf-8')
+          assert hashlib.sha256(lifecycle).hexdigest() == authorization['lifecycleSha256']
+          with (root / 'lifecycle.json').open('xb') as output:
+              output.write(lifecycle)
+          commit = authorization['sourceCommit']
           assert len(commit) == 40 and all(c in '0123456789abcdef' for c in commit)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('commit=' + commit + '\n')
@@ -126,6 +137,7 @@ jobs:
           fi
           "$FLASHGATE_WORK_ROOT/releaseaudit" publication-download \
             "${manifest_args[@]}" \
+            --lifecycle-evidence "$FLASHGATE_WORK_ROOT/lifecycle.json" \
             --dir "$FLASHGATE_WORK_ROOT/evidence" \
             --authorization "$FLASHGATE_WORK_ROOT/authorization.json" \
             --authorization-sha256 "$FLASHGATE_AUTHORIZATION_SHA256"
@@ -140,6 +152,7 @@ jobs:
           fi
           "$FLASHGATE_WORK_ROOT/releaseaudit" publication-preflight \
             "${manifest_args[@]}" \
+            --lifecycle-evidence "$FLASHGATE_WORK_ROOT/lifecycle.json" \
             --root "$GITHUB_WORKSPACE/source" --dir "$FLASHGATE_WORK_ROOT/evidence" \
             --authorization "$FLASHGATE_WORK_ROOT/authorization.json" \
             --authorization-sha256 "$FLASHGATE_AUTHORIZATION_SHA256" \
@@ -176,6 +189,7 @@ jobs:
           fi
           "$FLASHGATE_WORK_ROOT/releaseaudit" publication-publish \
             "${manifest_args[@]}" \
+            --lifecycle-evidence "$FLASHGATE_WORK_ROOT/lifecycle.json" \
             --root "$GITHUB_WORKSPACE/source" --dir "$FLASHGATE_WORK_ROOT/evidence" \
             --authorization "$FLASHGATE_WORK_ROOT/authorization.json" \
             --authorization-sha256 "$FLASHGATE_AUTHORIZATION_SHA256" \
@@ -233,5 +247,30 @@ jobs:
             ${{ env.FLASHGATE_WORK_ROOT }}/attempt.jsonl
             ${{ env.FLASHGATE_WORK_ROOT }}/authorization.json
             ${{ env.FLASHGATE_WORK_ROOT }}/original-plan.json
+            ${{ env.FLASHGATE_WORK_ROOT }}/lifecycle.json
           if-no-files-found: warn
           retention-days: 90
+
+      - name: Report lifecycle state from readback
+        if: always() && steps.workspace.outcome == 'success'
+        shell: python
+        run: |
+          import json, os, pathlib
+          journal = pathlib.Path(os.environ['FLASHGATE_WORK_ROOT']) / 'attempt.jsonl'
+          state = 'HOLD'
+          publication = ''
+          if journal.is_file():
+              for line in journal.read_text(encoding='utf-8').splitlines():
+                  try:
+                      record = json.loads(line)
+                  except json.JSONDecodeError:
+                      break
+                  if record['Phase'] == 'PUBLISHED':
+                      state = 'PUBLISHED'
+                      publication = record['Action'].partition(' ')[2]
+                  elif record['Phase'] == 'COMPLETED' and state == 'PUBLISHED':
+                      state = 'COMPLETED'
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as output:
+              output.write(f'### Release lifecycle\n\nState: `{state}`\n')
+              if publication:
+                  output.write(f'\nProvider publication time: `{publication}`\n')

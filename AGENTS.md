@@ -49,6 +49,9 @@ before retiring a document.
 - Validate directly affected areas first, then run the applicable Candidate
   gates selected from the complete change. Validation infrastructure changes
   and release freezes retain the full matrix in `docs/testing.md`.
+- Apply the [release lifecycle](docs/prerelease-publication.md#release-lifecycle)
+  before a release freeze, tag or publication. Complete public readback
+  before closing the freeze.
 - Use `scripts/test.ps1` (or `python -B scripts/validation.py`) as the validation
   entry point: FAST during development, CANDIDATE for the converged review
   candidate, and PUBLISH to check unchanged evidence after independent review.

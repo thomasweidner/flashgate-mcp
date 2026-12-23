@@ -1,0 +1,92 @@
+### Windows verification and extraction
+
+Use **Windows PowerShell 5.1**, available as `powershell.exe`. Paste and run
+the entire block together. The destination can contain spaces.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $archive = 'flashgate-mcp_0.5.0_windows_x64.zip'
+    $destination = 'C:\Tools\FlashGate 0.5.0'
+    try {
+        Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Archive
+        if ($archive -cnotmatch '^flashgate-mcp_[0-9A-Za-z.+-]+_windows_(x64|arm64)\.zip$') {
+            throw 'Use the exact downloaded Windows ZIP filename.'
+        }
+        if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw "Archive missing: $archive" }
+        if (-not (Test-Path -LiteralPath 'SHA256SUMS' -PathType Leaf)) { throw 'SHA256SUMS is missing.' }
+        $pattern = '^([0-9a-f]{64})  (flashgate-mcp_[0-9A-Za-z.+-]+_(?:windows_(?:x64|arm64)\.zip|linux_(?:x64|arm64)\.tar\.gz))$'
+        $records = @(foreach ($line in (Get-Content -LiteralPath 'SHA256SUMS')) {
+            if ($line -cnotmatch $pattern) { throw 'Malformed SHA256SUMS record.' }
+            if ($Matches[2] -ceq $archive) { $Matches[1] }
+        })
+        if ($records.Count -ne 1) { throw 'Expected exactly one checksum for the selected archive.' }
+
+        $zip = (Get-Item -LiteralPath $archive).FullName
+        $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -cne $records[0]) { throw 'SHA-256 mismatch. Download a fresh copy from the release.' }
+        Write-Output "SHA-256 OK: $archive"
+
+        if (Test-Path -LiteralPath $destination) { throw 'Destination already exists. Choose a new directory.' }
+        New-Item -ItemType Directory -Path $destination | Out-Null
+        Expand-Archive -LiteralPath $zip -DestinationPath $destination
+        $folder = [IO.Path]::GetFileNameWithoutExtension($archive)
+        $binary = (Get-Item -LiteralPath (Join-Path (Join-Path $destination $folder) 'flashgate-mcp.exe')).FullName
+        foreach ($argument in @('--version', '--help')) {
+            & $binary $argument
+            if (-not $? -or $global:LASTEXITCODE -ne 0) {
+                throw "FlashGate $argument failed with exit code $global:LASTEXITCODE."
+            }
+        }
+        Write-Output "Executable: $binary"
+        Write-Output 'Quickstart checks passed.'
+    }
+    catch {
+        throw
+    }
+}
+```
+
+### Linux verification and extraction
+
+Use a standard shell with `awk`, GNU `sha256sum` and `tar`. Paste and run the
+entire block together. The destination can contain spaces.
+
+```sh
+(
+    set -eu
+    export LC_ALL=C
+    archive='flashgate-mcp_0.5.0_linux_x64.tar.gz'
+    destination='/home/example/tools/FlashGate 0.5.0'
+    fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+    [ -f "$archive" ] || fail "Archive missing: $archive"
+    [ -f SHA256SUMS ] || fail 'SHA256SUMS is missing.'
+    expected=$(awk -v archive="$archive" '
+        {
+            hash = substr($0, 1, 64)
+            name = substr($0, 67)
+            if (length(hash) != 64 || hash !~ /^[0-9a-f]+$/ || substr($0, 65, 2) != "  " ||
+                name !~ /^flashgate-mcp_[0-9A-Za-z.+-]+_(windows_(x64|arm64)\.zip|linux_(x64|arm64)\.tar\.gz)$/) {
+                malformed = 1
+            }
+            if (name == archive) { count++; selected = hash }
+        }
+        END {
+            if (malformed || count != 1 || archive !~ /_linux_(x64|arm64)\.tar\.gz$/) exit 1
+            print selected
+        }
+    ' SHA256SUMS) || fail 'Expected one checksum for the selected archive and valid SHA256SUMS records.'
+    printf '%s  %s\n' "$expected" "$archive" | sha256sum --check --strict --status ||
+        fail 'SHA-256 verification failed. Check the download and its release.'
+    printf 'SHA-256 OK: %s\n' "$archive"
+
+    mkdir -- "$destination" || fail 'Could not create a new destination. Check that the parent exists and the destination is absent.'
+    tar -xzf "$archive" -C "$destination"
+    binary="$destination/${archive%.tar.gz}/flashgate-mcp"
+    "$binary" --version
+    "$binary" --help
+    printf 'Executable: %s\n' "$binary"
+    printf '%s\n' 'Quickstart checks passed.'
+)
+```

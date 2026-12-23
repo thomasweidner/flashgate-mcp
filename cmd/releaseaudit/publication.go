@@ -33,8 +33,10 @@ const (
 	publicationRepository      = "thomasweidner/flashgate-mcp"
 	publicationAuthorizationV1 = "flashgate-publication-authorization/v1"
 	publicationAuthorizationV2 = "flashgate-publication-authorization/v2"
+	publicationAuthorizationV3 = "flashgate-publication-authorization/v3"
 	publishPrereleaseAction    = "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE"
 	publishRegularLatestAction = "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST"
+	reclassifyRegularAction    = "RECLASSIFY_UNCHANGED_PRERELEASE_AS_REGULAR_LATEST"
 )
 
 var publicationApprovalPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
@@ -59,6 +61,9 @@ type publicationAuthorization struct {
 	PreState            string          `json:"preState"`
 	ExpectedLatestID    json.RawMessage `json:"expectedLatestId,omitempty"`
 	OriginalApproval    string          `json:"originalApproval"`
+	LifecycleSHA256     string          `json:"lifecycleSha256,omitempty"`
+	ExistingReleaseID   int64           `json:"existingReleaseId,omitempty"`
+	OriginalArtifactID  int64           `json:"originalEvidenceArtifactId,omitempty"`
 }
 
 type publicationAsset struct {
@@ -88,7 +93,11 @@ func strictPublicationBytes(data []byte, target any) error {
 }
 
 func (a publicationAuthorization) regularLatest() bool {
-	return a.Schema == publicationAuthorizationV2 && a.Action == publishRegularLatestAction
+	return (a.Schema == publicationAuthorizationV2 || a.Schema == publicationAuthorizationV3) && a.Action == publishRegularLatestAction
+}
+
+func (a publicationAuthorization) reclassification() bool {
+	return a.Schema == publicationAuthorizationV3 && a.Action == reclassifyRegularAction
 }
 
 func (a publicationAuthorization) matchesLatestPrestate(id int64) bool {
@@ -96,7 +105,7 @@ func (a publicationAuthorization) matchesLatestPrestate(id int64) bool {
 }
 
 func (a publicationAuthorization) title() string {
-	if a.regularLatest() {
+	if a.regularLatest() || a.reclassification() {
 		return "FlashGate MCP v" + a.Version
 	}
 	return "FlashGate MCP " + a.Version
@@ -123,23 +132,30 @@ func readPublicationAuthorization(name, anchor string) (publicationAuthorization
 }
 
 func validatePublicationAuthorization(a publicationAuthorization) error {
-	isPrerelease := a.Action == publishPrereleaseAction && (a.Schema == publicationAuthorizationV1 || a.Schema == publicationAuthorizationV2)
-	if (!isPrerelease && !a.regularLatest()) || a.Repository != publicationRepository || a.PreState != "RELEASE_ABSENT" {
+	isPrerelease := a.Action == publishPrereleaseAction && (a.Schema == publicationAuthorizationV1 || a.Schema == publicationAuthorizationV2 || a.Schema == publicationAuthorizationV3)
+	reclassification := a.reclassification()
+	if (!isPrerelease && !a.regularLatest() && !reclassification) || a.Repository != publicationRepository ||
+		(reclassification && (a.PreState != "EXACT_PUBLIC_PRERELEASE" || a.ExistingReleaseID < 1)) ||
+		(!reclassification && (a.PreState != "RELEASE_ABSENT" || a.ExistingReleaseID != 0)) {
 		return errors.New("publication authorization action/repository/prestate mismatch")
 	}
 	if err := validateCandidateIdentity(a.Version, a.SourceCommit); err != nil {
 		return err
 	}
+	if (a.Schema == publicationAuthorizationV3 && !hashPattern.MatchString(a.LifecycleSHA256)) ||
+		(a.Schema != publicationAuthorizationV3 && a.LifecycleSHA256 != "") {
+		return errors.New("publication authorization lifecycle digest mismatch")
+	}
 	if a.Schema == publicationAuthorizationV1 && !strings.HasPrefix(a.Version, "0.") && !strings.HasPrefix(a.Version, "1.0.0-") {
 		return errors.New("version outside legacy prerelease authorization scope")
 	}
 	withoutBuild, _, _ := strings.Cut(a.Version, "+")
-	if a.regularLatest() && strings.Contains(withoutBuild, "-") {
+	if (a.regularLatest() || reclassification) && strings.Contains(withoutBuild, "-") {
 		return errors.New("SemVer prerelease cannot be published as regular Latest")
 	}
-	if a.regularLatest() {
+	if a.regularLatest() || reclassification {
 		id, err := strconv.ParseInt(string(a.ExpectedLatestID), 10, 64)
-		if err != nil || id < 0 || !a.matchesLatestPrestate(id) {
+		if err != nil || id < 0 || string(a.ExpectedLatestID) != strconv.FormatInt(id, 10) {
 			return errors.New("regular Latest authorization requires expectedLatestId as a nonnegative decimal integer")
 		}
 	} else if a.ExpectedLatestID != nil {
@@ -152,6 +168,13 @@ func validatePublicationAuthorization(a publicationAuthorization) error {
 	}
 	if (a.EvidenceOrigin != "ACTIONS_ARTIFACT" && a.EvidenceOrigin != "BOUND_LOCAL_COPY") || a.CandidateRunID < 1 || a.CandidateRunAttempt < 1 || a.EvidenceArtifactID < 1 || !publicationApprovalPattern.MatchString(a.OriginalApproval) {
 		return errors.New("bound Actions evidence and original approval reference required")
+	}
+	if a.Schema == publicationAuthorizationV3 && a.EvidenceOrigin == "BOUND_LOCAL_COPY" {
+		if a.OriginalArtifactID < 1 || a.OriginalArtifactID == a.EvidenceArtifactID {
+			return errors.New("retained lifecycle evidence requires the original reviewed artifact ID")
+		}
+	} else if a.OriginalArtifactID != 0 {
+		return errors.New("original artifact ID must be omitted without a retained lifecycle copy")
 	}
 	r := leakReport{}
 	scanBytes("approval reference", []byte(a.OriginalApproval), nil, &r)
@@ -403,11 +426,15 @@ type remotePublicationState struct {
 	LatestID  int64
 }
 
-type publicationProvider interface {
+type publicationReadProvider interface {
 	Inspect(context.Context, publicationPlan) (remotePublicationState, error)
 	InspectRelease(context.Context, publicationPlan, int64) (remotePublicationState, error)
 	ReadAsset(context.Context, int64) (io.ReadCloser, error)
 	ReadPublicAsset(context.Context, publicationPlan, publicationAsset) (io.ReadCloser, error)
+}
+
+type publicationProvider interface {
+	publicationReadProvider
 	CreateDraft(context.Context, publicationPlan) (int64, error)
 	Upload(context.Context, int64, publicationAsset, io.Reader) error
 	Publish(context.Context, int64, publicationPlan) error
@@ -512,7 +539,11 @@ func publicationReadback(ctx context.Context, p publicationProvider, plan public
 	return err
 }
 
-func publicationReadbackState(ctx context.Context, p publicationProvider, plan publicationPlan, id int64, draft bool, assets []publicationAsset) (remotePublicationState, error) {
+func publicationReadbackState(ctx context.Context, p publicationReadProvider, plan publicationPlan, id int64, draft bool, assets []publicationAsset) (remotePublicationState, error) {
+	return publicationReadbackStateWithBytes(ctx, p, plan, id, draft, assets, true)
+}
+
+func publicationReadbackStateWithBytes(ctx context.Context, p publicationReadProvider, plan publicationPlan, id int64, draft bool, assets []publicationAsset, verifyBytes bool) (remotePublicationState, error) {
 	state, err := p.InspectRelease(ctx, plan, id)
 	if err != nil {
 		return state, errors.New("provider readback failed")
@@ -570,6 +601,9 @@ func publicationReadbackState(ctx context.Context, p publicationProvider, plan p
 		if !ok || actual.Size != expected.Size || actual.Digest != "sha256:"+expected.SHA256 {
 			return state, errors.New("remote asset inventory mismatch")
 		}
+		if !verifyBytes {
+			continue
+		}
 		stream, err := p.ReadAsset(ctx, actual.ID)
 		if err != nil {
 			var status *publicationDownloadHTTPError
@@ -620,8 +654,18 @@ func executePublication(ctx context.Context, p publicationLatestProvider, plan p
 // A positive target is supplied only by a separately bound continuation. The
 // original publication manifest is identical in the create and continue paths.
 func executePublicationTarget(ctx context.Context, p publicationLatestProvider, plan publicationPlan, dir, journal string, target int64, attemptAnchor string) (result error) {
+	return executePublicationAttempt(ctx, p, plan, dir, journal, target, attemptAnchor, nil, nil)
+}
+
+func executePublicationAttempt(ctx context.Context, p publicationLatestProvider, plan publicationPlan, dir, journal string, target int64, attemptAnchor string, gates func([]publicationAsset) error, publicDocs func(context.Context, publicationPlan) error) (result error) {
 	if err := validatePublicationAuthorization(plan.Authorization); err != nil {
 		return err
+	}
+	if plan.Authorization.reclassification() {
+		return errors.New("publication executor cannot perform a metadata reclassification")
+	}
+	if plan.Authorization.Schema == publicationAuthorizationV3 && (gates == nil || publicDocs == nil) {
+		return errors.New("G4: lifecycle recheck is required for a publication attempt")
 	}
 	if !hashPattern.MatchString(attemptAnchor) || plan.Schema != "flashgate-publication-manifest/v1" || plan.Tag != "v"+plan.Authorization.Version || supplyDigest([]byte(plan.Notes)) != plan.Authorization.NotesSHA256 {
 		return errors.New("PREFLIGHT HOLD: publication plan binding mismatch")
@@ -656,6 +700,11 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 			return fmt.Errorf("PREFLIGHT HOLD empty draft: %w", err)
 		}
 	}
+	if gates != nil {
+		if err := gates(assets); err != nil {
+			return err
+		}
+	}
 	manifest, err := supplyJSON(plan)
 	if err != nil {
 		return err
@@ -666,6 +715,11 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 		return err
 	}
 	defer func() { result = errors.Join(result, log.Close()) }()
+	if gates != nil {
+		if err := intent("READY_FOR_PUBLICATION", "VERIFIED_RELEASE_GATES", target); err != nil {
+			return err
+		}
+	}
 	id := target
 	if target == 0 {
 		if err := verifyPublicationLatestPrestate(ctx, p, a); err != nil {
@@ -726,27 +780,44 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 	if err := verifyPublicationLatestPrestate(ctx, p, a); err != nil {
 		return fmt.Errorf("HOLD before publication: %w", err)
 	}
+	if publicDocs != nil {
+		identities, err := json.Marshal(stagedIDs)
+		if err != nil {
+			return err
+		}
+		if err := intent("VERIFIED_STAGING", string(identities), id); err != nil {
+			return err
+		}
+	}
 	if err := intent("PUBLICATION", "PUBLISH_ONCE", id); err != nil {
 		return err
 	}
 	if err := p.Publish(ctx, id, plan); err != nil {
 		return errors.New("HOLD: publication write failed or ambiguous; no retry")
 	}
-	if err := publicationFinalReadback(ctx, p, plan, id, all, stagedIDs); err != nil {
-		return fmt.Errorf("HOLD final readback: %w", err)
-	}
-	for _, asset := range all {
-		stream, err := p.ReadPublicAsset(ctx, plan, asset)
-		if err != nil {
-			return errors.New("HOLD public download unavailable")
+	if publicDocs != nil {
+		state, err := p.InspectRelease(ctx, plan, id)
+		if err != nil || state.Release == nil || state.Release.ID != id ||
+			state.Release.Draft || state.Release.Tag != plan.Tag {
+			return errors.New("HOLD: public release state unconfirmed; read-only reconciliation required")
 		}
-		digest, size, err := publicationHash(stream, asset.Size)
-		if err != nil || size != asset.Size || digest != asset.SHA256 {
-			return errors.New("HOLD public download byte parity failed")
+		action := "VERIFIED_PUBLIC_RELEASE"
+		_, timeErr := time.Parse(time.RFC3339, state.Release.PublishedAt)
+		if timeErr == nil {
+			action += " " + state.Release.PublishedAt
+		}
+		if err := intent("PUBLISHED", action, id); err != nil {
+			return err
+		}
+		if timeErr != nil {
+			return errors.New("PUBLISHED: provider did not return a valid publication time")
 		}
 	}
-	if err := publicationFinalReadback(ctx, p, plan, id, all, stagedIDs); err != nil {
-		return fmt.Errorf("HOLD after public download: %w", err)
+	if _, err := completePublicationReadback(ctx, p, plan, id, all, stagedIDs, publicDocs); err != nil {
+		return err
+	}
+	if publicDocs != nil {
+		return intent("COMPLETED", "VERIFIED_PUBLIC_ASSETS_AND_DOCUMENTATION", id)
 	}
 	if a.regularLatest() {
 		return intent("FINAL_READBACK", "VERIFIED_PUBLIC_REGULAR_LATEST", id)
@@ -754,17 +825,40 @@ func executePublicationTarget(ctx context.Context, p publicationLatestProvider, 
 	return intent("FINAL_READBACK", "VERIFIED_PUBLIC_PRERELEASE", id)
 }
 
-func publicationFinalReadback(ctx context.Context, p publicationProvider, plan publicationPlan, id int64, assets []publicationAsset, stagedIDs map[string]int64) error {
-	state, err := publicationReadbackState(ctx, p, plan, id, false, assets)
+func completePublicationReadback(ctx context.Context, p publicationReadProvider, plan publicationPlan, id int64, all []publicationAsset, stagedIDs map[string]int64, publicDocs func(context.Context, publicationPlan) error) (remotePublicationState, error) {
+	verifyProviderBytes := publicDocs == nil
+	if _, err := publicationFinalReadbackState(ctx, p, plan, id, all, stagedIDs, verifyProviderBytes); err != nil {
+		return remotePublicationState{}, fmt.Errorf("HOLD final readback: %w", err)
+	}
+	for _, asset := range all {
+		stream, err := p.ReadPublicAsset(ctx, plan, asset)
+		if err != nil {
+			return remotePublicationState{}, errors.New("HOLD public download unavailable")
+		}
+		digest, size, err := publicationHash(stream, asset.Size)
+		if err != nil || size != asset.Size || digest != asset.SHA256 {
+			return remotePublicationState{}, errors.New("HOLD public download byte parity failed")
+		}
+	}
+	if publicDocs != nil {
+		if err := publicDocs(ctx, plan); err != nil {
+			return remotePublicationState{}, fmt.Errorf("PUBLISHED: G5 public documentation readback failed: %w", err)
+		}
+	}
+	return publicationFinalReadbackState(ctx, p, plan, id, all, stagedIDs, verifyProviderBytes)
+}
+
+func publicationFinalReadbackState(ctx context.Context, p publicationReadProvider, plan publicationPlan, id int64, assets []publicationAsset, stagedIDs map[string]int64, verifyBytes bool) (remotePublicationState, error) {
+	state, err := publicationReadbackStateWithBytes(ctx, p, plan, id, false, assets, verifyBytes)
 	if err != nil {
-		return err
+		return state, err
 	}
 	for _, asset := range state.Release.Assets {
 		if stagedIDs[asset.Name] != asset.ID {
-			return errors.New("remote asset identity changed after staging")
+			return state, errors.New("remote asset identity changed after staging")
 		}
 	}
-	return nil
+	return state, nil
 }
 
 func runPublication(arguments []string, mode string) error {
@@ -775,6 +869,7 @@ func runPublication(arguments []string, mode string) error {
 	anchor := flags.String("authorization-sha256", "", "external authorization SHA-256")
 	output := flags.String("output", "", "new plan output or attempt journal")
 	manifestPath := flags.String("publication-manifest", "", "unchanged original plan for an authorized empty-draft continuation")
+	lifecyclePath := flags.String("lifecycle-evidence", "", "original lifecycle evidence bound by publication authorization")
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
@@ -784,6 +879,74 @@ func runPublication(arguments []string, mode string) error {
 	a, continuation, original, err := readPublicationRequest(*authPath, *anchor, *manifestPath)
 	if err != nil {
 		return err
+	}
+	if a.Schema != publicationAuthorizationV3 || *lifecyclePath == "" ||
+		(continuation != nil && continuation.Schema != continueAuthorizationV3) {
+		return errors.New("G4: new attempts require lifecycle-bound publication authorization and evidence")
+	}
+	if a.reclassification() != (mode == "reclassification") ||
+		(mode == "reclassification" && continuation != nil) {
+		return errors.New("G4: metadata reclassification requires its separate read-only preflight and exact original release binding")
+	}
+	qualityReader := newPublicReleaseReader()
+	gates := func(assets []publicationAsset) error {
+		data, err := publicationReadFile(*lifecyclePath)
+		if err != nil {
+			return fmt.Errorf("G4: cannot read lifecycle evidence: %w", err)
+		}
+		frozenAt, tree, err := verifyLifecycleSource(*root, a, mode != "pretag")
+		if err != nil {
+			return err
+		}
+		policy, err := publicationGit(*root, "show", a.SourceCommit+":docs/adr/product-metadata.md")
+		if err != nil {
+			return errors.New("G2: cannot read the frozen platform ADR")
+		}
+		claims, err := lifecyclePlatformClaims(string(policy))
+		if err != nil {
+			return err
+		}
+		if err := verifyLifecycleEvidence(data, a, tree, frozenAt, assets, claims); err != nil {
+			return err
+		}
+		var evidence lifecycleEvidence
+		if err := strictPublicationBytes(data, &evidence); err != nil {
+			return err
+		}
+		if err := verifyNativeArchiveOriginals(*dir, a, evidence.Native); err != nil {
+			return err
+		}
+		decision, err := releaseIntegration(evidence.Integration, a.releaseSubject(tree))
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		for _, proof := range decision.Runs {
+			if err := verifyReleaseWorkflow(ctx, qualityReader, *root, proof); err != nil {
+				return err
+			}
+		}
+		_, err = readReleaseDocumentProjection(data, *root, a.SourceCommit)
+		return err
+	}
+	if mode == "pretag" {
+		if continuation != nil || *root == "" || *output != "" {
+			return errors.New("release-pretag requires an exact untagged source and accepts no continuation or output")
+		}
+		assets, err := verifiedPublicationAssets(*dir, a.Version, a.SourceCommit, a.ManifestSHA256, a.IndexSHA256)
+		if err != nil {
+			return err
+		}
+		assetJSON, err := supplyJSON(assets)
+		if err != nil || supplyDigest(assetJSON) != a.AssetsSHA256 {
+			return errors.New("G3: asset projection differs from the authorized release")
+		}
+		if err := gates(assets); err != nil {
+			return err
+		}
+		fmt.Println("CANDIDATE_VALIDATED")
+		return nil
 	}
 	approval := a.OriginalApproval
 	if continuation != nil {
@@ -803,6 +966,10 @@ func runPublication(arguments []string, mode string) error {
 			if *root != "" || *output != "" {
 				return errors.New("download accepts no source/output")
 			}
+			data, err := publicationReadFile(*lifecyclePath)
+			if err != nil || supplyDigest(data) != a.LifecycleSHA256 {
+				return errors.New("G4: lifecycle evidence digest mismatch")
+			}
 			return provider.downloadEvidence(ctx, a, *dir)
 		}
 		if *root == "" || *output == "" {
@@ -815,16 +982,31 @@ func runPublication(arguments []string, mode string) error {
 		if err := provider.verifyEvidenceOrigin(ctx, a); err != nil {
 			return err
 		}
-		if continuation != nil {
-			return executePublicationTarget(ctx, provider, plan, *dir, *output, continuation.ReleaseID, *anchor)
+		qualityReader = provider
+		publicDocs := func(ctx context.Context, plan publicationPlan) error {
+			data, err := publicationReadFile(*lifecyclePath)
+			if err != nil || supplyDigest(data) != a.LifecycleSHA256 {
+				return errors.New("original documentation projection unavailable")
+			}
+			projection, err := readReleaseDocumentProjection(data, *root, a.SourceCommit)
+			if err != nil {
+				return err
+			}
+			return verifyPublicReleaseDocumentation(ctx, provider, plan, projection)
 		}
-		return executePublication(ctx, provider, plan, *dir, *output)
+		if continuation != nil {
+			return executePublicationAttempt(ctx, provider, plan, *dir, *output, continuation.ReleaseID, *anchor, gates, publicDocs)
+		}
+		return executePublicationAttempt(ctx, provider, plan, *dir, *output, 0, *anchor, gates, publicDocs)
 	}
-	if mode != "preflight" || *root == "" || *output == "" {
+	if mode != "preflight" && mode != "reclassification" || *root == "" || *output == "" {
 		return errors.New("preflight requires source and new plan output")
 	}
 	plan, err := preparePublicationRequest(*root, *dir, a, *anchor, continuation, original)
 	if err != nil {
+		return err
+	}
+	if err := gates(plan.Assets); err != nil {
 		return err
 	}
 	data, err := supplyJSON(plan)

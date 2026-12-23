@@ -731,6 +731,11 @@ A heavy telemetry runtime is not mandatory. Optional standard trace-context prop
 
 ## Release and supply-chain architecture
 
+The [release lifecycle](prerelease-publication.md#release-lifecycle) applies
+the audit and documentation rules at freeze and binds the reviewed candidate
+to the existing publication adapter. It verifies the original provider
+release and public downloads before recording completion.
+
 ![Version 1.0 target. Native artifacts with bound archive and checksum hashes, supply-chain evidence, reproducible validation and verified delivery support release acceptance.](../assets/diagrams/release-evidence.svg)
 
 Version 1.0 release evidence includes:
