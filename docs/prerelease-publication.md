@@ -1,6 +1,6 @@
 # Public release publication
 
-![Audit project consistency before the source freeze. Bind archive and checksum bytes to v2 reports, verify the candidate and supply-chain bundle, then authorize publication and read back its assets.](../assets/diagrams/release.svg)
+![Apply the audit when required, freeze the source, verify the candidate, authorize publication, and complete after public asset and documentation readback.](../assets/diagrams/release.svg)
 
 ## Implementation and availability
 
@@ -20,12 +20,134 @@ Version 1.0 product milestone. Review the [public release strategy](planning/rel
 and the [security policy](../SECURITY.md#release-policy) for the applicable
 gates before authorizing a regular release.
 
-[Version 0.4.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0)
-is the current public release. It has four platform archives and shared
-`SHA256SUMS`. The [download table](../README.md#download-and-verify) links to
-those assets. The [v0.3.0 normalization](#historical-v030-normalization-preparation)
+[Version 0.5.0](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.5.0)
+illustrates the public distribution. Its four platform archives share one
+`SHA256SUMS`. Windows and Linux x64 are Stable, and Windows and Linux ARM64
+are Preview. The [download table](../README.md#download-and-verify) links to
+GitHub Latest and the version-specific archives. The [v0.3.0 normalization](#historical-v030-normalization-preparation)
 is a completed historical maintenance operation. Stable Version 1.0 and its
 release gate remain BL-263.
+
+## Release lifecycle
+
+| Gate | Required evidence |
+| --- | --- |
+| G1 Audit | Before freezing a regular zero-patch version, verify the original independent project audit for the intended version, regular channel and exact prospective source tree. Prereleases and patches derive `NOT_APPLICABLE` from version and channel. |
+| G2 Freeze and documentation | Freeze VERSION and a new dated nonempty CHANGELOG entry together. A regular zero-patch release includes a substantive release README update. Patches can reuse unchanged documentation after a positive parity review. |
+| G3 Candidate | Reuse the complete original build, candidate manifest, supply-chain index, run, attempt and artifact. The independent release decision covers documentation, security and all four platform dispositions for those exact bytes. |
+| G4 Authority to publish | Check the bound gates before the independently authorized tag, at publication preflight and again before the first provider mutation. Apply the original one-shot and continuation conditions. |
+| G5 Public verification | Verify GitHub release class, tag, Latest status when applicable, publication timestamp, all four archives, SHA256SUMS and public tagged documentation against the reviewed candidate. |
+| G6 Completion | Complete the release and lift its freeze only after G5 succeeds on the same release. Retain the freeze evidence while reconciling an incomplete release. Independent development worktrees can continue. |
+
+During `PREPARATION`, record the intended channel and run
+`releaseaudit release-audit --version <version> --channel <regular-or-prerelease> --tree <prospective-tree>`.
+For an applicable audit, add `--decision <original-file>` and
+`--decision-sha256 <trusted-sha256>`. Keep the original decision outside
+the Git tree it reviews. It uses `flashgate-pre-release-audit/v1` with
+`version`, `channel`, `sourceTree`, `decisionUtc`, `reviewer`,
+`result`, `coverage` and `findings`. The coverage entries are
+`architecture`, `backlog`, `ci`, `documentation`, `efficiency`,
+`implementation`, `security` and `tests`. Findings have an `id`,
+`owner` and `disposition` of `RESOLVED` or `OUTSIDE_RELEASE_SCOPE`.
+The verifier requires a positive independent decision before the freeze.
+
+The verified exact run is `CANDIDATE_VALIDATED`. Generate the channel-specific
+documentation report from the clean freeze using
+`go run -mod=vendor ./cmd/doccheck --root . --package-version <version> --publication-channel <regular-or-prerelease>`.
+Inspect configuration and CLI examples, installation and extraction, MCP
+revisions, transports and profiles, tool contracts, public platform maturity,
+migration and the difference between development and released capabilities.
+Check the documentation against the actual candidate, including the native
+archive acceptance. The automated report supplies exact-source and download
+checks alongside the broader repository documentation suite. Add each affected
+guide outside the standard projection with a repeatable `--release-document`
+argument. The report binds every projected document to the frozen Git bytes.
+
+Anchor the exact `flashgate-release-lifecycle/v1` JSON bytes with
+`lifecycleSha256` in the original publication authorization. Its `subject`
+contains `version`, `channel`, `sourceCommit`, `sourceTree`,
+`manifestSha256`, `indexSha256`, `candidateRunId`, `candidateRunAttempt`
+and `evidenceArtifactId`. Store the original audit, review, documentation
+report and security decision as base64 values in `audit`, `review`,
+`documentation` and `security`. Bind the exact decoded audit and review
+bytes in `auditSha256` and `reviewSha256`. Omit the audit pair when G1
+does not apply.
+
+`flashgate-release-review/v1` repeats the exact `subject`, with `reviewer`,
+`result`, `documentationReportSha256`, `securityEvidenceSha256`,
+`integrationReviewSha256`, `documentationScopes` and `platforms`. Review the documentation scopes
+`archive-checksums-downloads`, `configuration-cli`, `install-extract`,
+`mcp-transport-profiles`, `migration-breaking-changes`, `platform-maturity`,
+`release-versus-development` and `tool-contracts`. List the platforms in
+Windows x64, Windows ARM64, Linux x64 and Linux ARM64 order. Each entry
+contains `target` such as `windows/x64`, `maturity` (`Stable` or
+`Preview`), and `archiveSha256`. Each Stable platform also requires the
+independently reviewed `nativeQualificationSha256` for those bytes. Store the
+original decision under its target key in `nativeQualifications`. Bind the exact
+archived verifier report with `verificationSha256` and use the original
+candidate run, attempt and artifact identity.
+The regular Version 1.0 release additionally binds the original acceptance
+from BL-263 in `version10AcceptanceSha256` and carries its original bytes in
+`version10Acceptance`. Original decisions use
+`flashgate-native-release-qualification/v1` or `flashgate-version-10-acceptance/v1`
+and record the exact subject, owner and result.
+
+The `integrationReview` original uses `flashgate-release-integration-review/v1`
+and binds the exact subject, reviewer, independent decision and existing
+Product CI and Metadata Regression runs. Each run binds its workflow path,
+run, attempt, provider head, tested commit, tested tree, result and named
+artifact IDs and SHA-256 values. Reuse an existing push run, including
+post-merge CI on main or the maintenance branch, for the exact tested tree.
+Metadata Regression can also use its existing manual run for the same tree.
+An Actions PR head identifies the PR input and leaves the synthetic checkout
+unbound in this evidence contract. Use a matching push run for release
+qualification. The gate checks the hosted attempt, the four native Windows and
+Linux regression, directory and metadata lanes, both Linux race lanes, and the
+native CI aggregate. It verifies the recorded artifact
+metadata. Reuse qualified evidence for an equal tested tree.
+`flashgate-release-security/v1` repeats the subject and records `owner`,
+`result`, `applicableEvidence`, `privateReporting`, `supportedVersions`
+and `disclosure`. The owner records verified applicable evidence for each
+release and verifies the three explicit SECURITY.md obligations for regular
+publication. The informative BL-366 assessment retains its existing scope.
+
+Run `releaseaudit release-pretag` with `--root`, `--dir`,
+`--authorization`, `--authorization-sha256` and `--lifecycle-evidence`
+before the separately authorized exact tag operation. Pass the same lifecycle
+bytes to the workflow and publication preflight. Preflight and provider
+prestate checks establish `READY_FOR_PUBLICATION`. Record `PUBLISHED` from
+the exact provider release and actual publication time. A subsequent finding
+leaves it `PUBLISHED` and requires read-only reconciliation. Only the exact
+release with successful asset and documentation readback becomes
+`COMPLETED`. With an unresolved boundary before confirmation, hold
+(`HOLD`) and preserve the original intent and evidence.
+
+Use `releaseaudit publication-reconcile` with `--root`, `--authorization`,
+`--authorization-sha256`, `--plan`, `--lifecycle-evidence`, `--journal`,
+`--journal-sha256` and a fresh `--output` to complete a consumed attempt.
+For a continuation, also supply `--publication-manifest` and use the original
+create plan as `--plan`. Obtain the journal digest from the retained original
+attempt evidence. The command checks the fsynced publication intent and
+original staged asset IDs, reads the public provider and documentation state,
+and creates a separate completion report after full parity. Retain the
+authorization, plan, lifecycle document and journal together as temporary
+workflow evidence.
+
+The CHANGELOG date is advisory. Neither early nor late publication requires
+a rebuild or a date change. A suffixed RC followed by a regular release uses
+a new canonical version and release authorization. Reclassifying an
+unsuffixed zero-patch release needs the original qualifying pre-freeze audit
+and full regular-channel evidence for unchanged source and assets. Escalate
+an immutable-source conflict to the maintainer.
+
+Before a separately authorized metadata reclassification, run
+`releaseaudit release-reclassification-preflight` with the exact tagged
+source, verified original bundle, original lifecycle evidence, authorization
+and output path. Use v3 action `RECLASSIFY_UNCHANGED_PRERELEASE_AS_REGULAR_LATEST`,
+`preState` of `EXACT_PUBLIC_PRERELEASE`, and the positive `existingReleaseId`.
+Independently verify that exact release and its original immutable assets
+against the plan immediately before the separately authorized metadata
+operation. The new-release publisher rejects a reclassification request.
 
 ## Prepare the frozen candidate
 
@@ -74,7 +196,8 @@ records the accepted distribution and its verification requirements.
    artifact ID. The expected artifact name is
    `candidate-evidence-<commit>-<run>-<attempt>`. Missing, expired or unbound
    evidence stops publication. It is never replaced by a later build.
-4. Separately authorize and create exact `v<VERSION>` on that source commit.
+4. Verify the [lifecycle gates](#release-lifecycle), then separately authorize
+   and create exact `v<VERSION>` on that source commit.
    The publisher only resolves existing tags, including annotated tags to their
    commit; it provides no tag-creation operation. Keep source and provider state
    stable during the operation. A changed tag or concurrent privileged provider
@@ -102,7 +225,7 @@ Prepare and review one UTF-8 JSON document with exactly these fields:
 
 ~~~json
 {
-  "schema": "flashgate-publication-authorization/v2",
+  "schema": "flashgate-publication-authorization/v3",
   "action": "CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST",
   "repository": "thomasweidner/flashgate-mcp",
   "version": "<canonical VERSION without a SemVer prerelease identifier>",
@@ -112,6 +235,7 @@ Prepare and review one UTF-8 JSON document with exactly these fields:
   "changelogSha256": "<committed CHANGELOG SHA-256>",
   "notesSha256": "<canonical generated notes SHA-256>",
   "assetsSha256": "<canonical generated assets.json SHA-256>",
+  "lifecycleSha256": "<original lifecycle evidence SHA-256>",
   "candidateRunId": 123,
   "candidateRunAttempt": 1,
   "evidenceArtifactId": 456,
@@ -134,25 +258,26 @@ never be reused after dispatch. Hash the exact externally approved bytes indepen
 Whitespace and its final newline are part of that transport digest.
 
 The exact action binds the release class and Latest behavior. Use
-`CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE` under the v2 schema for a
+`CREATE_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE` under the v3 schema for a
 deliberate prerelease, whether the version is unsuffixed or has a SemVer
 prerelease identifier. A SemVer prerelease identifier always excludes the regular
-Latest action. Existing v1 authorizations retain their original version scope
-and prerelease action only. Changing a schema, action or JSON digest never
+Latest action. Existing v1 and v2 authorizations retain their original scope
+for historical readback and reconciliation. Changing a schema, action or JSON digest never
 renews the original approval or permits an additional dispatch.
 
 For a regular Latest authorization, `expectedLatestId` binds the approved
 predecessor. Use the positive release ID returned by `GET /releases/latest`, or
 the integer `0` to approve the absence of a regular Latest release. The field
-is required as a nonnegative decimal integer for this v2 action. Omit it for
-both prerelease schemas. The publication plan includes the original binding.
+is required as a nonnegative decimal integer for the regular action. Omit it
+for the prerelease action. The publication plan includes the original binding.
 
 For an explicitly retained local copy after original Actions retention expires,
 keep the original verified bundle bytes and trusted anchors unchanged. A
 separately authorized transport may place that complete copy in an Actions
 artifact named `retained-candidate-evidence-<indexSha256>`. Set evidenceOrigin
 to `BOUND_LOCAL_COPY` and evidenceArtifactId to that copy's exact artifact ID;
-retain the original candidate run/attempt as provenance. This is an explicit
+retain the original artifact ID in `originalEvidenceArtifactId` and the
+original candidate run/attempt as provenance. This is an explicit
 new binding, never an automatic fallback or new build. The publisher verifies
 the copy's availability and the full anchored original bundle rather than
 claiming the expired original artifact is available.
@@ -160,13 +285,14 @@ claiming the expired original artifact is available.
 Run the local source/evidence preflight without credentials:
 
 ~~~text
-releaseaudit publication-preflight --root <clean-source> --dir <bundle> --authorization <approved.json> --authorization-sha256 <trusted-authorization-SHA256> --output <new-plan.json>
+releaseaudit publication-preflight --root <clean-source> --dir <bundle> --authorization <approved.json> --authorization-sha256 <trusted-authorization-SHA256> --lifecycle-evidence <original-lifecycle.json> --output <new-plan.json>
 ~~~
 
 The plan is reviewable before any external action. Dispatch is a separate
 authorization boundary. Only after that approval, dispatch the publication
-workflow on main with authorization and authorization_sha256 containing those
-exact approved bytes and digest. Ordinary main pushes cannot publish. Normal
+workflow on main with `authorization`, `authorization_sha256` and
+`lifecycle_evidence` containing the exact approved bytes and digest.
+Ordinary main pushes cannot publish. Normal
 `0.x.y` stays unsuffixed; prerelease classification does not invent `-rc.N`.
 
 ## One-shot execution and reconciliation
@@ -262,7 +388,9 @@ It applies only to the prerelease class bound by the original plan.
    state. Download and verify the entire asset inventory against the unchanged
    original plan. The old v0.3.0 inventory also included the original publication
    manifest; a new five-asset plan does not upload it. Any
-   missing, extra or mismatching asset prevents this path.
+   missing, extra or mismatching asset prevents this path. For a
+   lifecycle-bound attempt, recheck its unchanged lifecycle evidence. Keep
+   prior authorizations and evidence under their original contracts.
 2. Verify that an already authorized normal CLI session has the required provider
    capability. Obtain a new human decision binding the exact release ID, executor,
    payload bytes/digest and one publish attempt, including ambiguous-response and
@@ -293,7 +421,7 @@ authorization has exactly these seven fields:
 
 ~~~json
 {
-  "schema": "flashgate-publication-continuation-authorization/v1",
+  "schema": "flashgate-publication-continuation-authorization/v3",
   "action": "COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_PRERELEASE",
   "repository": "thomasweidner/flashgate-mcp",
   "releaseId": 123,
@@ -310,12 +438,11 @@ approval reference is rejected. The existing history gate also rejects any
 earlier dispatch of the new reference, including after JSON reformatting.
 Neither file content nor a local preflight authenticates human approval.
 
-For a regular Latest draft, use schema
-`flashgate-publication-continuation-authorization/v2` and action
-`COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST`. A v2 prerelease
-continuation uses the prerelease action. The action must agree with the
-original manifest's authorized release class. A legacy v1 continuation applies
-only to its original v1 prerelease plan.
+For a regular Latest draft, use action
+`COMPLETE_EMPTY_DRAFT_UPLOAD_READBACK_PUBLISH_REGULAR_LATEST`. The action
+must agree with the original manifest's authorized release class. A new
+continuation requires the unchanged v3 manifest and lifecycle evidence.
+Read legacy plans under their original schema for reconciliation.
 
 The original regular Latest manifest also binds `expectedLatestId`. The
 continuation verifies that predecessor when it reads the empty draft and

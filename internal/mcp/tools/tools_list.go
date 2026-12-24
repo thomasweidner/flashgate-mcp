@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 	"github.com/thomasweidner/flashgate-mcp/internal/strictjson"
 )
@@ -31,6 +32,11 @@ func (h *ListHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	if ctx.ProtocolVersion == revision.Stateless {
+		if rpcErr := protocol.ValidateInlineRequest(fields); rpcErr != nil {
+			return nil, rpcErr
+		}
+	}
 	if rpcErr := protocol.ValidateListCursor(fields); rpcErr != nil {
 		return nil, rpcErr
 	}
@@ -40,7 +46,7 @@ func (h *ListHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 		if err != nil {
 			return nil, invalidParamsError()
 		}
-		return map[string]any{"tools": view.wireDefinitions()}, nil
+		return view.ListResult(), nil
 	}
 	registeredTools := h.registry.List()
 
@@ -52,4 +58,13 @@ func (h *ListHandler) Handle(ctx handlers.Context, rawParams json.RawMessage) (a
 	return map[string]any{
 		"tools": result,
 	}, nil
+}
+
+// ListResult projects the same complete catalog for admission and dispatch.
+func (v *CatalogView) ListResult() any {
+	result := map[string]any{"tools": v.wireDefinitions()}
+	if v.privateCache {
+		return revision.StableCatalogResult{Result: result}
+	}
+	return result
 }

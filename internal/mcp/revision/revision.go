@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"runtime"
 	"sort"
 
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
@@ -15,6 +16,12 @@ import (
 
 const Stateless = "2026-07-28"
 
+const CatalogTTLMilliseconds = 86_400_000
+
+// StableCatalogResult is a trusted internal projection marker consumed only
+// by the modern completion encoder. It is not a wire field.
+type StableCatalogResult struct{ Result any }
+
 const (
 	protocolVersionKey    = "io.modelcontextprotocol/protocolVersion"
 	clientCapabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
@@ -23,10 +30,18 @@ const (
 )
 
 // Policy is an internal, immutable set of enabled exact MCP revisions.
-// The production constructor deliberately enables only the released revision.
 type Policy struct{ enabled map[string]bool }
 
-func ProductionPolicy() Policy { return NewPolicy(protocol.ProtocolVersion) }
+// ProductionPolicy is the qualified direct STDIO policy.
+func ProductionPolicy() Policy { return DirectSTDIOPolicy(runtime.GOOS, runtime.GOARCH) }
+
+// DirectSTDIOPolicy admits the modern revision on the qualified native targets.
+func DirectSTDIOPolicy(platform, architecture string) Policy {
+	if (platform == "windows" || platform == "linux") && (architecture == "amd64" || architecture == "arm64") {
+		return NewPolicy(protocol.ProtocolVersion, Stateless)
+	}
+	return NewPolicy(protocol.ProtocolVersion)
+}
 
 // NewPolicy permits explicit injection by production-code integration tests.
 func NewPolicy(versions ...string) Policy {
@@ -48,15 +63,6 @@ func (p Policy) Supported() []string {
 	}
 	sort.Strings(versions)
 	return versions
-}
-
-// StatelessSupported lists only revisions selectable through per-request
-// metadata. The initialize-based legacy revision is not a stateless option.
-func (p Policy) StatelessSupported() []string {
-	if p.Enabled(Stateless) {
-		return []string{Stateless}
-	}
-	return []string{}
 }
 
 // Request contains only adapter-owned data. Client claims never authorize tools.
@@ -136,6 +142,11 @@ func validLogLevel(raw json.RawMessage) bool {
 // ValidateMethod checks shared method schemas before dispatch. Direct handler
 // entry points enforce the same schemas independently.
 func (r Request) ValidateMethod(method string, argumentLimit int64, limits strictjson.Limits) *protocol.Error {
+	if r.stateless && (method == "server/discover" || method == "tools/list") {
+		if rpcErr := protocol.ValidateInlineRequest(r.fields); rpcErr != nil {
+			return rpcErr
+		}
+	}
 	switch method {
 	case "initialize":
 		if !r.stateless {
@@ -172,7 +183,7 @@ func UnsupportedContext(ctx context.Context, requested string, policy Policy) *p
 	data, err := wiretrace.MarshalBounded(context.Background(), struct {
 		Requested string   `json:"requested"`
 		Supported []string `json:"supported"`
-	}{requested, policy.StatelessSupported()}, limit)
+	}{requested, policy.Supported()}, limit)
 	rpcErr.Data = data
 	rpcErr.Unrepresentable = err != nil
 	return rpcErr
@@ -203,6 +214,10 @@ func CompletionOverhead(method, serverName, serverVersion string) int64 {
 
 // CompleteContext allows tests to observe result-wide serialization passes.
 func CompleteContext(ctx context.Context, value any, method, serverName, serverVersion string) (any, *protocol.Error) {
+	stable, qualified := value.(StableCatalogResult)
+	if qualified {
+		value = stable.Result
+	}
 	limit := resource.WireResultLimit(ctx, strictjson.DefaultMaxBytes)
 	encoded, err := wiretrace.MarshalBounded(ctx, value, limit)
 	if err != nil {
@@ -224,6 +239,9 @@ func CompleteContext(ctx context.Context, value any, method, serverName, serverV
 	result["_meta"] = meta
 	if Cacheable(method) {
 		result["ttlMs"] = json.RawMessage(`0`)
+		if qualified && (method == "tools/list" || method == "server/discover") {
+			result["ttlMs"], _ = json.Marshal(CatalogTTLMilliseconds)
+		}
 		result["cacheScope"] = json.RawMessage(`"private"`)
 	}
 	return result, nil
@@ -233,7 +251,7 @@ func CompleteContext(ctx context.Context, value any, method, serverName, serverV
 // still controls which methods exist; this function does not register any.
 func Cacheable(method string) bool {
 	switch method {
-	case "server/discover", "tools/list", "prompts/list", "resources/list", "resources/read":
+	case "server/discover", "tools/list", "prompts/list", "resources/list", "resources/templates/list", "resources/read":
 		return true
 	default:
 		return false

@@ -19,6 +19,7 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/fs"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/entry"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/handlers"
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	"github.com/thomasweidner/flashgate-mcp/internal/mcp/tools"
 	"github.com/thomasweidner/flashgate-mcp/internal/operation"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
@@ -134,9 +135,11 @@ func TestMCPConformanceConditionalOperationOutcomes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := admitProfile(master); err != nil {
+	legacy := revision.NewPolicy(protocol.ProtocolVersion)
+	if err := admitProfileForRevisions(master, legacy); err != nil {
 		t.Fatal(err)
 	}
+	r := createRouterForRevisions("flashgate", "conformance-fixture", master, legacy)
 	var budgets activationBudgets
 	if err := json.Unmarshal([]byte(wireBudgetManifest), &budgets); err != nil {
 		t.Fatal(err)
@@ -147,7 +150,7 @@ func TestMCPConformanceConditionalOperationOutcomes(t *testing.T) {
 	var measured []wireOperationCase
 	for _, fixture := range cases {
 		var observed mcpObservedExecution
-		result := mcpResultContext(t, observed.context(t.Context()), mcpRouter(master, false), "tools/call",
+		result := mcpResultContext(t, observed.context(t.Context()), r, "tools/call",
 			`{"name":"get_path_info","arguments":`+fixture.success.arguments+`}`, protocol.ProtocolVersion)
 		if err := observed.check(fixture.key, fixture.variant, true); err != nil {
 			t.Fatal(err)

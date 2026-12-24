@@ -14,12 +14,51 @@ param(
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string]$OutputRoot = 'build/coverage'
+    [string]$OutputRoot = 'build/coverage',
+
+    [ValidateSet('All', 'Measure', 'Report')]
+    [string]$Phase = 'All',
+
+    [ValidatePattern('^[1-9][0-9]{0,3}$')]
+    [string]$PackageTimeoutSeconds,
+
+    [string]$ProofPython,
+
+    [ValidatePattern('^[0-9a-f]{64}$')]
+    [string]$MeasurementSHA256
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+
+$pwshName = if ([OperatingSystem]::IsWindows()) { 'pwsh.exe' } else { 'pwsh' }
+$pythonName = if ([OperatingSystem]::IsWindows()) { 'python' } else { 'python3' }
+if ($Phase -eq 'All') {
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $arguments = @(
+        '-B', (Join-Path $PSScriptRoot 'check-coverage-baseline.py'), '--producer-only',
+        '--pwsh', (Join-Path $PSHOME $pwshName), '--platform', $PlatformName,
+        '--summary', (Join-Path $OutputRoot "$PlatformName/summary.json"),
+        '--minimum-coverage', $MinimumCoverage.ToString($culture),
+        '--minimum-package-coverage', $MinimumPackageCoverage.ToString($culture)
+    )
+    if ($PSBoundParameters.ContainsKey('PackageTimeoutSeconds')) {
+        $arguments += @('--coverage-package-timeout-seconds', $PackageTimeoutSeconds)
+    }
+    & $pythonName @arguments
+    exit $LASTEXITCODE
+}
+if ($Phase -eq 'Measure' -and (-not $PackageTimeoutSeconds -or [int]$PackageTimeoutSeconds -gt 1800)) {
+    throw 'The measuring phase requires its validated package watchdog.'
+}
+
+$env:GOTOOLCHAIN = 'local'
+$env:GOWORK = 'off'
+$env:GOENV = 'off'
+if ($env:GOFLAGS -notmatch '(?:^|\s)-mod=\S+') {
+    $env:GOFLAGS = ("$env:GOFLAGS -mod=vendor").Trim()
+}
 
 $status = 'FAIL'
 $warningCount = 0
@@ -33,6 +72,7 @@ $expectedProfileHash = $null
 $coverageProfileHash = $null
 $nativeBuild = $null
 $sourceRevision = $null
+$measurementHash = $null
 $errorMessage = $null
 $coverageProfile = $null
 $textReport = $null
@@ -79,6 +119,28 @@ function Get-OutputTail {
     }
 
     return (($lines | Select-Object -Last $LineCount) -join [Environment]::NewLine)
+}
+
+function Read-CoverageMeasurementProof {
+    param([Parameter(Mandatory)][string]$Directory)
+
+    if (-not $MeasurementSHA256) {
+        throw 'Coverage report requires the retained measurement SHA-256.'
+    }
+    $interpreter = if ($ProofPython) { $ProofPython } else { $pythonName }
+    $arguments = @(
+        '-B', (Join-Path $PSScriptRoot 'coverage_validation.py'),
+        '--verify', $Directory, '--platform', $PlatformName,
+        '--pwsh', (Join-Path $PSHOME $pwshName), '--measurement-sha256', $MeasurementSHA256
+    )
+    if ($PackageTimeoutSeconds) {
+        $arguments += @('--package-seconds', $PackageTimeoutSeconds)
+    }
+    $result = @(& $interpreter @arguments)
+    if ($LASTEXITCODE -ne 0 -or $result.Count -ne 1) {
+        throw 'Coverage report requires the original validated measurement and its current inputs.'
+    }
+    return ($result[0] | ConvertFrom-Json)
 }
 
 function Get-ExpectedCoverageProfile {
@@ -224,6 +286,12 @@ try {
     $summaryJson = Join-Path $platformOutputRoot 'summary.json'
     $packageInventory = Join-Path $platformOutputRoot 'product-packages.txt'
 
+    if ($Phase -eq 'Report') {
+        $receipt = Read-CoverageMeasurementProof -Directory $platformOutputRoot
+        $sourceRevision = $receipt.source_revision
+        $measurementHash = $receipt.measurement_sha256
+    }
+
     if (($PlatformName -eq 'windows' -and -not [OperatingSystem]::IsWindows()) -or
         ($PlatformName -eq 'linux' -and -not [OperatingSystem]::IsLinux())) {
         throw 'Coverage must run on its named native platform.'
@@ -240,19 +308,6 @@ try {
         throw 'Coverage Go build settings do not match the native platform.'
     }
     $nativeBuild = [ordered]@{ goos = $goBuild[0]; goarch = $goBuild[1]; cgo_enabled = $goBuild[2] }
-
-    foreach ($file in @(
-        $coverageProfile,
-        $textReport,
-        $htmlReport,
-        $testLog,
-        $summaryJson,
-        $packageInventory
-    )) {
-        if ([IO.File]::Exists($file)) {
-            [IO.File]::Delete($file)
-        }
-    }
 
     $moduleOutput = @(& go list -m -f '{{.Path}}' 2>&1)
     $moduleExitCode = $LASTEXITCODE
@@ -303,123 +358,148 @@ try {
     $productPackages.CopyTo($sortedPackages)
     [Array]::Sort($sortedPackages, [StringComparer]::Ordinal)
     $productPackageCount = $sortedPackages.Count
-    [IO.File]::WriteAllLines($packageInventory, $sortedPackages, [Text.UTF8Encoding]::new($false))
-
     $coveragePackages = $sortedPackages -join ','
     $utf8 = [Text.UTF8Encoding]::new($false)
-    $testStartInfo = [Diagnostics.ProcessStartInfo]::new()
-    $testStartInfo.FileName = (Get-Command -Name go -CommandType Application -TotalCount 1).Path
-    $testStartInfo.WorkingDirectory = (Get-Location).ProviderPath
-    $testStartInfo.UseShellExecute = $false
-    $testStartInfo.CreateNoWindow = $true
-    $testStartInfo.RedirectStandardOutput = $true
-    $testStartInfo.RedirectStandardError = $true
-    $testStartInfo.StandardOutputEncoding = $utf8
-    $testStartInfo.StandardErrorEncoding = $utf8
-    foreach ($argument in @('test', '-json', '-covermode=atomic',
-            "-coverpkg=$coveragePackages", "-coverprofile=$coverageProfile", './...')) {
-        $testStartInfo.ArgumentList.Add($argument)
-    }
+    $goResultPath = Join-Path $platformOutputRoot 'go-test.json'
+    if ($Phase -eq 'Measure') {
+        $testPackages = @(& go list './...' 2>&1)
+        if ($LASTEXITCODE -ne 0 -or $testPackages.Count -eq 0) {
+            throw 'Go could not identify the complete native test package inventory.'
+        }
+        [IO.File]::WriteAllLines($packageInventory, $sortedPackages, $utf8)
+        [IO.File]::WriteAllLines((Join-Path $platformOutputRoot 'test-packages.txt'), [string[]]$testPackages, $utf8)
 
-    $testTailLimit = 25
-    $testTail = [Collections.Generic.Queue[string]]::new($testTailLimit)
-    $testLogWriter = $null
-    $testProcess = $null
-    $stdoutReader = $null
-    $stderrReader = $null
-    $testStarted = $false
-    $testSucceeded = $false
-    try {
-        $testLogWriter = [IO.StreamWriter]::new($testLog, $false, $utf8)
-        $testLogWriter.AutoFlush = $true
-        $testProcess = [Diagnostics.Process]::new()
-        $testProcess.StartInfo = $testStartInfo
-        $testClock = [Diagnostics.Stopwatch]::StartNew()
-        $testStarted = $testProcess.Start()
-        if (-not $testStarted) {
-            throw 'Unable to start go test.'
+        $testStartInfo = [Diagnostics.ProcessStartInfo]::new()
+        $testStartInfo.FileName = (Get-Command -Name go -CommandType Application -TotalCount 1).Path
+        $testStartInfo.WorkingDirectory = (Get-Location).ProviderPath
+        $testStartInfo.UseShellExecute = $false
+        $testStartInfo.CreateNoWindow = $true
+        $testStartInfo.RedirectStandardOutput = $true
+        $testStartInfo.RedirectStandardError = $true
+        $testStartInfo.StandardOutputEncoding = $utf8
+        $testStartInfo.StandardErrorEncoding = $utf8
+        $testArguments = @('test', '-json', "-timeout=${PackageTimeoutSeconds}s", '-covermode=atomic',
+            "-coverpkg=$coveragePackages", "-coverprofile=$coverageProfile", './...')
+        foreach ($argument in $testArguments) {
+            $testStartInfo.ArgumentList.Add($argument)
         }
 
-        $stdoutReader = $testProcess.StandardOutput
-        $stderrReader = $testProcess.StandardError
-        $readers = @($stdoutReader, $stderrReader)
-        $reads = [Threading.Tasks.Task[]]@($stdoutReader.ReadLineAsync(), $stderrReader.ReadLineAsync())
-        while ($null -ne $reads[0] -or $null -ne $reads[1]) {
-            # Check both streams after each wait, including when both reads are ready.
-            $activeReads = [Threading.Tasks.Task[]]@($reads.Where({ $null -ne $_ }))
-            [void][Threading.Tasks.Task]::WaitAny($activeReads, 100)
-            for ($index = 0; $index -lt $reads.Length; $index++) {
-                $read = $reads[$index]
-                if ($null -eq $read -or -not $read.IsCompleted) {
-                    continue
+        $testTailLimit = 25
+        $testTail = [Collections.Generic.Queue[string]]::new($testTailLimit)
+        $testLogWriter = $null
+        $testProcess = $null
+        $stdoutReader = $null
+        $stderrReader = $null
+        $testStarted = $false
+        try {
+            $testLogWriter = [IO.StreamWriter]::new($testLog, $false, $utf8)
+            $testLogWriter.AutoFlush = $true
+            $testProcess = [Diagnostics.Process]::new()
+            $testProcess.StartInfo = $testStartInfo
+            $testClock = [Diagnostics.Stopwatch]::StartNew()
+            $testStarted = $testProcess.Start()
+            if (-not $testStarted) {
+                throw 'Unable to start go test.'
+            }
+
+            $stdoutReader = $testProcess.StandardOutput
+            $stderrReader = $testProcess.StandardError
+            $readers = @($stdoutReader, $stderrReader)
+            $reads = [Threading.Tasks.Task[]]@($stdoutReader.ReadLineAsync(), $stderrReader.ReadLineAsync())
+            while ($null -ne $reads[0] -or $null -ne $reads[1]) {
+                # Check both streams after each wait, including when both reads are ready.
+                $activeReads = [Threading.Tasks.Task[]]@($reads.Where({ $null -ne $_ }))
+                [void][Threading.Tasks.Task]::WaitAny($activeReads, 100)
+                for ($index = 0; $index -lt $reads.Length; $index++) {
+                    $read = $reads[$index]
+                    if ($null -eq $read -or -not $read.IsCompleted) {
+                        continue
+                    }
+                    $line = $read.GetAwaiter().GetResult()
+                    if ($null -eq $line) {
+                        $reads[$index] = $null
+                        continue
+                    }
+                    $testLogWriter.WriteLine($line)
+                    if ($testTail.Count -eq $testTailLimit) {
+                        [void]$testTail.Dequeue()
+                    }
+                    $testTail.Enqueue($line)
+                    $reads[$index] = $readers[$index].ReadLineAsync()
                 }
-                $line = $read.GetAwaiter().GetResult()
-                if ($null -eq $line) {
-                    $reads[$index] = $null
-                    continue
-                }
-                $testLogWriter.WriteLine($line)
-                if ($testTail.Count -eq $testTailLimit) {
-                    [void]$testTail.Dequeue()
-                }
-                $testTail.Enqueue($line)
-                $reads[$index] = $readers[$index].ReadLineAsync()
+            }
+            while (-not $testProcess.WaitForExit(100)) {
+                # Short waits leave PowerShell able to handle interruption.
+            }
+            $testExitCode = $testProcess.ExitCode
+            $testClock.Stop()
+            $testDurationSeconds = $testClock.Elapsed.TotalSeconds
+
+            if ($testTail.Count -eq 0) {
+                $testLogWriter.WriteLine()
+            }
+            if ($testExitCode -ne 0) {
+                $tail = Get-OutputTail -Output ($testTail.ToArray())
+                throw "go test failed with exit code $testExitCode.$([Environment]::NewLine)$tail"
             }
         }
-        while (-not $testProcess.WaitForExit(100)) {
-            # Short waits leave PowerShell able to handle interruption.
-        }
-        $testExitCode = $testProcess.ExitCode
-        $testClock.Stop()
-        $testDurationSeconds = $testClock.Elapsed.TotalSeconds
-
-        if ($testTail.Count -eq 0) {
-            $testLogWriter.WriteLine()
-        }
-        if ($testExitCode -ne 0) {
-            $tail = Get-OutputTail -Output ($testTail.ToArray())
-            throw "go test failed with exit code $testExitCode.$([Environment]::NewLine)$tail"
-        }
-        $testSucceeded = $true
-    }
-    finally {
-        $cleanupError = $null
-        try {
-            if ($testStarted -and -not $testProcess.HasExited) {
-                try {
-                    $testProcess.Kill($true)
-                }
-                catch {
-                    if (-not $testProcess.HasExited) {
-                        throw
+        finally {
+            $cleanupError = $null
+            try {
+                if ($testStarted -and -not $testProcess.HasExited) {
+                    try {
+                        $testProcess.Kill($true)
+                    }
+                    catch {
+                        if (-not $testProcess.HasExited) {
+                            throw
+                        }
+                    }
+                    if (-not $testProcess.WaitForExit(5000)) {
+                        throw 'go test did not exit after termination.'
                     }
                 }
-                if (-not $testProcess.WaitForExit(5000)) {
-                    throw 'go test did not exit after termination.'
-                }
-            }
-        }
-        catch {
-            $cleanupError = $_
-        }
-        foreach ($resource in @($stdoutReader, $stderrReader, $testProcess, $testLogWriter)) {
-            if ($null -eq $resource) {
-                continue
-            }
-            try {
-                $resource.Dispose()
             }
             catch {
-                if ($null -eq $cleanupError) {
-                    $cleanupError = $_
+                $cleanupError = $_
+            }
+            foreach ($resource in @($stdoutReader, $stderrReader, $testProcess, $testLogWriter)) {
+                if ($null -eq $resource) {
+                    continue
+                }
+                try {
+                    $resource.Dispose()
+                }
+                catch {
+                    if ($null -eq $cleanupError) {
+                        $cleanupError = $_
+                    }
                 }
             }
+            if ($null -ne $cleanupError) {
+                throw $cleanupError
+            }
         }
-        # A cleanup error must not replace an in-flight test or capture error.
-        if ($testSucceeded -and $null -ne $cleanupError) {
-            throw $cleanupError
+        $goResult = [ordered]@{
+            exit_code = $testExitCode
+            duration_seconds = $testDurationSeconds
+            arguments = $testArguments
+            native_build = $nativeBuild
         }
+        [IO.File]::WriteAllText($goResultPath, ($goResult | ConvertTo-Json -Compress), $utf8)
+        $status = 'PASS'
+        $failureCount = 0
+        exit 0
     }
+
+    $goResult = Get-Content -LiteralPath $goResultPath -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($goResult.exit_code -ne 0 -or $goResult.native_build.goos -cne $nativeBuild.goos -or
+        $goResult.native_build.goarch -cne $nativeBuild.goarch -or
+        $goResult.native_build.cgo_enabled -cne $nativeBuild.cgo_enabled -or
+        [string]::Join(",", [IO.File]::ReadAllLines($packageInventory)) -cne $coveragePackages) {
+        throw 'Report inputs do not match the currently compiled native test configuration.'
+    }
+    $testDurationSeconds = $goResult.duration_seconds
 
     $coverageProfileHash = (Get-FileHash -LiteralPath $coverageProfile -Algorithm SHA256).Hash.ToLowerInvariant()
     $coverageOutput = @(
@@ -541,12 +621,10 @@ try {
         }
     }
 
-    $gitCommand = Get-Command -Name git -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
-    if ($null -ne $gitCommand) {
-        $gitHead = @(& $gitCommand.Source --no-optional-locks rev-parse --verify HEAD 2>&1)
-        if ($LASTEXITCODE -eq 0 -and $gitHead.Count -eq 1 -and $gitHead[0] -cmatch '^[a-f0-9]{40}$') {
-            $sourceRevision = $gitHead[0].ToString()
-        }
+    $finalReceipt = Read-CoverageMeasurementProof -Directory $platformOutputRoot
+    if ($finalReceipt.source_revision -cne $sourceRevision -or
+        $finalReceipt.measurement_sha256 -cne $measurementHash) {
+        throw 'Coverage measurement changed during reporting.'
     }
     if ($env:GITHUB_STEP_SUMMARY) {
         if ($null -eq $sourceRevision) {
@@ -590,12 +668,13 @@ catch {
     $errorMessage = $_.Exception.Message
 }
 finally {
-    if ($summaryJson) {
+    if ($summaryJson -and $Phase -eq 'Report') {
         $summary = [ordered]@{
             status = $status
             platform = $PlatformName
             native_build = $nativeBuild
             source_revision = $sourceRevision
+            measurement_sha256 = $measurementHash
             coverage_scope = $coverageScope
             product_root = $productRoot
             product_package_count = $productPackageCount
@@ -654,10 +733,10 @@ finally {
         WarningCount    = $warningCount
         FailureCount    = $failureCount
         NextAction      = if ($status -eq 'PASS') {
-            'Document the baseline and define the platform-specific minimum.'
+            'Retain the coverage evidence.'
         }
         else {
-            'Correct the errors and repeat the coverage run.'
+            'Resolve the coverage phase failure.'
         }
         Error           = $errorMessage
     } | Format-List

@@ -20,7 +20,7 @@ type Router struct {
 	name               string
 	version            string
 	toolResultOverhead int64
-	instructions       func(handlers.Context) (string, *protocol.Error)
+	instructions       func(handlers.Context) (string, bool, *protocol.Error)
 }
 
 // New creates a new router.
@@ -34,7 +34,7 @@ func NewWithPolicy(name, version string, policy revision.Policy) *Router {
 }
 
 // NewWithInstructions binds stateless discovery to the active tool catalog.
-func NewWithInstructions(name, version string, policy revision.Policy, instructions func(handlers.Context) (string, *protocol.Error)) *Router {
+func NewWithInstructions(name, version string, policy revision.Policy, instructions func(handlers.Context) (string, bool, *protocol.Error)) *Router {
 	var overhead int64
 	if policy.Enabled(revision.Stateless) {
 		overhead = revision.CompletionOverhead("tools/call", name, version)
@@ -99,22 +99,27 @@ func (r *Router) DispatchRevision(request revision.Request, method string, ctx h
 	}
 	ctx.ProtocolVersion = version
 	if version == revision.Stateless {
-		if method == "server/discover" {
-			result := discovery.Result(r.policy)
-			if r.instructions != nil {
-				instructions, rpcErr := r.instructions(ctx)
-				if rpcErr != nil {
-					return nil, rpcErr
-				}
-				result.Instructions = instructions
-			}
-			return revision.CompleteContext(ctx.Context, result, method, r.name, r.version)
-		}
-		if method != "tools/list" && method != "tools/call" {
+		if method != "server/discover" && method != "tools/list" && method != "tools/call" {
 			return nil, &protocol.Error{Code: protocol.ErrMethodNotFound, Message: "method not found"}
 		}
 		if rpcErr := request.ValidateMethod(method, 0, strictjson.LimitsFor(ctx.Context)); rpcErr != nil {
 			return nil, rpcErr
+		}
+		if method == "server/discover" {
+			result := discovery.Result(r.policy)
+			var stable bool
+			if r.instructions != nil {
+				instructions, qualified, rpcErr := r.instructions(ctx)
+				if rpcErr != nil {
+					return nil, rpcErr
+				}
+				result.Instructions = instructions
+				stable = qualified
+			}
+			if stable {
+				return revision.CompleteContext(ctx.Context, revision.StableCatalogResult{Result: result}, method, r.name, r.version)
+			}
+			return revision.CompleteContext(ctx.Context, result, method, r.name, r.version)
 		}
 	}
 	r.mu.RLock()

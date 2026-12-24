@@ -41,6 +41,7 @@ a public binary and use the documentation for that release.
 - [Contributing](../CONTRIBUTING.md) explains change scope, validation and review.
 - [Coding style](coding-style.md) covers implementation conventions.
 - [Testing](testing.md) and [coverage](development/code-coverage.md) describe the quality gates.
+- [Workflow pinning](workflow-pinning.md) explains dependency updates and workflow policy.
 - [Benchmarks](../benchmarks/README.md) covers methodology, measurements and budgets.
 - [Documentation style](documentation-style.md) and [quality gate](documentation-quality-gate.md) cover maintained docs.
 

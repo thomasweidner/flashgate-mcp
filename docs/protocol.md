@@ -7,26 +7,33 @@ This document distinguishes the current implemented protocol from the accepted V
 ## Current implementation
 
 The [machine-readable MCP protocol matrix](mcp-protocol-matrix.json) is the
-canonical list of currently advertised revisions. Its sole entry is
-`2025-11-25`, opened by `initialize` over STDIO with no advertised extensions.
-An entry means publicly enabled and validated support. The `2026-07-28`
-adapter is compiled in and tested with an injected internal support policy. It
-remains disabled by the production policy and absent from the matrix until
-BL-219 completes the activation checks. BL-204 and BL-212
-established the native conformance and JSON Schema baselines. BL-219 owns the
-remaining fingerprint and cache-scope work and must bind exact-revision
-evidence before explicit matrix activation.
+canonical list of currently advertised revisions and their direct STDIO
+targets and effective profiles. Both revisions use the
+same execution and authorization core on direct STDIO. The supported profiles
+are the effective read and write compositions, including their qualified
+restrictive selections. The active extension set is empty.
+
+| Revision | Direct STDIO | Opening | Discovery freshness |
+|---|---|---|---|
+| `2025-11-25` | Windows and Linux AMD64 and ARM64, read and write | `initialize` handshake | Legacy wire schema |
+| `2026-07-28` | Windows and Linux AMD64 and ARM64, read and write | Optional client `server/discover` probe | Private 24-hour freshness for qualified list and discovery results |
+
+[BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+binds both revisions to native ARM64 validation. AMD64 denotes the x86-64
+instruction set across processor vendors. The matrix describes direct STDIO
+revision availability. Other transports and compositions require their own
+activation evidence.
 
 <!-- mcp-activation-contract:v1 -->
 
 | Activation condition | Required value |
 |---|---|
-| Advertised revision | `2025-11-25` |
-| Candidate revision | `2026-07-28` |
-| Candidate exposure | disabled and unadvertised |
+| Advertised revisions | `2025-11-25`, `2026-07-28` |
+| Transport | direct STDIO |
+| Tasks extension | disabled and unadvertised |
 | Conformance | exact revision |
 | Schema dialect | JSON Schema Draft 2020-12 |
-| Catalog fingerprint | deterministic and bound to effective policy |
+| Catalog fingerprint | deterministic effective content and exact revision |
 | Cache scope | private unless proven principal/profile-independent |
 | Security | client metadata and cache hints grant no authority |
 | Public activation | all prerequisites and explicit matrix entry |
@@ -38,7 +45,7 @@ The current server:
 
 - communicates through UTF-8 JSON-RPC messages over STDIO;
 - implements `initialize`, `ping`, `tools/list`, and `tools/call` plus the accepted initialized notification behavior;
-- advertises MCP revision `2025-11-25`;
+- advertises the exact supported legacy and stateless revisions;
 - uses deterministic tool ordering;
 - validates request envelopes and method parameters before dispatch;
 - writes protocol messages only to stdout;
@@ -119,8 +126,8 @@ optional `progressToken` is a string or integer. Malformed parameters return
 `-32602`. Notifications without an ID are ignored.
 
 The receiver runs independently of the tool catalog and does not emit
-progress notifications or initiate pings. Valid requests under the injected
-`2026-07-28` test policy return `-32601` because that revision
+progress notifications or initiate pings. Valid `2026-07-28` requests
+return `-32601` because that revision
 [removed ping](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
 
 ## Version 1.0 runtime transports
@@ -151,7 +158,7 @@ Only explicitly allowed absence/unavailability cases may fall back to direct STD
 
 ## Revision-specific protocol entry and negotiation
 
-![Current dated STDIO sessions and the compiled candidate stateless per-request revision use distinct entry paths. The candidate requires separate production activation.](../assets/diagrams/revision-paths.svg)
+![Direct STDIO supports both exact MCP revisions with effective read and write profiles on Windows and Linux AMD64 and ARM64. The legacy revision uses initialization and the modern revision uses stateless requests.](../assets/diagrams/revision-paths.svg)
 
 Version 1.0 uses exact revision-specific paths rather than one permanent generation abstraction.
 
@@ -169,18 +176,12 @@ For the `2025-11-25` initialization path:
 
 For the `2026-07-28` stateless path:
 
-The compiled adapter selects this path from each request's reserved `_meta`.
-Before production activation, a `server/discover` probe follows legacy
-unknown-method semantics (`-32601`), so a dual-era client can continue with
-`initialize`. Tests enable both exact revisions through the same router and
-server code. Once the stateless path is enabled, missing or malformed required
-modern metadata on `server/discover` returns `InvalidParams` (`-32602`), while
-any string protocol version not enabled on that path returns
-`UnsupportedProtocolVersion` (`-32022`) with only stateless-selectable revisions
-in `data.supported`. The legacy `initialize` response continues to negotiate
-`2025-11-25`. No previous request, discovery call, or client capability claim
-enables the stateless path. Production activation remains BL-219, using the
-completed BL-204 and BL-212 validation foundations.
+The adapter selects this path from each request's reserved `_meta`. Missing
+or malformed required metadata on `server/discover` returns `InvalidParams`
+(`-32602`). An unsupported request revision returns
+`UnsupportedProtocolVersion` (`-32022`) with the endpoint's supported set in
+`data.supported`. A client using `2025-11-25` still opens through
+`initialize`. Each modern request stands on its own.
 
 - do not use `initialize`, `notifications/initialized`, or a protocol-level MCP session;
 - require the request's `_meta` protocol version and client capabilities, with client information treated only as self-reported compatibility/diagnostic metadata;
@@ -199,9 +200,8 @@ is empty. Later resource/list capabilities require their own owner work.
 ## Server instructions
 
 `initialize` on MCP `2025-11-25` returns the English `instructions` string
-for its active tool catalog. The `2026-07-28` test candidate returns the
-equivalent field in `server/discover` with that revision's completion and
-metadata fields. Production continues to advertise `2025-11-25`.
+for its active tool catalog. MCP `2026-07-28` returns the equivalent field
+in `server/discover` with its completion, metadata and freshness fields.
 
 The view is selected from the trusted request context and its exact revision.
 Tool or operation exclusions remove the associated guidance, including advice
@@ -222,19 +222,24 @@ Direct STDIO serves `tools/list` from the same admitted view used to resolve
 `tools/call`. An allowed direct call does not depend on prior discovery.
 Activation validates a composition independently of the individual principal.
 Each request derives its view from the trusted ingress assignment to that
-composition. Discovery is deterministic for a fixed tuple of:
+composition. Server-side reuse requires a current private binding to the
+effective policy, resource context, runtime generation, route, representation,
+and revision. Each tool call independently checks its current authorization
+and operand binding.
 
-```text
-protocol revision
-extension set
-principal and relevant attributes
-effective profile, grants, and risk ceiling
-policy, resource binding and runtime generation
-backend, platform, confirmed operation support and wire representation
-schema and declared operation variants
-```
+The internal catalog fingerprint identifies the exact revision and ordered
+effective tool definitions, including schemas, annotations, and eligible
+operation variants. The separate instruction fingerprint identifies the exact
+revision and rendered instruction text. Principal, policy, resource binding
+and runtime generation affect the trusted composition and its eligibility for
+reuse. Different private bindings can yield the same visible content and
+fingerprints. Digest equality grants no permission or private cache reuse.
 
-The catalog fingerprint changes whenever that tuple changes. On the `2026-07-28` path, cacheable list/read results carry the revision-required `ttlMs` and `cacheScope`; this includes `resources/read` for any exposed FlashGate resource. FlashGate plans non-shared/private caching unless the complete result is proven independent of principal/profile-sensitive state. Change notifications can invalidate cacheable state through the negotiated `subscriptions/listen` stream, but cache hints, notifications, annotations, and client cache contents aid efficiency only and never authorize operations.
+On the `2026-07-28` path, qualified static direct STDIO views return
+`ttlMs: 86400000` and `cacheScope: "private"` for `tools/list` and
+`server/discover`. Generic or mutable views return zero freshness. The legacy
+path uses its own wire schema. Clients treat freshness as an efficiency hint.
+Future negotiated change notifications require their own supported capability.
 
 ## Tool result classes
 
@@ -262,7 +267,7 @@ Over-limit results fail closed. Compatibility text never raises a limit or
 repeats file text, entries, or media. `outputSchema` describes the successful
 structured object and is checked against actual result variants by CI.
 
-Wire encoding is revision-specific. The candidate `2026-07-28` adds its
+Wire encoding is revision-specific. The qualified `2026-07-28` path adds its
 `resultType` and result `_meta` in the revision adapter. Its
 `"input_required"` value belongs to the revision's Multi Round-Trip Requests
 pattern. Domain result objects remain revision-independent.
@@ -308,7 +313,11 @@ No error permits auto-mode fallback after an authorization, policy, identity, or
 
 Version 1.0 architecture does not bind durable authorization or operation ownership solely to one transport connection. The `2026-07-28` path must process each request from its own metadata and current server state; an STDIO process or IPC connection is not a conversation/session authority. Server-side state is addressed through identity-bound handles and survives only within explicit TTL and lifecycle rules.
 
-The supported protocol matrix decides whether and how the final `io.modelcontextprotocol/tasks` Extension is exposed. FlashGate must not combine the experimental 2025 task lifecycle with that final extension contract. Internal Operations/Job Manager semantics remain protocol-independent and are adapted only after exact-revision/extension negotiation. If Multi Round-Trip Requests are used, they are implemented only on revision paths that define them rather than by reintroducing server-initiated JSON-RPC requests.
+Current calls execute synchronously. BL-210 owns the first implementation of
+the final `io.modelcontextprotocol/tasks` extension on `2026-07-28`, using
+the [Tasks compatibility and execution contract](planning/implementation-contract.md#final-tasks-compatibility-and-bounded-execution).
+It requires independently functional polling before any notification
+decision. BL-400 owns the subsequent notification analysis.
 
 Deprecated MCP Roots, Sampling, and Logging are not architectural dependencies. FlashGate named roots are server configuration and authorization objects, not client-provided trust roots.
 

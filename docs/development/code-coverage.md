@@ -12,19 +12,23 @@ The following repository files are authoritative:
 
 - `.github/workflows/ci.yml` defines the active platform matrix and publishes its native reports.
 - `scripts/Test-GoCoverage.ps1` runs tests, verifies the expected native profile, compares exact statement counts and writes the machine-readable summary.
-- `scripts/check-coverage-baseline.py` enforces the native and package floors and compares each result with the accepted native baseline in `scripts/coverage-baseline.json`.
+- `scripts/check-coverage-baseline.py` compares each native AMD64 result with the accepted operating-system baseline in `scripts/coverage-baseline.json`, using the native and package floors.
+- [Coverage time budgets and resume](../testing.md#coverage-time-budgets-and-resume) defines the process limits and candidate checkpoint requirements.
 
 ## Current Gates
 
 | Platform | Absolute minimum statement coverage | Instrumentable package minimum | Validation context |
 |---|---:|---:|---|
 | Windows AMD64 | 95% | 90% | Windows CI job and local PowerShell 7.6.x validation |
+| Windows ARM64 | 95% | 90% | Native Windows ARM64 CI job |
 | Linux AMD64 | 95% | 90% | Native Ubuntu CI job and local validation |
+| Linux ARM64 | 95% | 90% | Native Ubuntu ARM64 CI job |
 
-The comparator checks the exact counts from each successful native run and
-requires every instrumentable package admitted by the accepted baseline.
-Operating-system-specific source files and build behavior can produce different
-totals. Each measured platform must satisfy its own baseline.
+Every lane checks the absolute floors from its own native profile and package
+counts. The AMD64 comparator also checks the exact counts from each successful
+AMD64 run and requires every instrumentable package admitted by the accepted
+baseline for that operating system. Source selection and build behavior can
+produce different totals across operating systems and architectures.
 
 ## Measurement Model
 
@@ -35,7 +39,7 @@ them, and rejects an empty or incomplete product graph. The full repository
 test suite then runs with:
 
 ```text
-go test -covermode=atomic -coverpkg=<sorted-product-packages> -coverprofile=<platform-output>/coverage.out ./...
+go test -json -timeout=<package-seconds>s -covermode=atomic -coverpkg=<sorted-product-packages> -coverprofile=<platform-output>/coverage.out ./...
 ```
 
 The product denominator includes server-linked FlashGate packages only. Tests
@@ -111,10 +115,17 @@ Generated files:
 | `coverage.html` | Human-readable HTML report |
 | `test.log` | Complete `go test` output |
 | `product-packages.txt` | Sorted product package inventory for the active platform |
+| `test-packages.txt` | Native `go list ./...` inventory used to verify package completion |
+| `go-test.json` | Actual successful Go exit, test arguments, native build settings and test duration |
+| `measurement.json` | Completed measurement configuration and raw artifact hashes and sizes |
 | `inventory-*/expected.out` | Statement inventory derived from the native server build |
 | `summary.json` | Machine-readable status, scope, root, per-package and overall statement counts, minimums, profile hashes, report paths, and error |
 
-`summary.json` reports `PASS` only after the minimum has been satisfied. Failures, including a coverage shortfall or report-generation error, are represented as `FAIL`.
+`summary.json` reports `PASS` only after the producer checks pass. The
+separate baseline check must also pass for candidate or hosted acceptance.
+The reporting phase writes a `FAIL` summary when it can complete normally
+after a detected error. Failed or forcibly stopped measurements have no
+completed measurement record.
 
 ## GitHub Actions
 

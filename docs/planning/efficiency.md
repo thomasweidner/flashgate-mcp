@@ -342,16 +342,19 @@ executable acceptance.
 
 ## Deterministic catalogs and cache behavior
 
-Version 1.0 defines:
+The active catalog and instructions use:
 
 - deterministic tool ordering;
 - deterministic schema property ordering where the serializer permits;
-- a catalog fingerprint derived from protocol revision, active profile, effective capabilities, schema versions, and relevant configuration generation;
-- invalidation when the effective catalog changes;
-- revision-specific list-result cache semantics; on `2026-07-28`, return the required `ttlMs` and `cacheScope` fields and keep `cacheScope` non-shared/private unless the complete result is proven independent of principal/profile-sensitive state;
-- no reuse of a catalog fingerprint across incompatible protocol revisions or security contexts.
+- versioned SHA-256 identities for the ordered effective catalog and exact instructions, each bound to its revision;
+- registry lookup against a current authenticated request and its immutable policy and route generation;
+- private freshness hints of 24 hours for qualified modern list and discovery results, with zero for unqualified projections;
+- replacement of affected views after changes to effective configuration, policy, host, backend or definitions.
 
-This supports client caching without exposing sensitive configuration details. On the `2026-07-28` path, the same cache-hint model also applies to cacheable resource reads when FlashGate exposes MCP resources: `resources/read` carries `ttlMs`/`cacheScope`, and change invalidation is delivered only through a client-opened `subscriptions/listen` stream for the requested notifications. `2025-11-25` `resources/subscribe` behavior is not copied into the `2026-07-28` stateless path.
+Client freshness is independent of internal reuse, Tasks retention and
+resource result lifetimes. BL-381 owns qualification for cacheable resource
+results if implemented. The modern revision delivers resource change
+notifications only to eligible client-opened subscriptions.
 
 ## Read-only safe default
 

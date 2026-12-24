@@ -10,7 +10,7 @@ import (
 )
 
 func TestDiscoverRespectsProtocolEra(t *testing.T) {
-	legacy := NewWithPolicy("flashgate", "test", revision.ProductionPolicy())
+	legacy := NewWithPolicy("flashgate", "test", revision.NewPolicy(protocol.ProtocolVersion))
 	modern := NewWithPolicy("flashgate", "test", revision.NewPolicy(protocol.ProtocolVersion, revision.Stateless))
 	oldRequest, err := revision.Inspect(nil)
 	if err != nil {
@@ -33,6 +33,12 @@ func TestDiscoverRespectsProtocolEra(t *testing.T) {
 	result, rpcErr := modern.DispatchRevision(newRequest, "server/discover", handlers.Context{})
 	if rpcErr != nil || result == nil {
 		t.Fatalf("candidate discovery rejected complete metadata: %#v %#v", result, rpcErr)
+	}
+	for _, method := range []string{"tasks/get", "tasks/update", "tasks/cancel", "subscriptions/listen"} {
+		result, rpcErr := modern.DispatchRevision(newRequest, method, handlers.Context{})
+		if result != nil || rpcErr == nil || rpcErr.Code != protocol.ErrMethodNotFound {
+			t.Fatalf("inactive %s returned %#v, %#v", method, result, rpcErr)
+		}
 	}
 }
 
@@ -74,6 +80,22 @@ func TestRouterDispatchesRegisteredHandler(t *testing.T) {
 
 	if string(handler.params) != `{"value":"abc"}` {
 		t.Fatalf("expected params to be forwarded unchanged, got %s", string(handler.params))
+	}
+}
+
+func TestStatelessDiscoveryRejectsUnsupportedContinuation(t *testing.T) {
+	r := NewWithPolicy("flashgate", "test", revision.NewPolicy(revision.Stateless))
+	list := &testHandler{method: "tools/list", result: map[string]any{"tools": []any{}}}
+	r.Register(list)
+	for _, method := range []string{"server/discover", "tools/list"} {
+		for _, field := range []string{"task", "requestState", "inputResponses"} {
+			params := json.RawMessage(`{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"` +
+				field + `":null}`)
+			result, err := r.Dispatch(method, handlers.Context{}, params)
+			if result != nil || err == nil || err.Code != protocol.ErrInvalidParams || list.called != 0 {
+				t.Fatalf("%s accepted unsupported %s: %#v, %#v", method, field, result, err)
+			}
+		}
 	}
 }
 

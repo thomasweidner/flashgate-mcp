@@ -5,6 +5,9 @@
 Read the current repository state and identify the owning backlog item,
 accepted GitHub Issue, or maintenance assignment. Review the directly
 affected architecture, security, testing, and ADR material.
+
+Use the [workflow dependency update process](docs/workflow-pinning.md) for
+changes to a GitHub Action, reusable workflow, CI toolchain or job permission.
 Use the [repository agent guide](AGENTS.md) for project instructions that apply
 to assisted contributions.
 Keep the change focused and preserve completed backlog entries as history.
@@ -272,9 +275,10 @@ report never closes a finding.
 
 Run `scripts/Test-DocumentationConsistency.ps1` for documentation changes and complete the manual checklist in [docs/documentation-quality-gate.md](docs/documentation-quality-gate.md). The automated gate does not replace validation of implementation and status claims against code, CI, reports, and Git history.
 
-Run the [pre-release consistency audit](docs/build-metadata.md#pre-release-consistency-audit)
-before a new regular release or prerelease. Resolve release-relevant
-findings before the authorized freeze.
+Follow the [release lifecycle](docs/prerelease-publication.md#release-lifecycle)
+for release freezes and publication. Run the pre-release consistency audit
+before a new regular zero-patch release and resolve release-relevant findings
+before the authorized freeze.
 
 ## Validation
 

@@ -19,8 +19,14 @@ permissions:
 
 env:
   GOTOOLCHAIN: local
-  POWERSHELL_766_URI: https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.zip
-  POWERSHELL_766_SHA256: 02FE458BE20493FBDF43F61EA20610B811EE6C738AB1676C61B9CFCD1A33C860
+  POWERSHELL_WINDOWS_URI: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip
+  POWERSHELL_WINDOWS_SHA256: 6BE9B24D7675E053209E4C7A388F01524D95C8EB083523B45EE40523D91A463A
+  POWERSHELL_LINUX_URI: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-x64.tar.gz
+  POWERSHELL_LINUX_SHA256: 8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798
+  POWERSHELL_WINDOWS_ARM64_URI: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-arm64.zip
+  POWERSHELL_WINDOWS_ARM64_SHA256: AE726960C8259F5423CAE95A2043C45550320077F4F24DF5D75AFFC5F4D1E268
+  POWERSHELL_LINUX_ARM64_URI: https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-arm64.tar.gz
+  POWERSHELL_LINUX_ARM64_SHA256: 92e565d57588b625d3f086b94101bc5b1250cc22d07f50b02b1f7313fee7ebb0
 
 jobs:
   platforms:
@@ -30,7 +36,7 @@ jobs:
       product: ${{ steps.matrix.outputs.product }}
       race: ${{ steps.matrix.outputs.race }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
@@ -77,21 +83,22 @@ jobs:
           }
 
       - name: Checkout exact workflow commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ steps.exact_head.outputs.expected_head }}
 
-      - name: Prepare PowerShell 7.6.6
-        id: pwsh766
+      - name: Prepare pinned PowerShell
+        id: pinned_pwsh
         shell: pwsh
         env:
-          POWERSHELL_URI: ${{ env.POWERSHELL_766_URI }}
-          POWERSHELL_SHA256: ${{ env.POWERSHELL_766_SHA256 }}
+          POWERSHELL_URI: ${{ env.POWERSHELL_WINDOWS_URI }}
+          POWERSHELL_SHA256: ${{ env.POWERSHELL_WINDOWS_SHA256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $packagePath = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64.zip'
-          $installRoot = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64'
+          $packagePath = Join-Path $env:RUNNER_TEMP 'project-quality-pwsh-win-x64.zip'
+          $installRoot = Join-Path $env:RUNNER_TEMP 'project-quality-pwsh-win-x64'
           $pwshPath = Join-Path $installRoot 'pwsh.exe'
           try {
             Invoke-WebRequest -Uri $env:POWERSHELL_URI -OutFile $packagePath
@@ -118,7 +125,7 @@ jobs:
           }
 
       - name: Set up Go for documentation checks
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "1.27.4"
           cache: false
@@ -129,6 +136,10 @@ jobs:
           set -euo pipefail
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Validate workflow dependencies and permissions
+        shell: bash
+        run: go test -mod=vendor -count=1 ./cmd/releaseaudit -run '^TestWorkflowDependencyPolicy$'
 
       - name: Bind Windows configuration fixtures to the runner profile
         shell: pwsh
@@ -165,8 +176,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Verify the tested PR merge commit
@@ -182,7 +194,7 @@ jobs:
           test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "1.27.4"
           architecture: ${{ matrix.public_arch }}
@@ -195,91 +207,14 @@ jobs:
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
 
-      - name: Prepare Windows test PowerShell 7.6.6
-        if: matrix.platform == 'windows'
-        id: test_pwsh766
-        shell: pwsh
-        env:
-          POWERSHELL_ARCH: ${{ matrix.public_arch }}
-          POWERSHELL_SHA256: ${{ matrix.goarch == 'arm64' && 'BBDE9DDA31D148415ECCB5FBE1638E6400A144187B006E5B3FD8EC2F39D781BE' || env.POWERSHELL_766_SHA256 }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $packageName = "PowerShell-7.6.6-win-$($env:POWERSHELL_ARCH)"
-          $packageUri = "https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/$packageName.zip"
-          $packagePath = Join-Path $env:RUNNER_TEMP "$packageName-test.zip"
-          $installRoot = Join-Path $env:RUNNER_TEMP "$packageName-test"
-          $pwshPath = Join-Path $installRoot 'pwsh.exe'
-          try {
-            Invoke-WebRequest -Uri $packageUri -OutFile $packagePath
-            $actualHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash
-            if ($actualHash -cne $env:POWERSHELL_SHA256) {
-              throw "PowerShell package SHA-256 mismatch: expected=$($env:POWERSHELL_SHA256); actual=$actualHash"
-            }
-            [void][System.IO.Directory]::CreateDirectory($installRoot)
-            Expand-Archive -LiteralPath $packagePath -DestinationPath $installRoot -Force
-            if (-not (Test-Path -LiteralPath $pwshPath -PathType Leaf)) {
-              throw "Extracted PowerShell executable does not exist: $pwshPath"
-            }
-            "PowerShellTestPackage: $packagePath"
-            "PowerShellTestPackageSHA256: $actualHash"
-            'PowerShellTestPackageHashGatePassed: true'
-            "pwsh_path=$pwshPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            "package_path=$packagePath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            $installRoot | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          } catch {
-            "PowerShellTestPreparationFailure: $($_.Exception.Message)"
-            throw
-          } finally {
-            $actualHash = $null
-          }
-
-      - name: Bind Windows test job to exact PowerShell 7.6.6
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        env:
-          EXPECTED_PWSH_PATH: ${{ steps.test_pwsh766.outputs.pwsh_path }}
-          PWSH_PACKAGE_PATH: ${{ steps.test_pwsh766.outputs.package_path }}
-          PWSH_PACKAGE_SHA256: ${{ matrix.goarch == 'arm64' && 'BBDE9DDA31D148415ECCB5FBE1638E6400A144187B006E5B3FD8EC2F39D781BE' || env.POWERSHELL_766_SHA256 }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $result = $null
-          try {
-            $powerShellVersion = $PSVersionTable.PSVersion.ToString()
-            $expectedPwshPath = [System.IO.Path]::GetFullPath($env:EXPECTED_PWSH_PATH)
-            $resolvedActualPwshPath = [System.IO.Path]::GetFullPath((Get-Process -Id $PID).Path)
-            $actualPackageSha256 = (Get-FileHash -LiteralPath $env:PWSH_PACKAGE_PATH -Algorithm SHA256).Hash
-            if ($powerShellVersion -cne '7.6.6') {
-              throw "PowerShell 7.6.6 is required; actual=$powerShellVersion"
-            }
-            if ($actualPackageSha256 -cne $env:PWSH_PACKAGE_SHA256) {
-              throw "PowerShell package SHA-256 mismatch: expected=$($env:PWSH_PACKAGE_SHA256); actual=$actualPackageSha256"
-            }
-            $powerShellProcessPathParity = [string]::Equals(
-              $resolvedActualPwshPath,
-              $expectedPwshPath,
-              [System.StringComparison]::OrdinalIgnoreCase
-            )
-            if (-not $powerShellProcessPathParity) {
-              throw 'Windows test shell does not use the verified PowerShell executable.'
-            }
-            $result = [pscustomobject]@{
-              Status = 'PASS'
-              PowerShellVersion = $powerShellVersion
-              ExpectedPowerShellPath = $expectedPwshPath
-              ActualPowerShellPath = $resolvedActualPwshPath
-              PowerShellPackageSHA256 = $actualPackageSha256
-            }
-          } catch {
-            $result = [pscustomobject]@{ Status = 'FAIL'; Error = $_.Exception.Message }
-            throw
-          } finally {
-            $result | Format-List
-          }
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
 
       - name: Verify native host and Go target
         shell: bash
         run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
-
       - name: Validate Bash scripts natively
         if: matrix.platform == 'linux'
         shell: bash
@@ -332,13 +267,10 @@ jobs:
           set -euo pipefail
           work="$(cygpath -u "$RUNNER_TEMP")/tdqs-quality"
           toolcache="$(cygpath -u "$RUNNER_TOOL_CACHE")"
-          shopt -s nullglob
-          interpreters=("$toolcache"/Python/3.14.*/x64/python.exe)
-          if (( ${#interpreters[@]} == 0 )); then
-            echo 'TDQS requires CPython 3.14 x64 in the runner tool cache.' >&2
-            exit 1
-          fi
-          python="$(printf '%s\n' "${interpreters[@]}" | sort -V | tail -n 1)"
+          python="$toolcache/Python/3.14.11/x64/python.exe"
+          test -f "$python"
+          "$python" -I -c 'import struct, sys; sys.exit(not (sys.implementation.name == "cpython" and sys.version_info[:3] == (3, 14, 11) and struct.calcsize("P") == 8))'
+          "$python" -I --version
           lock=scripts/tdqs-requirements-windows.txt
           mkdir "$work"
           "$python" -I -m venv "$work/venv"
@@ -357,6 +289,7 @@ jobs:
         shell: bash
         env:
           COVERAGE_PLATFORM: ${{ matrix.platform }}
+          COVERAGE_ARCH: ${{ matrix.goarch }}
           COVERAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           GOFLAGS: -mod=vendor -count=1
         run: |
@@ -372,12 +305,16 @@ jobs:
             $platform = $env:COVERAGE_PLATFORM
             [void][IO.Directory]::CreateDirectory($run)
             @("work=$work", "run=$run", "origin=$origin") | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
-            pwsh -NoProfile -NonInteractive -File scripts/Test-GoCoverage.ps1 `
-              -PlatformName $platform -MinimumCoverage 95 -MinimumPackageCoverage 90 -OutputRoot $coverage
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            python -B scripts/check-coverage-baseline.py --platform $platform `
+            if ($env:COVERAGE_ARCH -ceq 'arm64') {
+              $baselineArgs = @('--producer-only')
+            } elseif ($env:COVERAGE_ARCH -ceq 'amd64') {
+              $baselineArgs = @('--base-revision', $env:COVERAGE_BASE, '--revision', $env:GITHUB_SHA)
+            } else {
+              throw 'Coverage requires an enabled native architecture.'
+            }
+            python -B scripts/check-coverage-baseline.py --pwsh (Get-Process -Id $PID).Path --platform $platform `
               --summary (Join-Path $coverage "$platform/summary.json") `
-              --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA
+              --minimum-coverage 95 --minimum-package-coverage 90 @baselineArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           POWERSHELL
@@ -393,11 +330,14 @@ jobs:
           COVERAGE_PLATFORM: ${{ matrix.platform }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $log = Get-Item -LiteralPath (Join-Path $env:COVERAGE_RUN "coverage/$env:COVERAGE_PLATFORM/test.log")
+          $coverageRoot = Join-Path $env:COVERAGE_RUN "coverage/$env:COVERAGE_PLATFORM"
+          $log = Join-Path $coverageRoot 'test.log'
+          $measurement = Get-Content -LiteralPath (Join-Path $coverageRoot 'measurement.json') -Raw | ConvertFrom-Json
+          $logBinding = $measurement.artifacts.'test.log'
           $report = Join-Path $env:COVERAGE_RUN 'mcp-conformance.md'
-          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log.FullName `
-            -coverage-origin $env:COVERAGE_ORIGIN -coverage-sha256 (Get-FileHash -LiteralPath $log.FullName).Hash `
-            -coverage-bytes $log.Length
+          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log `
+            -coverage-origin $env:COVERAGE_ORIGIN -coverage-sha256 $logBinding.sha256 `
+            -coverage-bytes $logBinding.bytes
           $mcpExit = $LASTEXITCODE
           foreach ($artifact in @($report, "$report.tests.jsonl")) {
             if (Test-Path -LiteralPath $artifact -PathType Leaf) {
@@ -408,7 +348,7 @@ jobs:
 
       - name: Upload MCP conformance evidence
         if: ${{ always() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mcp-conformance-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -430,7 +370,7 @@ jobs:
 
       - name: Upload coverage report
         if: ${{ always() && !cancelled() && steps.coverage.outputs.run != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-coverage-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.coverage.outputs.run }}/coverage/${{ matrix.platform }}/
@@ -453,12 +393,18 @@ jobs:
         id: linux_smoke
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          FLASHGATE_MCP_TEST_TARGET: ${{ matrix.target }}
+          FLASHGATE_MCP_TEST_OUTPUT: ${{ runner.temp }}/mcp-stdio-write.json
         run: bash scripts/smoke-jsonrpc.sh
 
       - name: JSON-RPC smoke test (Ubuntu read-only)
         id: linux_smoke_read
         if: matrix.platform == 'linux'
         shell: bash
+        env:
+          FLASHGATE_MCP_TEST_TARGET: ${{ matrix.target }}
+          FLASHGATE_MCP_TEST_OUTPUT: ${{ runner.temp }}/mcp-stdio-read.json
         run: bash scripts/smoke-jsonrpc.sh --read-only
 
       - name: Negative JSON-RPC smoke test (Ubuntu)
@@ -477,12 +423,18 @@ jobs:
         id: windows_smoke
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          FLASHGATE_MCP_TEST_TARGET: ${{ matrix.target }}
+          FLASHGATE_MCP_TEST_OUTPUT: ${{ runner.temp }}/mcp-stdio-write.json
         run: .\scripts\smoke-jsonrpc.ps1
 
       - name: JSON-RPC smoke test (Windows read-only)
         id: windows_smoke_read
         if: matrix.platform == 'windows'
         shell: pwsh
+        env:
+          FLASHGATE_MCP_TEST_TARGET: ${{ matrix.target }}
+          FLASHGATE_MCP_TEST_OUTPUT: ${{ runner.temp }}/mcp-stdio-read.json
         run: .\scripts\smoke-jsonrpc.ps1 -ReadOnly
 
       - name: Negative JSON-RPC smoke test (Windows)
@@ -504,7 +456,7 @@ jobs:
         run: python -I -B scripts/native-platform.py ci-record regression "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
 
       - name: Upload regression execution evidence
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-ci-regression-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-ci.json
@@ -520,7 +472,7 @@ jobs:
       matrix: ${{ fromJSON(needs.platforms.outputs.product) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -538,7 +490,7 @@ jobs:
           test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "1.27.4"
           architecture: ${{ matrix.public_arch }}
@@ -550,6 +502,11 @@ jobs:
           set -euo pipefail
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
 
       - name: Verify native host and Go target
         shell: bash
@@ -576,7 +533,7 @@ jobs:
 
       - name: Upload native directory evidence
         if: ${{ always() && !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-directory-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -592,7 +549,7 @@ jobs:
         run: python -I -B scripts/native-platform.py ci-record native-directory "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
 
       - name: Upload native-directory execution evidence
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-ci-native-directory-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-ci.json
@@ -608,7 +565,7 @@ jobs:
       matrix: ${{ fromJSON(needs.platforms.outputs.race) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
@@ -625,7 +582,7 @@ jobs:
           test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "1.27.4"
           architecture: ${{ matrix.public_arch }}
@@ -637,6 +594,11 @@ jobs:
           set -euo pipefail
           go version
           test "$(go env GOVERSION)" = "go1.27.4"
+
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
 
       - name: Verify native host and Go target
         shell: bash
@@ -654,7 +616,7 @@ jobs:
         run: python -I -B scripts/native-platform.py ci-record race "${{ matrix.target }}" "$RUNNER_TEMP/native-ci.json"
 
       - name: Upload race execution evidence
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-ci-race-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-ci.json
@@ -666,12 +628,12 @@ jobs:
     runs-on: ubuntu-latest
     needs: [regression, native-directory, race]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Download the current attempt's execution records
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: native-ci-*-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-ci-evidence
@@ -710,7 +672,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Verify the linted PR merge commit
         if: github.event_name == 'pull_request'
@@ -725,7 +689,7 @@ jobs:
           test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "1.27.4"
           cache: false

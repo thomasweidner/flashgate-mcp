@@ -61,10 +61,13 @@ type masterCatalog struct {
 // CatalogView is an immutable projection supplied to the activation validator.
 // The registry publishes its composition only after its trusted validator passes.
 type CatalogView struct {
-	composition  execution.CatalogComposition
-	entries      map[string]registeredTool
-	order        []string
-	instructions string
+	composition            execution.CatalogComposition
+	entries                map[string]registeredTool
+	order                  []string
+	instructions           string
+	fingerprint            Fingerprint
+	instructionFingerprint Fingerprint
+	privateCache           bool
 }
 
 func NewCatalog(bind func(handlers.Context) (execution.CatalogContext, error), validate func(*CatalogView) error, definitions ...*CatalogTool) (*Registry, error) {
@@ -217,12 +220,25 @@ func (r *Registry) PrepareView(ctx handlers.Context) (*CatalogView, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := view.identify(); err != nil {
+		return nil, err
+	}
 	return view, nil
 }
 
 // Activate validates all compositions as a unit. Fresh trusted requests can
 // consume a validated composition regardless of which principal validated it.
 func (r *Registry) Activate(contexts ...handlers.Context) error {
+	return r.activate(false, contexts)
+}
+
+// ActivateStableSTDIO is reserved for the immutable direct STDIO profile
+// validator. Generic or mutable compositions use Activate and a zero hint.
+func (r *Registry) ActivateStableSTDIO(contexts ...handlers.Context) error {
+	return r.activate(true, contexts)
+}
+
+func (r *Registry) activate(stableSTDIO bool, contexts []handlers.Context) error {
 	if r.master == nil || len(contexts) == 0 {
 		return execution.ErrMismatch
 	}
@@ -235,6 +251,15 @@ func (r *Registry) Activate(contexts ...handlers.Context) error {
 		}
 		if admitted[view.composition] != nil {
 			return execution.ErrMismatch
+		}
+		if stableSTDIO {
+			route, exists := view.composition.Route("")
+			if !exists || view.composition.Origin() != execution.InheritedSTDIO ||
+				route.Backend() != execution.CurrentProcess || route.Representation() != "" ||
+				view.instructions == "" {
+				return execution.ErrMismatch
+			}
+			view.privateCache = view.composition.Protocol() == execution.MCP20260728
 		}
 		if err := r.master.validate(view); err != nil {
 			return err
@@ -323,6 +348,7 @@ type catalogMetadata struct {
 	name        string
 	description string
 	definition  string
+	canonical   string
 	contract    ResultContract
 }
 
@@ -340,7 +366,11 @@ func snapshotCatalogMetadata(source Tool) (catalogMetadata, error) {
 	if err != nil {
 		return catalogMetadata{}, err
 	}
-	return catalogMetadata{definition.Name, definition.Description, string(encoded), contract}, nil
+	canonical, err := canonicalDefinition(string(encoded))
+	if err != nil {
+		return catalogMetadata{}, err
+	}
+	return catalogMetadata{definition.Name, definition.Description, string(encoded), string(canonical), contract}, nil
 }
 
 func (m catalogMetadata) Name() string        { return m.name }

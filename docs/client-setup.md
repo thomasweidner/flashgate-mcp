@@ -3,14 +3,13 @@
 Use this guide to start a local FlashGate server and read a file through your
 MCP client. The setup uses the default `read` profile throughout.
 
-The configuration and tool examples describe the current source checkout.
-For the public v0.4.0 package, use the
-[v0.4.0 quickstart](../README.md#configure-the-v040-data-root) and its
-[versioned setup reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract).
-For another published version, select its platform archive and `SHA256SUMS`
-from the same release. Substitute that archive's filename in the verification
-and extraction example. Keep the executable path printed by the block and
-check that `--version` reports the version in the selected archive's name.
+Use this guide at the tag of the [selected release](../README.md#download-and-verify).
+The verification steps read the package version from the downloaded archive
+name. Check the tagged [protocol guide](protocol.md#current-implementation) for
+the MCP revisions and transports that the selected release supports. For v0.4.0, use its
+[quickstart](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/README.md)
+and [versioned setup reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract).
+For development builds, see the [current source protocol matrix](protocol.md#current-implementation).
 
 ![Verify the selected release archive, configure a small read-only root, connect a local STDIO client, then list the root and read a file.](../assets/diagrams/first-session.svg)
 
@@ -115,13 +114,14 @@ the entire block together. The destination can contain spaces.
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $archive = 'flashgate-mcp_0.4.0_windows_x64.zip'
-    $destination = 'C:\Tools\FlashGate 0.4.0'
+    $archive = Read-Host 'Exact downloaded Windows archive filename'
+    $destination = Read-Host 'New extraction directory'
     try {
         Import-Module Microsoft.PowerShell.Utility, Microsoft.PowerShell.Archive
-        if ($archive -cnotmatch '^flashgate-mcp_[0-9A-Za-z.+-]+_windows_(x64|arm64)\.zip$') {
+        if ($archive -cnotmatch '^flashgate-mcp_([0-9A-Za-z.+-]+)_windows_(x64|arm64)\.zip$') {
             throw 'Use the exact downloaded Windows ZIP filename.'
         }
+        $version = $Matches[1]
         if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw "Archive missing: $archive" }
         if (-not (Test-Path -LiteralPath 'SHA256SUMS' -PathType Leaf)) { throw 'SHA256SUMS is missing.' }
         $pattern = '^([0-9a-f]{64})  (flashgate-mcp_[0-9A-Za-z.+-]+_(?:windows_(?:x64|arm64)\.zip|linux_(?:x64|arm64)\.tar\.gz))$'
@@ -141,12 +141,12 @@ the entire block together. The destination can contain spaces.
         Expand-Archive -LiteralPath $zip -DestinationPath $destination
         $folder = [IO.Path]::GetFileNameWithoutExtension($archive)
         $binary = (Get-Item -LiteralPath (Join-Path (Join-Path $destination $folder) 'flashgate-mcp.exe')).FullName
-        foreach ($argument in @('--version', '--help')) {
-            & $binary $argument
-            if (-not $? -or $global:LASTEXITCODE -ne 0) {
-                throw "FlashGate $argument failed with exit code $global:LASTEXITCODE."
-            }
+        $reported = & $binary --version
+        if (-not $? -or $global:LASTEXITCODE -ne 0 -or $reported -cne "flashgate-mcp $version") {
+            throw 'The executable version differs from the verified archive.'
         }
+        & $binary --help
+        if (-not $? -or $global:LASTEXITCODE -ne 0) { throw 'FlashGate --help failed.' }
         Write-Output "Executable: $binary"
         Write-Output 'Quickstart checks passed.'
     }
@@ -158,16 +158,22 @@ the entire block together. The destination can contain spaces.
 
 ### Linux verification and extraction
 
-Use a standard shell with `awk`, GNU `sha256sum` and `tar`. Paste and run the
+Use a standard shell with `awk`, `grep`, GNU `sha256sum` and `tar`. Paste and run the
 entire block together. The destination can contain spaces.
 
 ```sh
 (
     set -eu
     export LC_ALL=C
-    archive='flashgate-mcp_0.4.0_linux_x64.tar.gz'
-    destination='/home/example/tools/FlashGate 0.4.0'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
+    printf 'Exact downloaded Linux archive filename: '
+    IFS= read -r archive || fail 'Archive filename required.'
+    printf 'New extraction directory: '
+    IFS= read -r destination || fail 'Extraction directory required.'
+    printf '%s\n' "$archive" | grep -Eq '^flashgate-mcp_[0-9A-Za-z.+-]+_linux_(x64|arm64)\.tar\.gz$' ||
+        fail 'Use the exact downloaded Linux archive filename.'
+    version=${archive#flashgate-mcp_}
+    version=${version%_linux_*}
 
     [ -f "$archive" ] || fail "Archive missing: $archive"
     [ -f SHA256SUMS ] || fail 'SHA256SUMS is missing.'
@@ -193,7 +199,9 @@ entire block together. The destination can contain spaces.
     mkdir -- "$destination" || fail 'Could not create a new destination. Check that the parent exists and the destination is absent.'
     tar -xzf "$archive" -C "$destination"
     binary="$destination/${archive%.tar.gz}/flashgate-mcp"
-    "$binary" --version
+    reported=$("$binary" --version) || fail 'FlashGate --version failed.'
+    [ "$reported" = "flashgate-mcp $version" ] ||
+        fail 'The executable version differs from the verified archive.'
     "$binary" --help
     printf 'Executable: %s\n' "$binary"
     printf '%s\n' 'Quickstart checks passed.'
@@ -201,8 +209,8 @@ entire block together. The destination can contain spaces.
 ```
 
 Continue after `Quickstart checks passed.` and keep the printed executable
-path. For the documented v0.4.0 downloads, expect `flashgate-mcp 0.4.0` and
-CLI help. Any failure ends the block. Inspect partial extraction output and
+path. The checks require the version embedded in the exact downloaded archive
+name and verify that CLI help runs. Any failure ends the block. Inspect partial extraction output and
 choose a new destination before retrying. Linux also requires execute
 permission on a filesystem that permits execution. `--version --verbose`
 shows build identity without starting an MCP session.
@@ -383,9 +391,9 @@ read. See the [Cline MCP configuration source](https://github.com/cline/cline/bl
 ### Other MCP clients
 
 Check that the client can start a local executable over STDIO and negotiate
-MCP `2025-11-25`. Use the [launch contract](#stdio-launch-contract), reload
-the connection using the client's documented controls and run the same
-read-only acceptance checks. FlashGate offers a direct STDIO transport.
+a revision supported by the selected release. Use the [launch contract](#stdio-launch-contract),
+reload the connection using the client's documented controls and run the same
+read-only acceptance checks.
 
 ## Current read-only behavior
 

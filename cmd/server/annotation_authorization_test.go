@@ -76,10 +76,8 @@ func annotationWireTreatments() []annotationWireTreatment {
 }
 
 func authorizationWirePolicy(protocol execution.Protocol) revision.Policy {
-	if string(protocol) == revision.Stateless {
-		return revision.NewPolicy(revision.Stateless)
-	}
-	return revision.ProductionPolicy()
+	// Each fixture opens and exercises one independently declared wire route.
+	return revision.NewPolicy(string(protocol))
 }
 
 func wireAuthorizationCall(t *testing.T, ctx context.Context, registry *tools.Registry, route mcptest.AuthorizationRoute,

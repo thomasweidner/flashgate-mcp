@@ -96,11 +96,11 @@ Unavailable in the public runtime:
 - large-result resource handoff;
 - proxy/auto/system-service modes;
 - hybrid execution-identity backends;
-- explicit `2026-07-28` stateless revision support alongside the `2025-11-25` initialization path;
 - external provider system.
 
-The production adapter enables MCP `2025-11-25` alone. An internal test policy
-enables the compiled-in `2026-07-28` adapter for conformance checks. Both paths
+The production adapter supports the `2025-11-25` initialization path and
+the `2026-07-28` stateless path on direct STDIO on Windows and Linux AMD64 and
+ARM64. Both paths
 reuse strict JSON validation and bounded output. STDIO owns framing and EOF.
 The protocol adapter owns request shape, revision and handshake. Execution
 receives typed operations and trusted policy context. See the
@@ -486,23 +486,25 @@ See [Execution Identity Backends](execution-identity-backends.md) and ADR-015.
 
 The core is protocol independent. The MCP adapter owns all revision-specific wire behavior.
 
-The production policy enables and advertises only `2025-11-25`. A separate
-`2026-07-28` stateless adapter is compiled in and exercised through an injected
-test policy. Public activation requires exact-revision conformance, JSON
-Schema validation, and the fingerprint and cache-scope checks. BL-204 and
-BL-212 established the conformance and schema baselines. BL-219 owns the
-remaining fingerprint, cache-scope, and explicit matrix activation work.
+The production policy supports both exact revisions for direct STDIO.
+BL-219 builds on the BL-204 conformance and BL-212 schema baselines.
+Each admitted composition has separate versioned SHA-256 catalog and
+instruction identities. The registry admits views against an immutable route
+set, which captures effective policy, backend and root generation. Every use
+binds current trusted context before lookup, and invocation rechecks the
+operation's own requirements. The identities carry only effective content
+and exact revision. Modern qualified projections advertise private freshness.
 
 <!-- mcp-activation-contract:v1 -->
 
 | Activation condition | Required value |
 |---|---|
-| Advertised revision | `2025-11-25` |
-| Candidate revision | `2026-07-28` |
-| Candidate exposure | disabled and unadvertised |
+| Advertised revisions | `2025-11-25`, `2026-07-28` |
+| Transport | direct STDIO |
+| Tasks extension | disabled and unadvertised |
 | Conformance | exact revision |
 | Schema dialect | JSON Schema Draft 2020-12 |
-| Catalog fingerprint | deterministic and bound to effective policy |
+| Catalog fingerprint | deterministic effective content and exact revision |
 | Cache scope | private unless proven principal/profile-independent |
 | Security | client metadata and cache hints grant no authority |
 | Public activation | all prerequisites and explicit matrix entry |
@@ -522,7 +524,7 @@ The migration keeps FlashGate's own Go MCP adapter. Official MCP SDKs and schema
 
 Version 1.0 protocol work includes:
 
-- an exact supported-revision matrix covering `2025-11-25` and, after the remaining support gates pass, `2026-07-28`;
+- an exact supported-revision matrix covering both STDIO revisions and any later qualified routes;
 - revision-specific opening/dispatch and incompatibility behavior;
 - `2026-07-28` per-request `_meta`, mandatory `server/discover`, `UnsupportedProtocolVersion`, result `resultType`, response `serverInfo`, and list `ttlMs`/`cacheScope`;
 - deterministic tool catalogs and exact-revision fingerprints;
@@ -730,6 +732,11 @@ A heavy telemetry runtime is not mandatory. Optional standard trace-context prop
 
 ## Release and supply-chain architecture
 
+The [release lifecycle](prerelease-publication.md#release-lifecycle) applies
+the audit and documentation rules at freeze and binds the reviewed candidate
+to the existing publication adapter. It verifies the original provider
+release and public downloads before recording completion.
+
 ![Version 1.0 target. Native artifacts with bound archive and checksum hashes, supply-chain evidence, reproducible validation and verified delivery support release acceptance.](../assets/diagrams/release-evidence.svg)
 
 Version 1.0 release evidence includes:
@@ -741,7 +748,7 @@ Version 1.0 release evidence includes:
 - build provenance;
 - signing plan and configured signing where available;
 - reproducible-build comparison;
-- pinned/validated CI workflows;
+- [pinned and validated CI workflows](workflow-pinning.md);
 - no silent automatic update;
 - atomic update/rollback guidance;
 - direct/proxy/service and cross-project benchmark artifacts.

@@ -34,7 +34,7 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.native }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
@@ -56,16 +56,21 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           architecture: ${{ matrix.public_arch }}
           cache: false
+
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
 
       - name: Check host and Go architecture before archive execution
         shell: bash
@@ -73,14 +78,14 @@ jobs:
 
       - name: Download original candidate archive
         if: inputs.kind == 'candidate'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: candidate-target-${{ inputs.commit }}-${{ matrix.platform }}-${{ matrix.public_arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-archive
 
       - name: Download original tagged archive
         if: inputs.kind == 'release'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: flashgate-mcp-${{ inputs.version }}-${{ matrix.platform }}-${{ matrix.public_arch }}
           path: ${{ runner.temp }}/native-archive
@@ -106,7 +111,7 @@ jobs:
             "$RUNNER_TEMP/native-archive$ARCHIVE_SUBDIRECTORY" "$RUNNER_TEMP/native-archive.json"
 
       - name: Upload native archive execution evidence
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-archive-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-archive.json
@@ -118,18 +123,18 @@ jobs:
     needs: archive
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
           persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Download the current attempt's native execution evidence
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: native-archive-*-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-archive-evidence
@@ -137,7 +142,7 @@ jobs:
 
       - name: Read back verified candidate archives
         if: inputs.kind == 'candidate'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: candidate-target-${{ inputs.commit }}-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-archives
@@ -145,7 +150,7 @@ jobs:
 
       - name: Read back verified tagged archives
         if: inputs.kind == 'release'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: flashgate-mcp-${{ inputs.version }}-*
           path: ${{ runner.temp }}/original-archives

@@ -468,8 +468,31 @@ func TestMCPConformanceSTDIOProcess(t *testing.T) {
 		} else if responses[2].Error != nil || !bytes.Contains(responses[2].Result, []byte(`"written":true`)) {
 			t.Fatal("STDIO default write failed")
 		}
-		if responses[3].Error == nil || responses[3].Error.Code != protocol.ErrMethodNotFound || responses[4].Error == nil || responses[4].Error.Code != protocol.ErrUnsupportedProtocolVersion {
-			t.Fatal("production candidate revision gate changed")
+		if !revision.ProductionPolicy().Enabled(revision.Stateless) {
+			if responses[3].Error == nil || responses[3].Error.Code != protocol.ErrMethodNotFound ||
+				responses[4].Error == nil || responses[4].Error.Code != protocol.ErrUnsupportedProtocolVersion {
+				t.Fatal("unqualified platform exposed the modern revision")
+			}
+			continue
+		}
+		for i := 3; i <= 4; i++ {
+			var fields map[string]json.RawMessage
+			if responses[i].Error != nil || json.Unmarshal(responses[i].Result, &fields) != nil ||
+				string(fields["ttlMs"]) != "86400000" || string(fields["cacheScope"]) != `"private"` {
+				t.Fatalf("modern result %d lacks qualified freshness: %s (%v)", i, responses[i].Result, responses[i].Error)
+			}
+			if bytes.Contains(fields["capabilities"], []byte(`"extensions"`)) {
+				t.Fatal("modern discovery advertised an inactive extension")
+			}
+		}
+		var modernList struct {
+			Tools []protocol.Tool `json:"tools"`
+		}
+		if err := json.Unmarshal(responses[4].Result, &modernList); err != nil {
+			t.Fatal(err)
+		}
+		if err := mcpInventory(modernList.Tools, mcpToolCases(), readOnly); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

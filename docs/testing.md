@@ -24,6 +24,12 @@ builds use `0.0.0-dev` and Windows file version `0.0.0.0`.
 
 ## Validation entry point
 
+The [workflow dependency policy](workflow-pinning.md) runs offline on
+workflow-related FAST changes and as part of the Candidate matrix and hosted
+project-quality check. It binds active workflows, dependencies and effective
+permissions while the existing release and publication tests check their
+specialized contracts.
+
 Use `scripts/test.ps1` from PowerShell 7.6 or the equivalent
 `python -B scripts/validation.py` from a native checkout. Python 3.11 or newer
 is development tooling only; the shipped server gains no runtime dependency.
@@ -69,6 +75,11 @@ Use FAST for development and CANDIDATE for the required local gates before
 independent review. Before merge, verify the hosted integration gates for
 the current pull request and merge tree. Release freezes and publication
 retain their full release and supply-chain quality chains.
+The [release lifecycle](prerelease-publication.md#release-lifecycle) consumes
+the exact candidate run and its original artifact evidence. The publisher
+revalidates their bindings without rebuilding or rerunning the candidate
+matrix. Test audit, channel, continuation, evidence and public readback
+failures with isolated fixtures and provider doubles.
 
 Ordinary Markdown at recognized documentation paths, including status edits
 and additions or deletions of guides, runs the documentation and link checks.
@@ -486,6 +497,59 @@ Both native CI lanes compare the unrounded result with the versioned coverage
 baseline. A lower baseline requires an explicit product-quality decision and
 an updated measurement contract. See the [coverage methodology and baseline
 procedure](development/code-coverage.md).
+
+#### Coverage time budgets and resume
+
+Local candidates and hosted regression use identical finite defaults on Windows
+and native Linux. The package watchdog starts with each Go test binary. The
+measurement budget covers inventory discovery, any compilation and package
+scheduling, Go test execution, and confirmation of complete native artifacts.
+The reporting budget covers the independently compiled layout, text and HTML
+reports, package and total checks, and the baseline comparison.
+
+| Scope | Default seconds | Maximum seconds | Python option | PowerShell runner parameter |
+|---|---:|---:|---|---|
+| Go package watchdog | 1200 | 1800 | `--coverage-package-timeout-seconds` | `-CoveragePackageTimeoutSeconds` |
+| Full native measurement | 3000 | 3600 | `--coverage-measurement-timeout-seconds` | `-CoverageMeasurementTimeoutSeconds` |
+| Reporting and baseline | 600 | 900 | `--coverage-reporting-timeout-seconds` | `-CoverageReportingTimeoutSeconds` |
+
+Use positive whole seconds. The measurement budget must exceed the package
+watchdog by at least 60 seconds. Allow for compilation and all packages when
+setting it. `scripts/test.ps1` forwards these options to `scripts/validation.py`.
+The direct `scripts/check-coverage-baseline.py --pwsh` entry point accepts the
+same Python options. Candidate and PUBLISH evidence checks reconstruct the
+selected plan, including any explicit budgets. FAST selection and unrelated
+gate budgets retain their existing contract.
+
+After Go exits successfully, the runner verifies the atomic profile and the
+terminal Go test JSON events against the native `go list ./...` inventory. It
+then prints a `CHECKPOINT` record with a summary path and SHA-256. Retain the
+printed digest separately. If reporting is interrupted, pass that path and
+digest through the existing `--resume` and `--resume-sha256` options
+(`-ResumePath` and `-ResumeSHA256` in PowerShell). Resume verifies the same
+source, tests, dependencies, native environment, tool identities, and measurement
+arguments, plus the hashes and sizes of the raw artifacts. Reporting recomputes
+the compiled layout, counts and baseline from these admitted bytes. A package
+timeout, measurement timeout, missing Go exit proof, incomplete log or profile,
+or drift requires a fresh measurement. Scope and resource guards apply when any
+Go phase starts.
+
+The measurement record binds the measuring Git revision and checkout bytes,
+including tests and vendored dependencies, to native tool identities and the
+effective Go configuration. The standalone PowerShell report and the Python
+baseline entry point verify the same record against the live inputs. The
+report retains the revision recorded by the measuring process. Standalone
+coverage uses vendored inputs and uncached package tests. `GOFLAGS` accepts
+the vendor, package parallelism and single-run settings used by the local
+runner and CI. A standalone check of an existing report requires
+`--measurement-sha256` from the completed measuring run.
+
+MCP conformance consumes the log from a passing coverage report. The runner
+binds that report to the completed measurement and carries the log SHA-256,
+byte count and producer origin into conformance. The native AMD64 baseline
+applies to the two qualified lanes. Native ARM64 acceptance reuses these
+budgets and guards when its platform-specific coverage baseline is qualified
+under its own contract.
 
 Coverage reports remain platform-specific artifacts so Windows- and Linux-only
 production paths cannot hide behind one blended number. Security-sensitive code
@@ -1013,11 +1077,13 @@ revision policy. See the [filesystem projection contract](adr/filesystem-abstrac
 ### MCP Compatibility Testing
 
 `internal/protocol` strictly decodes the
-[advertised revision matrix](mcp-protocol-matrix.json), rejects unknown or
-trailing JSON and unsupported entries, and checks parity with the implemented
-protocol constant. Focused `internal/mcp/initialize` tests cover the supported
+[advertised revision matrix](mcp-protocol-matrix.json), rejects unknown,
+duplicate, trailing or unsupported entries, and checks the exact platform and
+architecture targets against the direct STDIO revision policy. `cmd/server`
+checks its measured profile admission against the same matrix. Focused
+`internal/mcp/initialize` tests cover the supported
 proposal, an unsupported valid proposal that receives `2025-11-25`, and invalid
-params. `cmd/server` exercises both proposals and the unregistered
+params. `cmd/server` exercises both proposals and the modern
 `server/discover` method through the real JSON-RPC STDIO server path, including
 protocol-only stdout and exact current capabilities.
 
@@ -1027,13 +1093,21 @@ contracts; then pass the existing compatibility, conformance, schema, security,
 platform, and documentation gates. Only then add it to the advertised matrix.
 The matrix contains current support, not planned revisions.
 
-The production-enabled protocol remains MCP `2025-11-25`. DTO tests, the
-project-local decoder, unwrapped negative fixtures, and the wire tests
+Both direct STDIO revisions are covered. DTO tests, the project-local
+decoder, unwrapped negative fixtures, and the wire tests
 verify FlashGate's result subset. Successful results have a structured object
 and the blocks declared for their variant. Expected failures have
 `isError:true` and a single normalized error text block.
 
-The `2026-07-28` candidate has separate wire tests using the production server and an injected revision policy. They cover `server/discover`, per-request metadata, optional self-reported `clientInfo`, response identity, `UnsupportedProtocolVersion`, complete results, private zero-TTL list hints, unavailable subscriptions, and the default production gate. The advertised matrix stays at `2025-11-25` pending BL-219 activation. The completed BL-204 conformance and BL-212 Draft 2020-12 checks provide the native baseline. Official suite execution is tracked separately.
+The `2026-07-28` wire tests exercise direct STDIO discovery, per-request
+metadata, optional client info, response identity, supported version
+errors, private positive and zero freshness hints, and absent Tasks and
+subscriptions. Measure catalog field totals, tool count, escaped
+instructions, JSON-RPC overhead and the delimiter-inclusive frame using the
+effective profile. Check seeded fingerprint references independently of the
+runtime encoder and exercise current authorization after view changes.
+The BL-204 and BL-212 checks provide the native conformance and schema
+baselines. Official execution is tracked separately.
 
 ### Portable agent skill
 
@@ -2058,10 +2132,22 @@ PowerShell package for regression. The platform-independent TDQS snapshot
 check retains its pinned Windows AMD64 fixture. Local AMD64 development uses
 the existing Windows and native Linux validation paths.
 
+Each native regression lane qualifies the compiled executable over direct
+STDIO. The [MCP protocol matrix](mcp-protocol-matrix.json) determines the cases
+for that target. The shared regression, coverage and native-directory checks
+run once per lane. The positive and read-only smoke gates supplement those
+checks with the exact legacy handshake or stateless discovery, the effective
+catalog and cache metadata, and isolated read, write and denial tests. Each
+protocol and profile case records its wall duration and result. The aggregate
+rejects missing, duplicate, extra, skipped or mismatched records.
+
 The [verification contract](artifact-verification.md#validation-and-evidence)
 defines build, archive and native execution evidence. Candidate and tagged
 builds retain x64-hosted ARM64 cross-builds. The native archive jobs exercise
-CLI and MCP STDIO on the original verified archive for each target.
+CLI and all matrix-selected MCP STDIO cases on the original verified archive
+for each target. Each native report binds the archive digest to the run,
+attempt, host, runner, toolchain and matrix digest and records the total native
+verification duration.
 
 Each later tool, backend or runtime-mode owner extends the shared validation
 for its own support claims, including applicable native functional and security

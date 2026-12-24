@@ -15,19 +15,21 @@ import (
 
 // Server is the MCP server runtime.
 type Server struct {
-	transport        *transport.Transport
-	router           *router.Router
-	maxMessageBytes  int64
-	maxArgumentBytes int64
-	diagnostics      *diagnostics.Logger
+	transport            *transport.Transport
+	router               *router.Router
+	maxMessageBytes      int64
+	maxArgumentBytes     int64
+	maxCatalogFrameBytes int64
+	diagnostics          *diagnostics.Logger
 }
 
 // Options contains optional server runtime limits and diagnostics.
 type Options struct {
-	MaxMessageBytes  int64
-	MaxArgumentBytes int64
-	MaxResponseBytes int64
-	Diagnostics      *diagnostics.Logger
+	MaxMessageBytes      int64
+	MaxArgumentBytes     int64
+	MaxResponseBytes     int64
+	MaxCatalogFrameBytes int64
+	Diagnostics          *diagnostics.Logger
 }
 
 // New creates a new MCP server.
@@ -38,11 +40,12 @@ func New(in io.Reader, out io.Writer, router *router.Router) *Server {
 // NewWithOptions creates a new MCP server with explicit runtime options.
 func NewWithOptions(in io.Reader, out io.Writer, router *router.Router, options Options) *Server {
 	return &Server{
-		transport:        transport.NewWithLimits(in, out, options.MaxMessageBytes, options.MaxResponseBytes),
-		router:           router,
-		maxMessageBytes:  options.MaxMessageBytes,
-		maxArgumentBytes: options.MaxArgumentBytes,
-		diagnostics:      options.Diagnostics,
+		transport:            transport.NewWithLimits(in, out, options.MaxMessageBytes, options.MaxResponseBytes),
+		router:               router,
+		maxMessageBytes:      options.MaxMessageBytes,
+		maxArgumentBytes:     options.MaxArgumentBytes,
+		maxCatalogFrameBytes: options.MaxCatalogFrameBytes,
+		diagnostics:          options.Diagnostics,
 	}
 }
 

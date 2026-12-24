@@ -42,8 +42,11 @@ Local validation builds may be dirty and report `Modified: true`.
 
 ## Pre-release consistency audit
 
-Perform a project-wide consistency audit before each new regular release or
-prerelease. The audit may also run during normal development.
+G1 requires a project-wide consistency audit before freezing a new regular
+release whose version has a zero patch component. Regular patches and
+prereleases may use the audit during preparation. The approved publication
+channel and canonical VERSION determine applicability together. This includes
+unsuffixed versions published on GitHub's prerelease channel.
 
 - **Backlog:** Review all items regardless of status or release
   placement. Derive applicable obligations from completed work and verify
@@ -63,7 +66,13 @@ before the freeze. Future work outside the intended release scope keeps its
 existing acceptance and release placement.
 
 Reuse existing validation and recheck affected areas after material changes.
-An unchanged candidate or publication retry can reuse the existing audit.
+The independent decision binds the target version, regular channel, exact
+source tree, coverage and finding dispositions. Retain the original decision
+and its independently supplied SHA-256. A changed tree requires a decision
+for the resulting tree. An eligible metadata reclassification of an existing
+zero-patch prerelease requires qualifying audit evidence from before that
+freeze. If the frozen source or evidence cannot meet the regular release gates,
+hold the reclassification for a maintainer decision.
 Version assignment, artifact preparation and publication have their own
 authorization and evidence contracts.
 
@@ -84,7 +93,9 @@ Release preparation requires separate authorization.
 2. Choose MINOR for new public features, PATCH for compatible fixes, and MINOR
    for deliberate pre-1.0 incompatibilities with migration notes. Apply normal
    SemVer rules from 1.0 onward.
-3. In one freeze commit, change VERSION and introduce exactly one nonempty
+3. Before committing the freeze, finalize release documentation and obtain
+   the applicable [audit decision](#pre-release-consistency-audit). In the
+   freeze commit, change VERSION and introduce exactly one nonempty
    `## [<VERSION>] - YYYY-MM-DD` section. Retain Unreleased for subsequent
    development and preserve historical sections, including undated ones.
 4. Verify that exact commit and record the version, full source SHA, and each
@@ -130,7 +141,9 @@ bytes; local implementation is not proof of an available public download.
 
 Before freezing a candidate intended for public publication, finalize VERSION
 and all release-relevant source, including the dated, nonempty CHANGELOG entry.
-Its date records the intended release date, not evidence of publication. Bind
+Its date records the intended release date. All gates can be completed and
+the authorized candidate can be published before or after that date. Read the
+actual publication time from the provider. Bind
 `VERSION + SourceCommitSHA + ArtifactSHA256`; the exact `v<VERSION>` tag must
 point to SourceCommitSHA. Revise and reverify the freeze before tagging if
 the notes or date change. Changes after tagging require a new product version.

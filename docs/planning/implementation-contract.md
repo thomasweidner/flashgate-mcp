@@ -217,8 +217,9 @@ defines each owner's measurable acceptance and release placement.
   Bind the full framed limit before release and reserve existing required
   receipts before effects. Validate Unicode, duplicate names, bounded parser
   work, exact IDs, lifecycle, frame recovery and out-of-budget termination.
-  Apply BL-110/111/159/160/161/166/171/236/239/352 to the enabled legacy route
-  and exercise the separate stateless test candidate. Compare accepted
+  BL-377 acceptance applied BL-110/111/159/160/161/166/171/236/239/352 to the
+  enabled legacy route and exercised the separate stateless test candidate.
+  The current qualified routes are recorded in the protocol matrix. Compare accepted
   descriptive metadata variants and distinguish parse rejection, policy
   denial, observed effects and actual release. Each later owner runs the
   applicable executable checks through its own route before activation.
@@ -480,12 +481,16 @@ keys for each clause. Keep clause identities and ordering stable, deduplicate
 text, and retain every applicable statement. An unbound view fails. A valid
 empty catalog keeps the general scope and authorization clause.
 
-The [entry contract](../protocol.md#server-instructions) and
-[separate byte budgets](efficiency.md#compact-server-instructions) apply to
-the production initialization and the stateless test candidate. Verify exact
+At the BL-216 cutover, the [entry contract](../protocol.md#server-instructions)
+and [separate byte budgets](efficiency.md#compact-server-instructions) applied
+to production initialization and the stateless test candidate. Verify exact
 expected text independently from the projector, including omitted variants,
 protected metadata, result semantics, and existing native authorization.
 Keep the candidate revision behind its current activation policy.
+
+BL-219 subsequently qualified stateless discovery for the direct STDIO
+targets in the [current protocol matrix](../mcp-protocol-matrix.json).
+The same clause and entry-budget acceptance applies on those targets.
 
 Each owner open at the BL-216 cutover or registered later records one
 `BL-216` disposition. A direct, indirect, or validation consumer names
@@ -1774,6 +1779,10 @@ authorized support under their own acceptance.
 
 ## BL-204 conformance binding
 
+This section records the BL-204 snapshot and pre-activation acceptance.
+The [current protocol matrix](../mcp-protocol-matrix.json) records the later
+direct STDIO activation under BL-219.
+
 BL-204 owns test and validation code at the MCP adapter and STDIO boundary.
 It reuses completed BL-200/201/202 output schemas, result contracts and explicit
 annotations, BL-207/208 revision policy and dispatch, the runtime registry,
@@ -1818,6 +1827,11 @@ Independent terminal review is required before closure.
 ## MCP `ping` receiver for `2025-11-25`
 
 Backlog applicability: BL-371.
+
+This section records the BL-371 acceptance at its delivery point. BL-219
+subsequently qualified the modern revision for the direct STDIO targets in
+the [current protocol matrix](../mcp-protocol-matrix.json). The ping handler
+remains scoped to `2025-11-25`.
 
 **Role and authority.** BL-371 is a revision-specific MCP-adapter implementation
 owner, separate from the BL-204 conformance/snapshot candidate.
@@ -1967,6 +1981,83 @@ Acceptance requires positive, negative and boundary tests and mutations for
 framing, bytes, semantics, registration, result variants, applicability and
 budget parity, followed by the applicable native quality chain and independent
 review. This contract remains in force after BL-205 closes.
+
+## Effective view identity and revision activation
+
+BL-219 and BL-256 reuse the BL-103/110 immutable composition, BL-216
+instruction projection, BL-239 scope binding, and BL-204/212 revision
+evidence. Retrofit the existing registry, STDIO adapters, profile activation
+gate, and wire fixtures in place.
+
+Compute each SHA-256 identity once for a validated projection, using a
+versioned serialization of its ordered effective content and exact MCP
+revision. Catalog identity includes public definitions and admitted
+operation variants. Instruction identity includes the emitted text. Keep
+private context and lifecycle bindings in the registry lookup. A request
+must acquire its current trusted binding before any view lookup or dispatch.
+An immutable route-set identity is its generation. Replace affected route
+sets and collections together on effective changes, and reject requests
+whose old binding cannot produce an admitted view. Keep the existing finite
+composition set and leave unrelated resource, task and result lifetimes
+independent. Dynamic consumers own the change source and publication.
+
+Qualification for positive wire caching is specific to the validated
+immutable direct STDIO composition. Modern catalog and discover results
+offer a private 24-hour freshness hint for qualified views and zero for
+other views. Legacy results keep their existing wire schema. Client
+freshness, server reuse and revocation are independent. Diagnostics may
+format an approved identity as `sha256:` and 64 hexadecimal digits. Current
+authorization still governs disclosure and every invocation.
+
+Validate actual complete list and entry projections through the existing
+count, catalog fields, decoded instructions and framed byte gates before
+publication. Preserve distinct read and write bindings and report exact
+revision, platform and transport qualification. Future transports, optional
+compositions and provider combinations require their own measured evidence.
+
+## Final Tasks compatibility and bounded execution
+
+BL-209 and BL-211 reuse BL-236 typed declarations and admission, BL-239
+principal-bound state, BL-213 bounded results and the exact revision router.
+Keep current operations synchronous. The zero-value strategy is
+`SYNC_ONLY`. Later qualified operations prefer `ASYNC_OPTIONAL`. They may
+return a task only when the final Tasks extension is available on the exact
+revision and route and the client advertises it. They may execute
+synchronously only when the same authorized operation fits the bounded
+synchronous contract. Reserve `ASYNC_REQUIRED` for explicitly qualified
+operations whose semantics require a task. Decide capability and safe
+execution before effects. Denials, cancellation, timeouts and uncertain
+effects never initiate a second execution.
+
+Use the final [MCP Tasks extension](https://modelcontextprotocol.io/seps/2663-tasks-extension)
+with `2026-07-28`. Unsupported Tasks methods retain normal method denial
+while the extension is inactive. BL-210 owns the first implementation and
+interoperability evidence. Require durable creation before the handle is
+returned, a complete `tasks/get` polling path with terminal result or
+error, cooperative cancellation, expiry, authorization on each action and
+bounded release. `tasks/update` is subject to the same route and authority
+checks when an operation admits task input. Task retention and polling
+intervals are separate from discovery freshness. Task notifications remain
+a later decision after the polling contract is operational and measured.
+
+## BL-400 Task Notification Analysis
+
+This release-unassigned owner evaluates incremental notification delivery
+after BL-209, BL-211 and BL-210 close and the polling path is independently
+operational. Use BL-224 host/transport lifecycle, BL-239 retained state and
+the applicable BL-241 integration and qualified transport/client evidence.
+An HTTP assessment depends on BL-370 for its real route.
+
+Compare the delivered polling baseline with the optional final extension
+subscription for each candidate route. Measure CPU, memory, network,
+messages, token estimates and duplicate payloads. Validate disconnect,
+reconnect, resubscription, duplicate delivery, cancellation, expiry and
+current authorization at delivery. Record affected shared abstractions,
+implementation cost, client/transport compatibility and a justified
+ADOPT, DEFER or REJECT decision. Any adoption requires a separate approval.
+
+If qualification changes a workflow reference, CI toolchain or job permission,
+apply the [workflow dependency policy](../workflow-pinning.md) in that change.
 
 <a id="bl-215-catalog-and-entry-budget-binding"></a>
 
@@ -2842,6 +2933,9 @@ documentation checks cover the same original archives and five-asset inventory.
 The authorization schema and exact action bind the publication class. Legacy
 actions retain their prerelease scope. A regular Latest release requires the
 new explicit action and a version without a SemVer prerelease identifier.
+Apply the [release lifecycle](../prerelease-publication.md#release-lifecycle)
+to new publication attempts. Preserve historical authorization and
+reconciliation evidence with the applicable original acceptance.
 Check class, title and Latest by provider readback. Bind continuations to the
 original manifest, its class and an independently approved empty draft. Keep
 the run-history and one-shot guards, workflow identity and permissions. Review
@@ -3024,7 +3118,7 @@ implementation, and independent review of the later implementation.
 
 The publisher retrofit, selected-platform verification, required independent
 technical review and actual historical v0.3.0 normalization are accepted. BL-364
-is Completed: the current public release has four unchanged original archives
+is Completed. The normalized v0.3.0 release has four unchanged original archives
 and shared SHA256SUMS, with independently verified asset identities/digests and
 user-confirmed public-download hash parity. The original 40-asset publication
 remains true history. The later, explicitly approved cumulative notes contain
@@ -3060,6 +3154,8 @@ effective catalog and invocation validation, and BL-352 discovery coverage.
 Use BL-159/160/161/166/171/236/239 controls and executable evidence wherever
 applicable. New tool, backend and runtime-mode owners extend that shared lane
 and retain their own feature and support acceptance.
+Consume the completed BL-219, BL-256, BL-209 and BL-211 protocol and effective
+profile contracts through the [direct STDIO matrix](../mcp-protocol-matrix.json).
 
 **Native CI and retrofit.** Establish regular native Windows x64, Windows
 ARM64, Linux x64 and Linux ARM64 CI on GitHub-hosted runners. Verify the
@@ -3076,6 +3172,15 @@ for each target. Preserve applicable resource and performance gates. Distinguish
 missing evidence, unexecuted or inapplicable checks and failures. Missing
 mandatory evidence blocks acceptance.
 
+Each native Windows and Linux AMD64 or ARM64 lane runs the shared product
+checks once and executes the matrix-selected direct STDIO revision and
+profile cases on the actual compiled program. Compare the production router
+policy with the expected matrix. Verify exact entry negotiation, effective
+catalog and access, server identity, cache and revision-specific contracts,
+and denial without side effects. Keep applicable native race, security and
+filesystem gates. Distinct architecture coverage records satisfy the same
+absolute floors. AMD64 regression comparisons retain their accepted baselines.
+
 **Native release retrofit.** Extend the existing candidate and release
 orchestration and archive verifier consumers. Address the current Linux
 ARM64 archive CLI skip so the release path obtains explicit native CLI
@@ -3089,12 +3194,26 @@ maintainability. On matching native hosts, verify the artifacts intended for
 release and bind evidence to version, source commit, host and target
 platforms, and artifact identity. Publish only the already verified original
 bytes under the existing explicit authorization boundary.
+Run the same matrix cases on each original candidate archive, with separate
+read and write fixtures. Bind the execution records to the matrix bytes, source
+commit, run and attempt, native runner and Go pin, archive SHA-256, protocol,
+profile, transport and observed result. The aggregate requires every expected
+case exactly once and rejects skipped or mismatched records. Retain the native
+archive, common CI and per-case durations in release qualification evidence.
 
 **Audit, catalog and security.** Preserve existing audit, effective catalog,
 discovery, authorization and security behavior and their regression gates.
 Verify applicable allow/deny, native-effect, disclosure, retained-state and
 audit cases through the real routes. The common validation retrofit grants
 no rights and introduces no productive operation or tool variant.
+
+On both native ARM64 targets, retain BL-377 strict framing, malformed Unicode,
+no-dispatch and exact-frame regressions and BL-378 completion, finalization,
+fault and audit regressions. Use the existing BL-380 diagnostic filesystem
+fixture and preserve BL-216 instruction semantics and bounds. The BL-350
+archive gates verify the exact embedded skill and its supported management
+behavior. BL-317 and BL-323 require executing host and workload identity for
+native evidence and measured comparisons.
 
 **Consumers and closure.** BL-242 reuses the platform lane for shipped modes
 and BL-263 consumes the release-bound evidence. BL-369 can aggregate the
@@ -3121,6 +3240,41 @@ BL-249/250/320/329 retain architecture-bound benchmark evidence. BL-253/254/258
 extend the existing lifecycle, race and response gates. BL-383/395/397 consume
 the exact native archives for distribution, clean install and registered
 client launch where their respective owners activate those routes.
+
+BL-384 extends the existing workflow policy to native ARM64 PowerShell
+packages and the shared native archive workflow. Product CI and the release
+lifecycle consume the same native lanes. Coverage reuses the bounded measurement
+and reporting phases. Compare each AMD64 lane with its accepted native baseline
+and apply the existing total and package floors to each ARM64 lane.
+
+## BL-172 Workflow dependency policy
+
+The [workflow dependency policy](../workflow-pinning.md) binds every active
+workflow to reviewed references and its executed configuration. Apply it to
+the current CI, metadata, candidate, release and manual prerelease workflows.
+Preserve the exact publication job's token scope and the existing candidate
+trust, artifact and post-publication security checks.
+
+Run positive and negative policy tests in local validation and require the
+exact-head project-quality gate in hosted CI. Validate the complete Candidate
+matrix on Windows and native Linux AMD64. Preserve the active STDIO revisions,
+snapshots, effective catalog and instruction budgets, documentation checks and
+the TDQS lock. The YAML parser is a vendored test dependency.
+
+Use the [coverage budget and resume contract](../testing.md#coverage-time-budgets-and-resume)
+for the native coverage gate in the existing validation runner. Measure with
+bounded package and suite budgets, seal the verified native measurement before
+reporting, and resume through the existing candidate evidence path. Require the
+compiled layout, coverage floors, baseline ratchet and digest-bound MCP log in
+the final result. BL-384 can reuse this path at integration for its separately
+qualified lanes.
+
+BL-384 and subsequent workflow owners carry forward the policy and qualify new
+dependencies and exceptions in their own scope. In particular, apply it to
+attestation inputs and permissions under BL-367 and to later release,
+benchmark, provider or qualification work when those owners change covered
+CI dependencies. BL-400 may consume this policy without an implementation
+prerequisite for the notification analysis.
 
 ## BL-262 task binding
 

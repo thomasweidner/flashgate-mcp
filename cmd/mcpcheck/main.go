@@ -236,7 +236,7 @@ var nativeSubtests = map[string]string{
 	"TestToolsListWireOutputSchemasAndPayloadSizes": "read write",
 }
 
-const nativeSubtestSourceSHA256 = "9dbd6548a6e74540d118bb1fa1db73b97a4f7c2bace317ed82ea2262929b07d1"
+const nativeSubtestSourceSHA256 = "3229aa94121c7d4df387ce2bf8998f2458aea31a3838bc9c3f94b60702472f4b"
 
 const nativeInventoryHelpersFile = "cmd/mcpcheck/native-inventory-helpers.json"
 

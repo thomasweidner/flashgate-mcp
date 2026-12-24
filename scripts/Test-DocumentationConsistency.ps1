@@ -73,12 +73,12 @@ function Test-McpActivationContract {
     )
 
     $expected = [ordered]@{
-        'Advertised revision' = '`2025-11-25`'
-        'Candidate revision'  = '`2026-07-28`'
-        'Candidate exposure'  = 'disabled and unadvertised'
+        'Advertised revisions' = '`2025-11-25`, `2026-07-28`'
+        'Transport'            = 'direct STDIO'
+        'Tasks extension'      = 'disabled and unadvertised'
         Conformance           = 'exact revision'
         'Schema dialect'      = 'JSON Schema Draft 2020-12'
-        'Catalog fingerprint' = 'deterministic and bound to effective policy'
+        'Catalog fingerprint' = 'deterministic effective content and exact revision'
         'Cache scope'         = 'private unless proven principal/profile-independent'
         Security              = 'client metadata and cache hints grant no authority'
         'Public activation'   = 'all prerequisites and explicit matrix entry'
@@ -129,16 +129,16 @@ function Test-McpActivationContract {
 
     $ownerId = $expected['Activation owner']
     $ownerRows = [regex]::Matches($BacklogText, '(?m)^\| ' + $ownerId + ' \| (?<Status>[^|\r\n]+) \| [^|\r\n]+ \| (?<Acceptance>[^\r\n]+)')
-    if ($ownerRows.Count -ne 1 -or $ownerRows[0].Groups['Status'].Value -cnotin @('**Planned**', '**In Progress**', '**Blocked**')) {
-        $findings.Add(('Exactly one open canonical MCP activation owner is required: {0}' -f $ownerId))
+    if ($ownerRows.Count -ne 1 -or $ownerRows[0].Groups['Status'].Value -cnotin @('**In Progress**', 'Completed')) {
+        $findings.Add(('Exactly one canonical MCP activation owner is required: {0}' -f $ownerId))
     }
     else {
         $acceptance = $ownerRows[0].Groups['Acceptance'].Value
-        if (-not $acceptance.Contains('exact-revision/profile/config fingerprint') -or
+        if (-not $acceptance.Contains('exact-revision effective-content fingerprints') -or
             -not $acceptance.Contains('`2026-07-28`') -or
             -not $acceptance.Contains('`ttlMs`/`cacheScope`') -or
             -not $acceptance.Contains('default to non-shared/private caching unless the complete result is proven principal/profile-independent') -or
-            -not $acceptance.Contains('Bind cache and fingerprint identity to the full effective policy')) {
+            -not $acceptance.Contains('Bind private cache validity to the full effective policy')) {
             $findings.Add(('Canonical MCP activation owner lacks its revision and effective-policy acceptance: {0}' -f $ownerId))
         }
     }
@@ -475,23 +475,32 @@ $protocol = [string]$documents['docs/protocol.md']
 $scope = [string]$documents['docs/planning/release-scope.md']
 $security = [string]$documents['docs/security.md']
 $matrixPath = Join-Path $resolvedRoot 'docs/mcp-protocol-matrix.json'
-$advertised2025Only = $false
+$advertisedDirectStdio = $false
 if (Test-Path -LiteralPath $matrixPath -PathType Leaf) {
     try {
         $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
         $matrixText = $utf8.GetString([System.IO.File]::ReadAllBytes($matrixPath))
         $matrix = ConvertFrom-Json -InputObject $matrixText -AsHashtable -Depth 8 -ErrorAction Stop
         $revisions = @($matrix['revisions'])
-        $advertised2025Only = (
-            $matrix['schemaVersion'] -eq 'flashgate-mcp-protocol-matrix/v1' -and
-            $revisions.Count -eq 1 -and
-            $revisions[0]['protocolVersion'] -eq '2025-11-25' -and
-            $revisions[0]['opening'] -eq 'initialize' -and
-            @($revisions[0]['extensions']).Count -eq 0
+        $revisionNames = @($revisions | ForEach-Object { $_['protocolVersion'] } | Sort-Object -Unique)
+        $invalidRevisions = @($revisions | Where-Object {
+            $targets = @($_['targets'] | ForEach-Object { '{0}/{1}' -f $_['os'], $_['arch'] })
+            $_['protocolVersion'] -cnotmatch '^\d{4}-\d{2}-\d{2}$' -or
+                $_['opening'] -cnotin @('initialize', 'server/discover') -or
+                $targets.Count -eq 0 -or @($targets | Sort-Object -Unique).Count -ne $targets.Count -or
+                @($targets | Where-Object { $_ -cnotmatch '^[a-z0-9]+/[a-z0-9]+$' }).Count -ne 0 -or
+                $null -eq $_['extensions'] -or @($_['extensions']).Count -ne 0 -or
+                @($_['transports']).Count -ne 1 -or $_['transports'][0] -cne 'stdio' -or
+                @($_['effectiveProfiles']).Count -eq 0 -or
+                @($_['effectiveProfiles'] | Sort-Object -Unique).Count -ne @($_['effectiveProfiles']).Count
+        })
+        $advertisedDirectStdio = (
+            $matrix['schemaVersion'] -ceq 'flashgate-mcp-protocol-matrix/v2' -and
+            $revisions.Count -gt 0 -and $revisionNames.Count -eq $revisions.Count -and $invalidRevisions.Count -eq 0
         )
     }
     catch {
-        $advertised2025Only = $false
+        $advertisedDirectStdio = $false
     }
 }
 $publicMcpDocuments = [string[]]@(
@@ -528,12 +537,12 @@ $mcpActivationFixtures = @(
     @{ Id = 'NO-CONFORMANCE'; Document = $protocol.Replace('| Conformance | exact revision |', ''); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Conformance' }
     @{ Id = 'WRONG-SCHEMA'; Document = $protocol.Replace('JSON Schema Draft 2020-12 |', 'JSON Schema Draft 7 |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Schema dialect' }
     @{ Id = 'SHARED-CACHE'; Document = $protocol.Replace('private unless proven principal/profile-independent |', 'shared |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Cache scope' }
-    @{ Id = 'WRONG-REVISION'; Document = $protocol.Replace('| Candidate revision | `2026-07-28` |', '| Candidate revision | `2025-11-25` |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Candidate revision' }
-    @{ Id = 'CANDIDATE-EXPOSED'; Document = $protocol.Replace('disabled and unadvertised |', 'enabled and advertised |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Candidate exposure' }
+    @{ Id = 'WRONG-REVISION'; Document = $protocol.Replace('| Advertised revisions | `2025-11-25`, `2026-07-28` |', '| Advertised revisions | `2025-11-25` |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Advertised revisions' }
+    @{ Id = 'TASKS-EXPOSED'; Document = $protocol.Replace('disabled and unadvertised |', 'enabled and advertised |'); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Tasks extension' }
     @{ Id = 'NO-OWNER'; Document = $protocol.Replace('| Activation owner | BL-219 |', ''); Backlog = $backlog; Detail = 'Missing or incorrect MCP activation condition: Activation owner' }
-    @{ Id = 'CLOSED-OWNER'; Document = $protocol; Backlog = [regex]::Replace($backlog, '(?m)^\| BL-219 \| \*\*Planned\*\*', '| BL-219 | Completed'); Detail = 'Exactly one open canonical MCP activation owner is required: BL-219' }
-    @{ Id = 'DUPLICATE-OWNER'; Document = $protocol; Backlog = ($backlog + "`n" + '| BL-219 | **Planned** | Duplicate owner | Fixture |'); Detail = 'Exactly one open canonical MCP activation owner is required: BL-219' }
-    @{ Id = 'NO-OWNER-ACCEPTANCE'; Document = $protocol; Backlog = $backlog.Replace('Bind cache and fingerprint identity to the full effective policy', 'Keep separate notes'); Detail = 'Canonical MCP activation owner lacks its revision and effective-policy acceptance: BL-219' }
+    @{ Id = 'UNACCEPTED-OWNER'; Document = $protocol; Backlog = [regex]::Replace($backlog, '(?m)^\| BL-219 \| (?:\*\*In Progress\*\*|Completed)', '| BL-219 | **Planned**'); Detail = 'Exactly one canonical MCP activation owner is required: BL-219' }
+    @{ Id = 'DUPLICATE-OWNER'; Document = $protocol; Backlog = ($backlog + "`n" + '| BL-219 | **Planned** | Duplicate owner | Fixture |'); Detail = 'Exactly one canonical MCP activation owner is required: BL-219' }
+    @{ Id = 'NO-OWNER-ACCEPTANCE'; Document = $protocol; Backlog = $backlog.Replace('Bind private cache validity to the full effective policy', 'Keep separate notes'); Detail = 'Canonical MCP activation owner lacks its revision and effective-policy acceptance: BL-219' }
     @{
         Id       = 'FENCED-CONTRACT'
         Document = ('~~~~markdown' + "`n" + $protocol + "`n" + '~~~~')
@@ -559,20 +568,17 @@ Add-Check -Id 'CURRENT-AND-V1-SCOPE-PARITY' -Passed (
     $readme.Contains('Version 1.0 extends that foundation') -and
     $architecture.Contains('Its current implementation provides root-confined filesystem access') -and
     $identity.Contains('Today it provides secure, root-confined filesystem access') -and
-    $scope.Contains('stateless adapter is implemented as a compiled-in candidate') -and
+    $scope.Contains('Production direct STDIO supports both exact revisions') -and
     $scope.Contains('The Version 1.0 release matrix targets both exact')
-) -Message 'Current filesystem implementation and the Version 1.0 candidate/activation distinction agree.'
+) -Message 'Current filesystem implementation and the Version 1.0 protocol scope agree.'
 Add-Check -Id 'MCP-REVISION-PARITY' -Passed (
-    $advertised2025Only -and
+    $advertisedDirectStdio -and
     $obsoleteMcpClaims.Count -eq 0 -and
-    $architecture.Contains('The production policy enables and advertises only `2025-11-25`') -and
-    $architecture.Contains('`2026-07-28` stateless adapter is compiled in') -and
+    $architecture.Contains('The production policy supports both exact revisions for direct STDIO') -and
     $protocol.Contains('canonical list of currently advertised revisions') -and
-    $protocol.Contains('adapter is compiled in and tested with an injected internal support policy') -and
-    $protocol.Contains('remains disabled by the production policy and absent from the matrix until') -and
-    $protocol.Contains('advertises MCP revision `2025-11-25`') -and
-    $scope.Contains('Public activation remains dependent on')
-) -Message ('Implemented candidate and sole advertised 2025 revision remain distinct; ObsoleteClaimDocumentCount={0}; MatrixParity={1}.' -f $obsoleteMcpClaims.Count, $advertised2025Only)
+    $protocol.Contains('Private 24-hour freshness') -and
+    $scope.Contains('BL-263 verifies support claims for the release bytes being shipped')
+) -Message ('Direct STDIO revision support agrees with the published matrix. ObsoleteClaimDocumentCount={0}. MatrixParity={1}.' -f $obsoleteMcpClaims.Count, $advertisedDirectStdio)
 
 $storagePlan = [string]$documents['docs/planning/tool-adapters.md']
 $storageNames = [string[]]@(
@@ -593,7 +599,8 @@ Add-Check -Id 'STORAGE-PLANNING-TERMINOLOGY' -Passed (
 
 Add-Check -Id 'CI-PRODUCT-GATES' -Passed (
     $ci.Contains('go vet ./...') -and
-    $ci.Contains('Test-GoCoverage.ps1') -and
+    $ci.Contains('scripts/check-coverage-baseline.py --pwsh') -and
+    $ci.Contains('--minimum-coverage 95 --minimum-package-coverage 90') -and
     $ci.Contains('golangci-lint run') -and
     $ci.Contains('go build')
 ) -Message 'Go vet, coverage, lint, and build remain active.'

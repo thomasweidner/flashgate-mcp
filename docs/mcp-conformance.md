@@ -1,10 +1,9 @@
 # MCP conformance validation
 
-Native Go tests cover production revision `2025-11-25` and the compiled
-`2026-07-28` candidate under an injected test policy, each with `read` and
-`write` profiles. The candidate remains disabled in production. The
-[protocol matrix](protocol.md) and [ADR-013](adr/mcp-compatibility.md) retain
-their existing activation gates.
+Native Go tests cover both exact direct STDIO revisions with `read` and
+`write` profiles. The [protocol matrix](protocol.md) records platform
+activation. The [ADR](adr/mcp-compatibility.md) records the compatibility
+boundary for additional platforms and transports.
 
 ## Run and report
 
@@ -185,7 +184,7 @@ These are FlashGate tests. Official suite results are tracked separately.
 The same gate checks [catalog and entry budgets](planning/efficiency.md#tool-catalog-and-initialization-budgets)
 on captured executable responses. It reports catalog text and schema costs
 and checks instruction presence and size separately from each complete frame.
-The initialize and candidate discovery fixtures bind the exact
+The initialize and stateless discovery fixtures bind the exact
 [profile instructions](protocol.md#server-instructions) to their admitted
 catalog and measure decoded text, encoded result and LF framing independently.
 
@@ -196,8 +195,8 @@ semantic references and wire budget binding when a result or path changes.
 
 The real parser, STDIO transport, router and serializers process requests.
 Child-process tests also run real startup/environment loading under both
-profiles, enforce protocol-only stdout, verify write authorization and reject
-production candidate requests. No candidate CLI/environment switch is added.
+profiles, enforce protocol-only stdout, verify write authorization and
+exercise the modern revision on its qualified targets.
 
 Native contracts cover negotiation, notifications, unknown methods, malformed
 envelopes, strict arguments, result/error shape, traversal and read-only denial.
@@ -205,9 +204,9 @@ BL-371 adds native `2025-11-25` ping tests for exact empty results, request IDs,
 optional metadata, invalid parameters, message limits, both tool profiles and
 tool-registry independence. The injected `2026-07-28` policy rejects the method
 even when the handler is registered.
-Candidate tests cover `server/discover`, calls before discovery, per-request
-metadata, `UnsupportedProtocolVersion`, `serverInfo`, `resultType`, conservative
-`ttlMs:0`/`cacheScope:"private"` hints and cross-revision behavior. Client
+Modern tests cover `server/discover`, calls before discovery, per-request
+metadata, `UnsupportedProtocolVersion`, `serverInfo`, `resultType`, private
+24-hour and zero freshness hints, and cross-revision behavior. Client
 metadata and extensions grant no authorization.
 
 ## Official evaluation and limits
@@ -229,9 +228,10 @@ suite PASS. Full MCP conformance is not claimed.
 
 Absent resources, prompts, completion, Tasks, media, MRTR and HTTP/SSE behavior
 is explicitly classified. The `2025-11-25` ping mapping points to BL-371's native
-STDIO test. Its official HTTP scenario retains `NOT_RUN`. Fingerprints/cache semantics remain BL-219,
-general release reporting BL-369 and HTTP transport BL-370. Snapshot success
-does not activate the candidate or close those owners.
+STDIO test. Its official HTTP scenario retains `NOT_RUN`. BL-219 provides the
+qualified direct STDIO activation, content fingerprints and private cache
+semantics. BL-369 owns general release reporting and BL-370 owns HTTP transport
+qualification. Each support claim requires its applicable evidence.
 
 ## Future support matrix evidence
 

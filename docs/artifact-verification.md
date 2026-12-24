@@ -103,7 +103,9 @@ host verifies the checksum and inventory, runs compact and verbose version
 and help, and exercises default and read-only MCP STDIO with the packaged
 executable. The aggregate binds the actual successful cases to version,
 source commit and time, runner and host, target, toolchain, run and attempt,
-and archive SHA-256. Missing, skipped or mismatched evidence fails the
+and archive SHA-256. The aggregate requires the exact archive source checkout,
+reads its committed Go pin, and matches each lane to its native PowerShell
+package and process identity. Missing, skipped or mismatched evidence fails the
 archive gate. The evidence is retained as Actions artifacts. Release
 acceptance and each platform's maturity follow the
 [promotion criteria](adr/product-metadata.md#stable-promotion).

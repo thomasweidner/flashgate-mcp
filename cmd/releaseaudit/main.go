@@ -107,6 +107,8 @@ func main() {
 		err = runLeakContext(os.Args[2:])
 	case "source":
 		err = runSource(os.Args[2:])
+	case "release-audit":
+		err = runReleaseAudit(os.Args[2:])
 	case "security-assess":
 		err = runSecurity(os.Args[2:])
 	case "publication-verify":
@@ -119,6 +121,12 @@ func main() {
 		err = runNormalization(os.Args[2:], "reconcile")
 	case "publication-preflight":
 		err = runPublication(os.Args[2:], "preflight")
+	case "publication-reconcile":
+		err = runPublicationReconcile(os.Args[2:])
+	case "release-pretag":
+		err = runPublication(os.Args[2:], "pretag")
+	case "release-reclassification-preflight":
+		err = runPublication(os.Args[2:], "reclassification")
 	case "publication-inventory":
 		err = runPublicationInventory(os.Args[2:])
 	case "publication-download":

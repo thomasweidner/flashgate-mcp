@@ -102,15 +102,16 @@ func TestPublicationUnitPlan(t *testing.T) {
 }
 
 type publicationMock struct {
-	state     remotePublicationState
-	data      map[int64][]byte
-	writes    int
-	publishes int
-	failWrite int
-	failRead  bool
-	corrupt   bool
-	stable    bool
-	finalFail bool
+	state       remotePublicationState
+	data        map[int64][]byte
+	writes      int
+	publishes   int
+	failWrite   int
+	failRead    bool
+	corrupt     bool
+	stable      bool
+	finalFail   bool
+	publishedAt string
 }
 
 func newPublicationMock(plan publicationPlan) *publicationMock {
@@ -177,6 +178,9 @@ func (m *publicationMock) Publish(_ context.Context, id int64, p publicationPlan
 	}
 	m.state.Release.Draft = false
 	m.state.Release.PublishedAt = "2026-10-25T00:00:00Z"
+	if m.publishedAt != "" {
+		m.state.Release.PublishedAt = m.publishedAt
+	}
 	if p.Authorization.regularLatest() {
 		m.state.LatestID = id
 	}
@@ -304,7 +308,7 @@ func TestPublicationClassificationPayloadAndReadback(t *testing.T) {
 	replaced := &mock.state.Release.Assets[0]
 	mock.data[1000] = mock.data[replaced.ID]
 	replaced.ID = 1000
-	if err := publicationFinalReadback(context.Background(), mock, plan, id, plan.Assets, stagedIDs); err == nil || !strings.Contains(err.Error(), "identity changed") {
+	if _, err := publicationFinalReadbackState(context.Background(), mock, plan, id, plan.Assets, stagedIDs, true); err == nil || !strings.Contains(err.Error(), "identity changed") {
 		t.Fatal("replacement with identical bytes remained acceptable", err)
 	}
 }

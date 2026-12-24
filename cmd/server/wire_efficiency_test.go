@@ -86,12 +86,9 @@ func runServerWireGate(t *testing.T, budgets benchmark.WireBudgets, mutation wir
 	for _, version := range mcpConformanceVersions {
 		for _, profile := range mcpConformanceProfiles {
 			base := benchmark.WireIdentity{
-				Source: benchmark.WireCandidate, Revision: version, Profile: profile,
+				Source: benchmark.WireProduction, Revision: version, Profile: profile,
 				Transport: "stdio-lf", Transfer: string(tools.InlineTransfer),
 				State: string(tools.CompleteResult), Outcome: "success",
-			}
-			if revision.ProductionPolicy().Enabled(version) {
-				base.Source = benchmark.WireProduction
 			}
 			path := base.BudgetPath()
 			if _, ok := budgets.Paths[path]; !ok || usedPaths[path] {
@@ -591,7 +588,7 @@ func captureServerWire(t *testing.T, fixture serverWireCase, mutation wireGateMu
 		request = mcpRequest(id.Route, args, id.Revision)
 	}
 	var observed mcpObservedExecution
-	r := mcpRouter(registry, id.Source == benchmark.WireCandidate)
+	r := mcpRouter(registry, id.Revision == revision.Stateless || id.Fixture == "unsupported-revision" || id.Fixture == "missing-modern-metadata")
 	var wire []byte
 	var err error
 	if legacyOperation {
@@ -742,14 +739,14 @@ func TestMCPConformanceWireEfficiencyGateMutations(t *testing.T) {
 			b.Cases["tools/call/read_file/error/stale"] = b.Cases["tools/call/read_file/error/not_found"]
 		}, wireGateMutation{}},
 		{"missing candidate profile", "missing or duplicate wire path", func(b *benchmark.WireBudgets) {
-			delete(b.Paths, "candidate/2026-07-28/read/stdio-lf")
+			delete(b.Paths, "production/2026-07-28/read/stdio-lf")
 		}, wireGateMutation{}},
 		{"unapproved optional composition", "mismatched revision or effective profile", nil, wireGateMutation{cases: func(rows []serverWireCase) []serverWireCase {
 			rows[0].id.Profile = "write+process+command"
 			return rows
 		}}},
 		{"candidate metadata on zero-revision budget", "revision bytes", func(b *benchmark.WireBudgets) {
-			b.Paths["candidate/2026-07-28/write/stdio-lf"] = benchmark.WirePathBudget{}
+			b.Paths["production/2026-07-28/write/stdio-lf"] = benchmark.WirePathBudget{}
 		}, wireGateMutation{}},
 		{"extra heavy copy", "payload copy trace changed", nil, wireGateMutation{registry: func(r *tools.Registry) (*tools.Registry, error) {
 			tool, _ := r.Get("read_file")

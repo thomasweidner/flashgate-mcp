@@ -109,8 +109,8 @@ if initialize.get("id") != 1:
     raise SystemExit(f"Expected initialize response id 1, got {initialize.get('id')}")
 
 protocol_version = initialize.get("result", {}).get("protocolVersion")
-if not protocol_version:
-    raise SystemExit("Initialize response does not contain protocolVersion")
+if protocol_version != "2025-11-25":
+    raise SystemExit("Initialize response did not negotiate MCP 2025-11-25")
 
 server_name = initialize.get("result", {}).get("serverInfo", {}).get("name")
 if server_name != "flashgate":
@@ -231,4 +231,13 @@ if [[ "$read_only" == "true" ]]; then
       exit 1
     fi
   done
+fi
+
+if [[ -n "${FLASHGATE_MCP_TEST_TARGET:-}" || -n "${FLASHGATE_MCP_TEST_OUTPUT:-}" ]]; then
+  profile=write
+  if [[ "$read_only" == true ]]; then
+    profile=read
+  fi
+  python3 -I -B "$SCRIPT_DIR/mcp-stdio-matrix.py" --binary "$BINARY_PATH" --config "$CONFIG_PATH" \
+    --profile "$profile" --target "${FLASHGATE_MCP_TEST_TARGET:?}" --output "${FLASHGATE_MCP_TEST_OUTPUT:?}"
 fi

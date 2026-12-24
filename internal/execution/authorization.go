@@ -34,6 +34,7 @@ type OperandRequirement struct {
 type Declaration struct {
 	Key           OperationKey
 	Operation     capability.Operation
+	Strategy      Strategy
 	Operands      []OperandRequirement
 	DurableIntent bool
 	Creates       *StateContract
@@ -103,7 +104,8 @@ func BindDeclarations(catalog capability.Catalog, definitions ...Declaration) (*
 	for _, declaration := range definitions {
 		if _, duplicate := declarations.byKey[declaration.Key]; duplicate ||
 			strings.TrimSpace(string(declaration.Key.Name)) == "" ||
-			strings.TrimSpace(string(declaration.Key.Variant)) == "" {
+			strings.TrimSpace(string(declaration.Key.Variant)) == "" ||
+			declaration.Strategy > AsyncRequired {
 			return nil, ErrMismatch
 		}
 		operands := make([]capability.Requirement, len(declaration.Operands))

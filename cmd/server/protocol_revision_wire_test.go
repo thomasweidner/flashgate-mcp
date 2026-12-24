@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thomasweidner/flashgate-mcp/internal/mcp/revision"
 	mcpserver "github.com/thomasweidner/flashgate-mcp/internal/mcp/server"
 	"github.com/thomasweidner/flashgate-mcp/internal/protocol"
 )
@@ -15,7 +16,7 @@ func TestProtocolRevisionWire(t *testing.T) {
 	cases := []struct {
 		name           string
 		request        string
-		methodNotFound bool
+		discoveryProbe bool
 	}{
 		{
 			name:    "supported initialize",
@@ -28,7 +29,7 @@ func TestProtocolRevisionWire(t *testing.T) {
 		{
 			name:           "server discover as first request",
 			request:        `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}`,
-			methodNotFound: true,
+			discoveryProbe: true,
 		},
 	}
 	for _, tc := range cases {
@@ -56,9 +57,13 @@ func TestProtocolRevisionWire(t *testing.T) {
 			if err := json.Unmarshal([]byte(line), &envelope); err != nil || envelope.JSONRPC != "2.0" || envelope.ID != 1 {
 				t.Fatalf("invalid wire envelope: %q: %v", line, err)
 			}
-			if tc.methodNotFound {
-				if envelope.Error == nil || envelope.Error.Code != protocol.ErrMethodNotFound || envelope.Result != nil {
-					t.Fatalf("server/discover must remain unregistered: %s", line)
+			if tc.discoveryProbe {
+				expected := protocol.ErrMethodNotFound
+				if revision.ProductionPolicy().Enabled(revision.Stateless) {
+					expected = protocol.ErrInvalidParams
+				}
+				if envelope.Error == nil || envelope.Error.Code != expected || envelope.Result != nil {
+					t.Fatalf("unbound discovery probe returned the wrong error: %s", line)
 				}
 				return
 			}

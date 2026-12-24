@@ -310,21 +310,21 @@ try {
             )
         )
 
-        $MetadataReport = Invoke-ProcessRequired `
-            -FilePath (Get-Process -Id $PID).Path `
-            -Arguments $MetadataArguments `
-            -WorkingDirectory $RootPath
-
         $NativeArchitecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
         $ProcessArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture
         $NativeMatch = $NativeArchitecture.ToString() -ieq $ExpectedPublicArch -and
             $ProcessArchitecture -eq $NativeArchitecture
-        if ($RequireNativeExecution -and (
-            -not $NativeMatch -or $MetadataReport -notmatch '(?m)^RuntimeExecution\s*:\s*PASS\s*$' -or
-            $MetadataReport -notmatch '(?m)^HelpContract\s*:\s*PASS\s*$'
-        )) {
-            throw 'The archive requires passing native runtime and help verification.'
+        if ($RequireNativeExecution) {
+            if (-not $NativeMatch) {
+                throw 'The archive requires matching native Windows and PowerShell architectures.'
+            }
+            $MetadataArguments += '-RequireNativeExecution'
         }
+
+        $null = Invoke-ProcessRequired `
+            -FilePath (Get-Process -Id $PID).Path `
+            -Arguments $MetadataArguments `
+            -WorkingDirectory $RootPath
 
         if ($NativeMatch) {
             $CompactOutput = @(& $BinaryPath --version 2>&1)

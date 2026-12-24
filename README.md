@@ -8,9 +8,9 @@ Connect a local MCP client to list directories, read text and inspect metadata
 in folders you choose. FlashGate starts with a read-only profile. Writes
 require a writable profile and permission on the configured roots.
 Profiles can [exclude specific tools or operations](docs/configuration.md#restrict-tools-and-operations).
-In the development build, [server instructions](docs/protocol.md#server-instructions)
-guide clients through the operations available to their effective profile.
-The development build also embeds the optional
+Release 0.5.0 provides [server instructions](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/protocol.md#server-instructions)
+that describe the operations available to the client's effective profile.
+It also embeds the optional
 [FlashGate agent skill](docs/client-setup.md#optional-flashgate-agent-skill)
 for explicit offline installation.
 
@@ -34,23 +34,19 @@ under your OS account, needs no interpreter runtime and accepts local STDIO
 connections from compatible MCP clients. Bounded work and compact catalogs and
 responses keep tool calls focused on the data they need.
 
-> **Current public release: v0.4.0**
+> **Latest regular release**
 >
 > [Download](#download-and-verify) ·
-> [Release notes](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0) ·
-> [Release documentation](https://github.com/thomasweidner/flashgate-mcp/tree/v0.4.0/docs)
+> [Latest release and notes](https://github.com/thomasweidner/flashgate-mcp/releases/latest)
 >
 > **Development documentation** includes unreleased changes. Use the
 > documentation for your installed version when configuring FlashGate or
 > calling its tools.
 
-The v0.5.0 archives include this README. Use the
-[v0.5.0 documentation tree](https://github.com/thomasweidner/flashgate-mcp/tree/v0.5.0/docs)
-for the matching client setup and migration guide.
-
 ## Contents
 
 - [Download and verify](#download-and-verify)
+- [Version 0.5.0 downloads](#version-050-downloads)
 - [Quickstart for Windows and Linux](#quickstart-for-windows-and-linux)
 - [Connect your MCP client](#connect-your-mcp-client)
 - [Try your first task](#try-your-first-task)
@@ -62,23 +58,31 @@ for the matching client setup and migration guide.
 
 ## Download and verify
 
-**v0.4.0 is the current public release.** See the
-[release notes](https://github.com/thomasweidner/flashgate-mcp/releases/tag/v0.4.0)
-or [all versions](https://github.com/thomasweidner/flashgate-mcp/releases).
+Open the [latest regular release](https://github.com/thomasweidner/flashgate-mcp/releases/latest)
+or browse [all versions](https://github.com/thomasweidner/flashgate-mcp/releases).
+Download your platform archive and `SHA256SUMS` from the same release. Use
+the README and quickstarts at that release's tag.
+If you opened this page at a release tag, select that version in the release
+list, including its prerelease suffix when present.
+
+## Version 0.5.0 downloads
+
 For v0.3.0, use its [versioned startup guide](https://github.com/thomasweidner/flashgate-mcp/blob/v0.3.0/README.md#basic-usage).
 
 | Platform | Platform status | Download |
 | --- | --- | --- |
-| Windows x64 | Stable | [Windows x64 ZIP](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/flashgate-mcp_0.4.0_windows_x64.zip) |
-| Windows ARM64 | Preview | [Windows ARM64 ZIP](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/flashgate-mcp_0.4.0_windows_arm64.zip) |
-| Linux x64 | Stable | [Linux x64 TAR.GZ](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/flashgate-mcp_0.4.0_linux_x64.tar.gz) |
-| Linux ARM64 | Preview | [Linux ARM64 TAR.GZ](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/flashgate-mcp_0.4.0_linux_arm64.tar.gz) |
+| Windows x64 | Stable | [Windows x64 ZIP](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.5.0/flashgate-mcp_0.5.0_windows_x64.zip) |
+| Windows ARM64 | Preview | [Windows ARM64 ZIP](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.5.0/flashgate-mcp_0.5.0_windows_arm64.zip) |
+| Linux x64 | Stable | [Linux x64 TAR.GZ](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.5.0/flashgate-mcp_0.5.0_linux_x64.tar.gz) |
+| Linux ARM64 | Preview | [Linux ARM64 TAR.GZ](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.5.0/flashgate-mcp_0.5.0_linux_arm64.tar.gz) |
 
-Save your platform archive and [SHA256SUMS](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.4.0/SHA256SUMS)
+Save your platform archive and [SHA256SUMS](https://github.com/thomasweidner/flashgate-mcp/releases/download/v0.5.0/SHA256SUMS)
 from the same release in one directory. Keep both original filenames. GitHub's
-separate **Source code** downloads are for building from source. ARM64
-remains Preview until the first fully qualified release for each platform.
-See the [platform policy](docs/adr/product-metadata.md#target-architectures).
+separate **Source code** downloads are for building from source. The four
+archives are unsigned. The ARM64 preview archives use x64-hosted cross-build
+and static checks. See the [v0.5.0 platform policy](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/adr/product-metadata.md#target-architectures).
+Each ARM64 platform remains Preview until its first fully qualified release.
+See the [platform promotion criteria](docs/adr/product-metadata.md#stable-promotion).
 
 <!-- The release archive-name contract test reads these canonical templates.
 flashgate-mcp_<version>_windows_x64.zip
@@ -108,7 +112,7 @@ does not authenticate its publisher.
 1. Download the matching archive and checksum file.
 2. Verify and extract into a new directory you own, outside the data root.
    Follow the [Windows quickstart](#windows-quickstart) or the [Linux quickstart](#linux-quickstart).
-3. [Configure one small read-only data root](#configure-the-v040-data-root).
+3. [Configure one small read-only data root](#configure-the-v050-data-root).
    For a first test, choose a directory with a short UTF-8 `README.md` file.
 4. [Connect your client](#connect-your-mcp-client) and [list the root](#try-your-first-task).
 
@@ -124,9 +128,9 @@ Use the [Linux block](docs/client-setup.md#linux-verification-and-extraction)
 and continue after `Quickstart checks passed.` Keep the resulting absolute
 `flashgate-mcp` path. The Linux backend needs kernel support for `openat2`
 and a suitable native filesystem. See the
-[v0.4.0 prerequisites](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#prerequisites).
+[client prerequisites](docs/client-setup.md#prerequisites).
 
-### Configure the v0.4.0 data root
+### Configure the v0.5.0 data root
 
 Save this UTF-8 TOML in a trusted configuration file outside the data root.
 Use an existing data directory. On Linux, run `pwd -P` from that directory
@@ -134,14 +138,14 @@ and use its absolute path in the configuration.
 
 ```toml
 [files]
-default_id = "work"
+default_root_id = "work"
 
 [files.work]
 path = 'C:\FlashGateData\ReadOnlyRoot'
 ```
 
-Omitting `profiles.active` selects the read-only profile. The
-[v0.4.0 STDIO launch contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#stdio-launch-contract)
+Omitting `profiles.base_profile_id` selects the read-only profile. The
+[v0.5.0 STDIO launch contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/client-setup.md#stdio-launch-contract)
 describes trusted default paths and the `--config` option.
 
 ## Connect your MCP client
@@ -170,15 +174,15 @@ Look for a `list_directory` call with `{"root_id":"work","path":"."}` and
 check that the result matches the visible contents of your test directory. A
 client may prefix tool names with the server name. The read-only configuration
 exposes five tools. Then ask the client to read the test file using
-`read_file` with these v0.4.0 arguments.
+`read_file` with these v0.5.0 arguments.
 
 ```json
-{"root_id":"work","path":"README.md","maxBytes":4096}
+{"root_id":"work","path":"README.md","max_bytes":4096}
 ```
 
 Compare the returned text with the original file. See the
-[v0.4.0 acceptance checks](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/client-setup.md#acceptance-checks)
-and [read tool contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/docs/tools.md#read_file)
+[v0.5.0 acceptance checks](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/client-setup.md#acceptance-checks)
+and [read tool contract](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/tools.md#read_file)
 for the expected results.
 
 ## Security by design
@@ -205,15 +209,28 @@ for private reporting.
 | Default read profile | `list_directory`, `read_file`, `get_path_info`, `list_roots`, `get_root_info` |
 | Explicit writable profile and root grants | `write_file`, `create_directory`, `delete_path`, `copy_path`, `move_path` |
 
-The public [protocol](docs/protocol.md) exposes MCP `2025-11-25` over direct
-STDIO, with initialization, `ping`, discovery and tool calls. The
-[tool reference](docs/tools.md) covers exact schemas, bounds and errors.
-Direct STDIO uses protected local [structured audit](docs/audit-lifecycle.md)
+Release 0.5.0 supports MCP `2025-11-25` over direct STDIO, with
+initialization, `ping`, discovery and tool calls. MCP `2026-07-28` is disabled
+in that release. The [v0.5.0 tool reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/tools.md)
+covers exact schemas, bounds and errors. Direct STDIO uses protected local
+[structured audit](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/audit-lifecycle.md)
 by default. Version 1.0 extends that foundation with bounded search, managed
 processes, typed command execution and system information. The
 [roadmap](docs/roadmap.md) also tracks planned jobs and local service modes.
 
 ## Documentation and roadmap
+
+### v0.5.0 package
+
+The [verification blocks](docs/client-setup.md#verify-and-extract) use the
+published v0.5.0 filenames. For reference, see the tagged
+[runtime configuration](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/configuration.md),
+[tool reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/tools.md),
+and [migration guide](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/migration.md#public-identifier-cutover).
+The `flashgate-mcp check` command reports local readiness. Use `--json` for
+structured output, `--config <absolute-path>` to select a trusted configuration,
+or `check --active files` to opt in to filesystem probes. See the
+[v0.5.0 diagnostics reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/configuration.md#runtime-diagnostics).
 
 ### v0.4.0 package
 
@@ -223,16 +240,10 @@ and [tool reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/
 
 ### Development branch
 
-This documentation covers the current source, including unreleased changes.
-The [identifier migration guide](docs/migration.md#public-identifier-cutover)
-applies when moving to a build that includes the cutover.
-
-Current development builds can inspect local readiness with the unreleased
-`flashgate-mcp check` command. Add `--json` for structured output or
-`--config <absolute-path>` to select a trusted configuration. The separately
-requested `check --active files` exercise uses test objects in the selected
-configured roots. See [runtime diagnostics](docs/configuration.md#runtime-diagnostics)
-for root selection, execution rights and exit codes.
+The [development protocol matrix](docs/protocol.md#current-implementation)
+defines the supported direct STDIO revisions, platforms and effective profiles
+for the current source on `main`. Published packages retain the support status
+documented for their release.
 
 | Topic | Start here |
 | --- | --- |

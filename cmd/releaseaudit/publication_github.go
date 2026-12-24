@@ -29,6 +29,7 @@ type githubPublication struct {
 	token        string
 	runID        int64
 	api, uploads string
+	readOnly     bool
 }
 
 func newGitHubPublication(a publicationAuthorization, anchor string) (*githubPublication, error) {
@@ -43,6 +44,9 @@ func newGitHubPublication(a publicationAuthorization, anchor string) (*githubPub
 }
 
 func (g *githubPublication) request(ctx context.Context, method, endpoint, accept, contentType string, body io.Reader, size int64) (*http.Response, error) {
+	if method != http.MethodGet && g.readOnly {
+		return nil, errors.New("read-only publication client rejects writes")
+	}
 	// Endpoints are constructed from fixed repository paths and validated IDs.
 	if !strings.HasPrefix(endpoint, g.api+"/") && !strings.HasPrefix(endpoint, g.uploads+"/") {
 		return nil, errors.New("provider endpoint rejected")
@@ -51,7 +55,9 @@ func (g *githubPublication) request(ctx context.Context, method, endpoint, accep
 	if err != nil {
 		return nil, errors.New("provider request invalid")
 	}
-	req.Header.Set("Authorization", "Bearer "+g.token)
+	if g.token != "" {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2026-03-10")
 	req.Header.Set("User-Agent", "flashgate-releaseaudit")

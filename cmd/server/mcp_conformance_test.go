@@ -313,7 +313,7 @@ func mcpEffectiveRegistry(t testing.TB, readOnly bool, maxFileBytes int64, limit
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy := revision.ProductionPolicy()
+	policy := revision.NewPolicy(protocol.ProtocolVersion)
 	if version == revision.Stateless {
 		policy = mcpCandidatePolicy()
 	}
@@ -489,7 +489,8 @@ func mcpCapabilities(raw json.RawMessage) error {
 }
 
 func mcpRevisions(production, discovered []string) error {
-	if !reflect.DeepEqual(production, []string{"2025-11-25"}) || !reflect.DeepEqual(discovered, []string{"2026-07-28"}) {
+	expected := []string{"2025-11-25", "2026-07-28"}
+	if !reflect.DeepEqual(production, revision.ProductionPolicy().Supported()) || !reflect.DeepEqual(discovered, expected) {
 		return fmt.Errorf("revision-specific coverage required: production=%v candidate=%v", production, discovered)
 	}
 	return nil
@@ -670,7 +671,7 @@ func TestMCPConformanceSnapshots(t *testing.T) {
 				mcpCheckRevisionResult(t, discovery, version, version == revision.Stateless)
 				snapshot := canonicalMCP(t, map[string]any{
 					"format": "flashgate-mcp-contract/v1", "revision": version, "profile": profile,
-					"productionRevisions": revision.ProductionPolicy().Supported(),
+					"productionRevisions": revision.DirectSTDIOPolicy("windows", "amd64").Supported(),
 					"definitions":         definitions, "toolsList": list, "entry": discovery, "calls": results,
 					"operationCases": operationCases,
 				})
@@ -736,7 +737,7 @@ func mcpCheckRevisionResult(t *testing.T, result map[string]json.RawMessage, ver
 		t.Fatal("invalid serverInfo")
 	}
 	if cacheable {
-		if string(result["ttlMs"]) != "0" || string(result["cacheScope"]) != `"private"` {
+		if string(result["ttlMs"]) != "86400000" || string(result["cacheScope"]) != `"private"` {
 			t.Fatal("missing conservative revision cache hints")
 		}
 	} else if result["ttlMs"] != nil || result["cacheScope"] != nil {

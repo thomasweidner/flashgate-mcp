@@ -21,6 +21,8 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
+import coverage_validation as coverage_contract
+
 
 SMOKE_BUILD_LINUX = 'build/flashgate-mcp'
 SMOKE_BUILD_WINDOWS = 'build/flashgate-mcp.exe'
@@ -36,7 +38,7 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = '84df84cb698adc0a4a7c3660a25ad024814a22e7d4a8c0dde7a2d1cd53007433'
+CI_WORKFLOW_SHA256 = '38aa3212da473118c2ead6238f9a30fe9417bf71c998e50b2c4128f96d71796a'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
 HOSTED_TARGETS = ('windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64')
 HOSTED_REGRESSION = [f'Regression ({target})' for target in HOSTED_TARGETS]
@@ -47,6 +49,10 @@ HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux
                *HOSTED_REGRESSION, *HOSTED_DIRECTORY, *HOSTED_RACE)
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
 SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
+SMOKE_PROTOCOL_MATRIX = 'docs/mcp-protocol-matrix.json'
+SMOKE_PROTOCOL_RUNNER = 'scripts/mcp-stdio-matrix.py'
+SMOKE_PROTOCOL_SNAPSHOT = re.compile(r'cmd/server/testdata/mcp/\d{4}-\d{2}-\d{2}-[a-z][a-z0-9-]*\.json')
+SMOKE_PROTOCOL_GATES = ('smoke', 'smoke-read')
 LOCAL_EVIDENCE_SCHEMA = 5
 NATIVE_DIRECTORY_GATE = 'native-directory'
 NATIVE_DIRECTORY_REPORT = 'native-directory.md'
@@ -792,7 +798,7 @@ def run_process(root, work, name, argv, env, timeout=1800):
         write(request, {'executable': argv[0], 'arguments': argv[1:], 'directory': str(root),
                         'stdout': str(stdout), 'stderr': str(stderr), 'timeout_ms': int(timeout * 1000)})
         # Reuse the C# Windows process-tree owner, not taskkill/PID discovery.
-        bridge = root / 'scripts/validation-process.ps1'
+        bridge = Path(__file__).with_name('validation-process.ps1')
         child = subprocess.run([shutil.which('pwsh', path=env['PATH']), '-NoProfile', '-NonInteractive',
                                 '-File', str(bridge), '-RequestPath', str(request), '-ResultPath', str(result)],
                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -803,7 +809,7 @@ def run_process(root, work, name, argv, env, timeout=1800):
     else:
         # Reuse the existing Linux session/start-identity owner directly. Its
         # CLI's short fixture budget is independent of this suite budget.
-        spec = importlib.util.spec_from_file_location('bounded_validation', root / 'scripts/bounded-process-runner.py')
+        spec = importlib.util.spec_from_file_location('bounded_validation', Path(__file__).with_name('bounded-process-runner.py'))
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
@@ -960,7 +966,7 @@ def path_scope(name):
             'cmd/server/native_directory_acceptance_test.go', 'cmd/server/resource_wire_test.go',
             'scripts/validation.py', 'scripts/test-validation.py', 'scripts/test.ps1',
             'scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py', 'scripts/coverage-baseline.json',
-            'scripts/test_coverage_baseline.py'):
+            'scripts/test_coverage_baseline.py', 'scripts/coverage_validation.py'):
         return 'validation-infrastructure'
     if name.startswith('cmd/server/testdata/'):
         return 'platform-security'
@@ -1197,7 +1203,7 @@ def native_inventory_inputs(root, current):
 
 
 def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integration_bound=True, source_base=None,
-         inventory_inputs=()):
+         inventory_inputs=(), coverage_budgets=None):
     go, pwsh, lint = (tools[name]['path'] for name in ('go', 'pwsh', 'golangci-lint'))
     ps = [pwsh, '-NoProfile', '-NonInteractive', '-File']
     host = 'windows' if os.name == 'nt' else 'linux'
@@ -1236,6 +1242,11 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
                                      '^TestReleaseAndCandidateArtifactNameParity$', './internal/version'], True)
     if full or validation_change:
         add('runner-regressions', [sys.executable, '-B', 'scripts/test-validation.py'])
+    if full or any(name.startswith('.github/') or name in (
+            'cmd/releaseaudit/workflow_policy_test.go', 'cmd/releaseaudit/workflow_policy_mutation_test.go',
+            'scripts/tdqs-requirements-windows.txt') for name in changed):
+        add('workflow-policy', [go, 'test', '-mod=vendor', '-count=1', '-json',
+                                '-run', '^TestWorkflow(?:DependencyPolicy|Policy.*)$', './cmd/releaseaudit'])
     if shell:
         if os.name == 'nt':
             add('shell', ps + ['scripts/Test-ShellScripts.ps1'])
@@ -1262,7 +1273,8 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
             focused.update('./' + str(PurePosixPath(path).parent) for path, scope in scopes.items()
                            if scope == 'validation-infrastructure' and path.endswith('.go'))
             if any(path in ('scripts/Test-GoCoverage.ps1', 'scripts/check-coverage-baseline.py',
-                            'scripts/coverage-baseline.json', 'scripts/test_coverage_baseline.py') for path in changed):
+                            'scripts/coverage-baseline.json', 'scripts/test_coverage_baseline.py',
+                            'scripts/coverage_validation.py') for path in changed):
                 add('coverage-fixtures', [sys.executable, '-B', 'scripts/test_coverage_baseline.py'])
         if whole_mcpcheck:
             focused.discard('./cmd/mcpcheck')
@@ -1281,11 +1293,23 @@ def plan(mode, changed, root, work, tools, *, scopes=None, packages=None, integr
     if not local_host:
         return steps
     if full:
+        settings = coverage_budgets or {name: limits[0] for name, limits in coverage_contract.BUDGETS.items()}
         coverage = [sys.executable, '-B', 'scripts/check-coverage-baseline.py', '--pwsh', pwsh,
-                    '--platform', host, '--summary', str(work / 'coverage' / host / 'summary.json')]
+                    '--platform', host, '--summary', str(work / 'coverage' / host / 'summary.json'),
+                    coverage_contract.budget_option(coverage_contract.PACKAGE_SECONDS),
+                    str(settings[coverage_contract.PACKAGE_SECONDS])]
+        # Report tuning leaves the measuring command and its binding unchanged.
+        measure = [*coverage, '--phase', 'measure',
+                   coverage_contract.budget_option(coverage_contract.MEASUREMENT_SECONDS),
+                   str(settings[coverage_contract.MEASUREMENT_SECONDS])]
+        add(coverage_contract.MEASUREMENT_GATE, measure, True)
+        steps[-1]['timeout_seconds'] = settings[coverage_contract.MEASUREMENT_SECONDS]
+        coverage.extend(('--phase', 'report', coverage_contract.budget_option(coverage_contract.REPORT_SECONDS),
+                         str(settings[coverage_contract.REPORT_SECONDS])))
         if source_base is not None:
             coverage.extend(('--base-revision', source_base))
         add('coverage', coverage, True)
+        steps[-1]['timeout_seconds'] = settings[coverage_contract.REPORT_SECONDS]
         if os.name != 'nt':
             add('race', [go, 'test', '-race', '-json', './...'], True)
         add('mcp', [go, 'run', '-mod=vendor', './cmd/mcpcheck', '-report', str(work / 'mcp.md'),
@@ -1393,7 +1417,7 @@ def resume_step(step, run):
                    'shell-fixtures': ('-WorkingPath', ''), 'snapshot-fixtures': ('-WorkingPath', '')}
     argv = list(step['argv'])
     paths = [output_args[step['name']]] if step['name'] in output_args else []
-    if step['name'] == 'coverage':
+    if step['name'] in ('coverage', coverage_contract.MEASUREMENT_GATE):
         paths.append(('--summary', f'coverage/{platform.system().lower()}/summary.json'))
     if step['name'] == 'mcp':
         paths.append(('-coverage-evidence', coverage_log(platform.system())))
@@ -1430,6 +1454,7 @@ def capture_coverage_input(run, result, system):
         if (hashlib.sha256(raw).hexdigest() != files[summary]
                 or data.get('status') != 'PASS' or data.get('platform') != system.lower()
                 or data.get('test_log_format') != 'go-test-json'
+                or ('measurement_sha256' in result and data.get('measurement_sha256') != result['measurement_sha256'])
                 or Path(data.get('test_log', '')) != run / name):
             raise Hold('Coverage producer summary does not admit its Go test log')
         with evidence_file(run, root_fd, name) as stream:
@@ -1467,10 +1492,45 @@ def admit_coverage(run, result, system):
     return row
 
 
+def admit_coverage_measurement(run, measurement, system, root_fd):
+    gate = coverage_contract.MEASUREMENT_GATE
+    if measurement is None or measurement.get('name') != gate or not successful_result(measurement):
+        raise Hold('Coverage report requires a successfully completed Go measurement')
+    record_name = coverage_contract.coverage_path(system, coverage_contract.MEASUREMENT_RECORD)
+    with evidence_file(run, root_fd, record_name) as stream:
+        raw = stream.read()
+    files = dict(measurement['artifacts'])
+    if hashlib.sha256(raw).hexdigest() != files.get(record_name):
+        raise Hold('Coverage measurement record changed')
+    record = parse_json_object(raw.decode('utf-8'))
+    inputs = record.get('inputs')
+    if (record.get('schema') != coverage_contract.MEASUREMENT_SCHEMA or record.get('platform') != system.lower()
+            or type(record.get('go_exit_code')) is not int or record['go_exit_code'] != 0
+            or not isinstance(inputs, dict) or set(inputs) != {'source_revision', 'sha256'}
+            or not re.fullmatch('[0-9a-f]{40}', str(inputs['source_revision']))
+            or not re.fullmatch('[0-9a-f]{64}', str(inputs['sha256']))
+            or set(record.get('artifacts', {})) != set(coverage_contract.MEASUREMENT_FILES)):
+        raise Hold('Coverage measurement record is incomplete')
+    for leaf, expected in record['artifacts'].items():
+        name = coverage_contract.coverage_path(system, leaf)
+        with evidence_file(run, root_fd, name) as stream:
+            observed = {'bytes': os.fstat(stream.fileno()).st_size,
+                        'sha256': hashlib.file_digest(stream, 'sha256').hexdigest()}
+        if observed != expected or observed['sha256'] != files.get(name):
+            raise Hold('Coverage measurement artifact changed: ' + leaf)
+    return files[record_name]
+
+
 def verify_coverage_link(proof, base, root_fd):
+    rows = {row['name']: row for row in proof['results'] if successful_result(row)}
+    gate = coverage_contract.MEASUREMENT_GATE
+    if any(step['name'] == gate for step in proof['plan']):
+        measurement = rows.get(gate)
+        bound = admit_coverage_measurement(base, measurement, proof['platform'], root_fd) if measurement else None
+        if 'coverage' in rows and (not bound or rows['coverage'].get('measurement_sha256') != bound):
+            raise Hold('Coverage report is detached from its completed measurement')
     if not uses_coverage(proof['plan']):
         return
-    rows = {row['name']: row for row in proof['results'] if successful_result(row)}
     if 'coverage' not in rows and 'mcp' not in rows:
         return
     coverage = rows.get('coverage')
@@ -1485,7 +1545,7 @@ def verify_coverage_link(proof, base, root_fd):
         raise Hold('MCP evidence is detached from its Coverage producer')
 
 
-def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
+def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA, *, protocol_smoke=False):
     files = {gate + '.stdout', gate + '.stderr'}
     if system == 'Windows':
         files.update((gate + '.request.json', gate + '.process.json'))
@@ -1496,8 +1556,13 @@ def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
     if gate == 'coverage':
         files.update('coverage/' + system.lower() + '/' + name for name in (
             'coverage.html', 'coverage.out', 'coverage.txt', 'product-packages.txt', 'summary.json', 'test.log'))
+    if gate == coverage_contract.MEASUREMENT_GATE:
+        files.update(coverage_contract.coverage_path(system, name)
+                     for name in (*coverage_contract.MEASUREMENT_FILES, coverage_contract.MEASUREMENT_RECORD))
     if gate == 'build' and schema >= 2:
         files.add('smoke-checkout/' + (SMOKE_BUILD_WINDOWS if system == 'Windows' else SMOKE_BUILD_LINUX))
+    if protocol_smoke and gate in SMOKE_PROTOCOL_GATES:
+        files.add(gate + '.mcp.json')
     if gate == 'native-linux':
         files.update(('native-evidence/summary.json', 'native-evidence/native-context.json',
                       'native.request.json', 'snapshot.request.json', 'snapshot.result.json',
@@ -1505,8 +1570,8 @@ def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
     return files
 
 
-def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA):
-    required = required_gate_files(gate, system, schema)
+def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA, *, protocol_smoke=False):
+    required = required_gate_files(gate, system, schema, protocol_smoke=protocol_smoke)
     files = dict(inventory)
     if not required <= files.keys():
         raise Hold('Missing required gate artifacts: ' + gate)
@@ -1521,7 +1586,10 @@ def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA)
 
 def verify_gate_artifacts(result, proof):
     schema = proof.get('schema', LOCAL_EVIDENCE_SCHEMA)
-    if result.get('artifacts') != gate_artifact_binding(result['name'], proof['platform'], proof['artifacts'], schema):
+    protocol_smoke = any(row[0] == SMOKE_PROTOCOL_RUNNER for row in proof.get('binding', {}).get('sources', []))
+    expected = gate_artifact_binding(result['name'], proof['platform'], proof['artifacts'], schema,
+                                     protocol_smoke=protocol_smoke)
+    if result.get('artifacts') != expected:
         raise Hold('Gate artifact binding differs: ' + result['name'])
 
 
@@ -1555,9 +1623,9 @@ def verify_native_projection(base, root_fd, inventory):
         raise Hold('Native export differs from original summary inventory')
 
 
-def capture_gate_artifacts(run, result, system):
+def capture_gate_artifacts(run, result, system, *, protocol_smoke=False):
     gate = result['name']
-    files = required_gate_files(gate, system)
+    files = required_gate_files(gate, system, protocol_smoke=protocol_smoke)
     with source_boundary(run) as root_fd:
         if gate == 'coverage':
             coverage_dir = ('coverage', system.lower())
@@ -1583,7 +1651,7 @@ def capture_gate_artifacts(run, result, system):
             verify_native_projection(run, root_fd, inventory)
     if not all(row in inventory for row in result['artifacts']):
         raise Hold('Process artifacts changed after gate completion: ' + gate)
-    return gate_artifact_binding(gate, system, inventory)
+    return gate_artifact_binding(gate, system, inventory, protocol_smoke=protocol_smoke)
 
 
 def verify_resume_origins(proof, base, root_fd):
@@ -1746,6 +1814,10 @@ def resume_results(path, expected, root, work, run, current, steps, base_commit,
                 if name in reused:
                     del reused[name]
                     invalidated[name] = 'build and smoke must be reused together'
+        measure = coverage_contract.MEASUREMENT_GATE
+        if measure in new_steps and 'coverage' in reused and measure not in reused:
+            del reused['coverage']
+            invalidated['coverage'] = 'Coverage report needs a valid native measurement'
         if uses_coverage(steps) and 'mcp' in reused and 'coverage' not in reused:
             del reused['mcp']
             invalidated['mcp'] = 'MCP needs a valid Coverage producer'
@@ -1820,6 +1892,36 @@ def artifact_inventory(work):
         return evidence_inventory(work, root_fd)
 
 
+def checkpoint_coverage(run, context, steps, results, scopes, phase):
+    """Seal the completed measurement with the ordinary candidate resume format."""
+    snapshot = run.parent / ('validation-' + uuid.uuid4().hex[:12])
+    snapshot.mkdir()
+    with source_boundary(run) as root_fd:
+        inventory = evidence_inventory(run, root_fd)
+        for name, sha256 in inventory:
+            copy_evidence_artifact(run, root_fd, snapshot, name, sha256)
+    def relocate(arg):
+        path = Path(arg)
+        return str(snapshot / path.relative_to(run)) if path.is_relative_to(run) else arg
+    plan = [{**step, 'argv': [relocate(arg) for arg in step['argv']]} for step in steps]
+    return write_validation_summary(snapshot, context, plan, results, inventory, scopes,
+                                    'PARTIAL', True, {}, phase, checkpoint=coverage_contract.MEASUREMENT_GATE)
+
+
+def write_validation_summary(run, context, steps, results, inventory, scopes, status, resumable, invalidated, phase,
+                             *, checkpoint=None):
+    ordering = {step['name']: index for index, step in enumerate(steps)}
+    ordered = sorted(results, key=lambda row: ordering.get(row['name'], len(steps)))
+    proof = {**context, 'run': run.name, 'status': status, 'resumable': resumable,
+             'plan': steps, 'results': ordered, 'artifacts': inventory, 'invalidated': invalidated,
+             'gates': gate_dispositions(steps, scopes, ordered, invalidated, status=status, phase=phase)}
+    if checkpoint:
+        proof['checkpoint'] = checkpoint
+    summary = run / 'summary.json'
+    write(summary, proof)
+    return summary
+
+
 def smoke_binary_identity(root):
     name = SMOKE_BUILD_WINDOWS if os.name == 'nt' else SMOKE_BUILD_LINUX
     with source_boundary(root) as root_fd, evidence_file(root, root_fd, name) as binary:
@@ -1835,10 +1937,12 @@ def prepare_smoke_checkout(root, run, current):
     scripts = ['scripts/' + name + suffix for name in SMOKE_SCRIPTS]
     if os.name == 'nt':
         scripts.append('scripts/WindowsConfigFixture.ps1')
-    names = (SMOKE_READ_FIXTURE, *scripts)
+    snapshots = sorted(name for name in expected if SMOKE_PROTOCOL_SNAPSHOT.fullmatch(name))
+    names = (SMOKE_READ_FIXTURE, SMOKE_PROTOCOL_MATRIX, SMOKE_PROTOCOL_RUNNER, *scripts, *snapshots)
     with source_boundary(root) as root_fd:
         for name in names:
             target = scratch.joinpath(*source_parts(name))
+            target.parent.mkdir(parents=True, exist_ok=True)
             with source_file(root, root_fd, name) as (source, mode), target.open('xb') as output:
                 shutil.copyfileobj(source, output)
             if expected.get(name) != (digest(target), mode):
@@ -2015,7 +2119,7 @@ def native_config(path):
     return config
 
 
-def prepare_native(root, run, config, env, current, base, deletions, checkpoint=None):
+def prepare_native(root, run, config, env, current, base, deletions, checkpoint=None, coverage_budgets=None):
     request, result = run / 'snapshot.request.json', run / 'snapshot.result.json'
     archive, manifest = run / 'source.tar', run / 'source.manifest.json'
     write(request, {'operation': 'snapshot', 'directory': str(root), 'archive': str(archive), 'manifest': str(manifest)})
@@ -2030,6 +2134,8 @@ def prepare_native(root, run, config, env, current, base, deletions, checkpoint=
         raise Hold('Snapshot files differ from the bound postimage')
     verify_absent(root, deletions)
     task = dict(config)
+    if coverage_budgets is not None:
+        task['coverage_budgets'] = coverage_budgets
     if checkpoint:
         if task.get('source_root', checkpoint['source']) != checkpoint['source']:
             raise Hold('Native checkpoint belongs to a different source root')
@@ -2146,6 +2252,8 @@ def native_stage(path):
     previous_summaries = set(work.glob('validation-*/summary.json'))
     argv = [sys.executable, '-B', str(source / 'scripts/validation.py'), '--mode', 'CANDIDATE',
             '--work-root', str(work)]
+    if 'coverage_budgets' in request:
+        argv.extend(coverage_contract.budget_arguments(request['coverage_budgets']))
     if 'resume' in request:
         checkpoint = request['resume']
         prior = safe_directory(checkpoint['run'])
@@ -2153,7 +2261,8 @@ def native_stage(path):
             raise Hold('Native resume run is not in the bound checkout work root')
         argv += ['--resume', str(prior / 'summary.json'), '--resume-sha256', checkpoint['sha256']]
     result = subprocess.run(argv, cwd=source, env=env, check=False)
-    summaries = list(set(work.glob('validation-*/summary.json')) - previous_summaries)
+    summaries = [path for path in set(work.glob('validation-*/summary.json')) - previous_summaries
+                 if load(path).get('checkpoint') != coverage_contract.MEASUREMENT_GATE]
     if len(summaries) != 1:
         raise Hold('Native candidate summary missing or ambiguous')
     original = summaries[0].read_bytes()
@@ -2207,7 +2316,8 @@ def native_verify(context_path, summary_path, subject):
     integration_bound = integration['state'] == 'PENDING_HOSTED_CI'
     packages = packages_for_plan('CANDIDATE', source, env, current, scopes, integration_bound)
     steps = plan('CANDIDATE', list(scopes), source, run, current['tools'], scopes=scopes,
-                 packages=packages, integration_bound=integration_bound, source_base=subject['source_base'])
+                 packages=packages, integration_bound=integration_bound, source_base=subject['source_base'],
+                 coverage_budgets=subject.get('coverage_budgets'))
     verify_evidence_results(proof, current, steps, scopes=scopes, integration=integration)
     with admitted_summary(run / 'summary.json', subject['summary_sha256']) as (original, _, base, root_fd):
         verify_resume_origins(original, base, root_fd)
@@ -2216,7 +2326,7 @@ def native_verify(context_path, summary_path, subject):
     return 0
 
 
-def check_native_reuse(root, summary, config, env, proof):
+def check_native_reuse(root, summary, config, env, proof, coverage_budgets=None):
     base = Path(summary).absolute().parent / 'native-evidence'
     artifacts = dict(proof['artifacts'])
     with source_boundary(base.parent) as root_fd:
@@ -2233,6 +2343,8 @@ def check_native_reuse(root, summary, config, env, proof):
                'source_hashes': identity([[name, digest] for name, digest, _ in windows['sources']]),
                'git_modes': identity(windows['git_modes']), 'git_blobs': identity(windows['git_blobs']),
                'source_base': proof['source_base'], 'deleted_sources': proof['deleted_sources']}
+    if coverage_budgets is not None:
+        subject['coverage_budgets'] = coverage_budgets
     command = ['C:/Windows/System32/wsl.exe', '--distribution', config['distribution'], '--user', config['user'],
                '--cd', config['task_root'], '--exec', '/usr/bin/python3', '-B',
                wsl_path(root / 'scripts/validation.py'), '--native-verify',
@@ -2350,10 +2462,12 @@ GATE_GROUPS = {
     'shell': ['T01', 'T06'], 'shell-fixtures': ['T04', 'T06'],
     'snapshot-fixtures': ['T04', 'T05', 'T06'],
     'runner-regressions': ['T03', 'T04', 'T05'],
+    'workflow-policy': ['T04', 'T05', 'T12'],
     'mcp-inventory': ['T04', 'T05', 'T07'],
     'focused-tests': ['T03', 'T04', 'T05', 'T06', 'T07'],
     'format': ['T01'], 'vet': ['T01'], 'lint': ['T01'],
     'coverage-fixtures': ['T04', 'T08'], 'coverage': ['T03', 'T04', 'T05', 'T06', 'T07', 'T08'],
+    coverage_contract.MEASUREMENT_GATE: ['T03', 'T04', 'T05', 'T06', 'T08'],
     'race': ['T09'], 'mcp': ['T04', 'T05', 'T07'],
     NATIVE_DIRECTORY_GATE: ['T04', 'T06', 'T10'], 'native-linux': ['T06'],
     **{gate: ['T06', 'T07', 'T11'] for gate in BUILD_SMOKE_GATES},
@@ -2361,10 +2475,12 @@ GATE_GROUPS = {
 HOSTED_GATE_JOBS = {
     'documentation': HOSTED_REGRESSION,
     'documentation-wrapper': ['Project quality (exact PR head)'],
+    'workflow-policy': ['Project quality (exact PR head)'],
     'shell': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
     'shell-fixtures': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
     'lint': ['Lint'], 'focused-tests': HOSTED_REGRESSION,
     'coverage': HOSTED_REGRESSION,
+    coverage_contract.MEASUREMENT_GATE: HOSTED_REGRESSION,
     'runner-regressions': HOSTED_REGRESSION,
     'mcp-inventory': HOSTED_REGRESSION,
     'mcp': HOSTED_REGRESSION,
@@ -2424,7 +2540,9 @@ def main(argv=None):
     parser.add_argument('--resume', help='Retained candidate summary in this task work root')
     parser.add_argument('--resume-sha256', help='Separately retained SHA-256 of the resume summary')
     parser.add_argument('--plan-only', action='store_true')
+    coverage_contract.add_budget_arguments(parser)
     args = parser.parse_args(argv)
+    coverage_budgets = coverage_contract.selected_budgets(args)
     if any(value is not None for value in (args.hosted_readback, args.hosted_readback_sha256,
                                           args.hosted_pr_base, args.hosted_pr_number)):
         if (args.mode != 'PUBLISH' or args.plan_only
@@ -2488,10 +2606,13 @@ def main(argv=None):
     # Bind stable artifact paths to the original run for evidence verification.
     plan_work = Path(args.evidence).resolve().parent if args.evidence else run
     steps = plan(mode, changes, root, plan_work, current['tools'], scopes=scopes, packages=packages,
-                 integration_bound=integration_bound, source_base=source_base, inventory_inputs=inventory_inputs)
+                 integration_bound=integration_bound, source_base=source_base, inventory_inputs=inventory_inputs,
+                 coverage_budgets=coverage_budgets)
     if native_required:
-        steps.append({'name': 'native-linux', 'argv': ['native-config', identity(config) if config else '<required>'],
-                      'heavy': True})
+        native_argv = ['native-config', identity(config) if config else '<required>']
+        if any(coverage_budgets[name] != limits[0] for name, limits in coverage_contract.BUDGETS.items()):
+            native_argv.extend(coverage_contract.budget_arguments(coverage_budgets))
+        steps.append({'name': 'native-linux', 'argv': native_argv, 'heavy': True})
     if args.plan_only:
         reused, invalidated = {}, {}
         if args.resume:
@@ -2511,7 +2632,7 @@ def main(argv=None):
         print(json.dumps(output, indent=2))
         return 0
     if args.evidence:
-        native_probe = (lambda path, proof: check_native_reuse(root, path, config, env, proof)) if config else None
+        native_probe = (lambda path, proof: check_native_reuse(root, path, config, env, proof, coverage_budgets)) if config else None
         summary_identity = verify_evidence(args.evidence, args.evidence_sha256, current, steps,
                                            root=root, native_probe=native_probe, scopes=scopes, integration=integration)
         if args.mode == 'PUBLISH':
@@ -2537,6 +2658,10 @@ def main(argv=None):
         raise Hold('PUBLISH requires candidate evidence; it never launches a test matrix')
     deletions = deleted_sources(root, source_base, current['sources'])
     run.mkdir()
+    system = platform.system()
+    context = {'schema': LOCAL_EVIDENCE_SCHEMA, 'mode': args.mode, 'platform': system, 'binding': current,
+               'binding_sha256': identity(current), 'checkout': str(root), 'source_base': source_base,
+               'deleted_sources': deletions, 'source_hygiene': hygiene, 'scopes': scopes, 'integration': integration}
     results = []
     status = 'FAIL'
     resumable = False
@@ -2548,7 +2673,7 @@ def main(argv=None):
         if args.resume:
             def native_probe(path, proof):
                 try:
-                    check_native_reuse(root, path, config, env, proof)
+                    check_native_reuse(root, path, config, env, proof, coverage_budgets)
                 except Hold:
                     return False
                 return True
@@ -2584,14 +2709,31 @@ def main(argv=None):
                     prepare_smoke_checkout(root, run, current)
                 if name in BUILD_SMOKE_GATES[1:] and smoke_binary_identity(run / 'smoke-checkout') != smoke_hash:
                     raise Hold('Smoke input differs from the completed build')
-                command = (prepare_native(root, run, config, env, current, source_base, deletions, native_checkpoint)
+                command = (prepare_native(root, run, config, env, current, source_base, deletions,
+                                          native_checkpoint, coverage_budgets)
                            if step['name'] == 'native-linux' else step['argv'])
+                if name == 'coverage':
+                    measurement = next((row for row in results if row['name'] == coverage_contract.MEASUREMENT_GATE), None)
+                    with source_boundary(run) as root_fd:
+                        measurement_sha256 = admit_coverage_measurement(run, measurement, system, root_fd)
+                    command = [*command, '--measurement-sha256', measurement_sha256]
                 if name == 'mcp':
                     coverage = next((row for row in results if row['name'] == 'coverage'), None)
                     admitted = admit_coverage(run, coverage, platform.system())
                     command = [*command, *coverage_arguments(admitted)]
-                timeout = {'native-linux': 10800, NATIVE_DIRECTORY_GATE: NATIVE_DIRECTORY_TIMEOUT}.get(name, 1800)
-                result = run_process(root, run, name, command, env, timeout=timeout)
+                timeout = step.get('timeout_seconds',
+                                   {'native-linux': 10800, NATIVE_DIRECTORY_GATE: NATIVE_DIRECTORY_TIMEOUT}.get(name, 1800))
+                gate_env = env
+                if name in SMOKE_PROTOCOL_GATES:
+                    system_name, _, machine, _ = current['os']
+                    architectures = {'amd64': 'amd64', 'x86_64': 'amd64', 'arm64': 'arm64', 'aarch64': 'arm64'}
+                    if machine.lower() not in architectures:
+                        raise Hold('Local native architecture is not in the MCP STDIO smoke contract')
+                    gate_env = dict(env, FLASHGATE_MCP_TEST_TARGET=f'{system_name.lower()}-{architectures[machine.lower()]}',
+                                    FLASHGATE_MCP_TEST_OUTPUT=str(run / (name + '.mcp.json')))
+                result = run_process(root, run, name, command, gate_env, timeout=timeout)
+                if name == 'coverage':
+                    result['measurement_sha256'] = measurement_sha256
                 if name == 'mcp':
                     result['coverage_input'] = admitted
                 if step['name'] == 'native-linux' and result.get('timed_out'):
@@ -2609,14 +2751,32 @@ def main(argv=None):
                     result['smoke_binary_sha256'] = binary_hash
             result['name'] = step['name']
             if args.mode == 'CANDIDATE' and successful_result(result):
-                result['artifacts'] = capture_gate_artifacts(run, result, platform.system())
+                result['artifacts'] = capture_gate_artifacts(run, result, platform.system(),
+                                                             protocol_smoke=name in SMOKE_PROTOCOL_GATES)
                 if name == 'coverage':
                     result['coverage_input'] = capture_coverage_input(run, result, platform.system())
             results.append(result)
+            if name == coverage_contract.MEASUREMENT_GATE and successful_result(result):
+                observed = binding(root, env, check_ignored=check_ignored)
+                if config:
+                    observed['native_config'] = config
+                if observed != current:
+                    raise Hold('Candidate drifted during the native coverage measurement')
+                verify_absent(root, deletions)
+                verify_git_postimage(root, observed, source_base)
+                with source_boundary(run) as root_fd:
+                    admit_coverage_measurement(run, result, system, root_fd)
+                checkpoint = checkpoint_coverage(run, context, steps, results, scopes, args.platform_phase)
+                print(json.dumps({'status': 'CHECKPOINT', 'gate': name,
+                                  'report_path': str(checkpoint), 'sha256': digest(checkpoint)}), flush=True)
             if result['status'] != 'PASS':
                 status = result['status']
                 if name == 'native-linux':
                     resumable = confirmed_native_hold(run, result)
+                elif name == 'coverage' and result.get('timed_out') and result.get('failure_reason') == 'Timeout':
+                    # The bounded owner confirmed termination of the reporting
+                    # phase. Its previously sealed Go measurement can be reused.
+                    resumable = not result.get('output_limit')
                 else:
                     resumable = (status == 'FAIL' and result.get('exit_code') is not None
                                  and not result.get('timed_out')
@@ -2642,31 +2802,23 @@ def main(argv=None):
         status = 'HOLD'
         results.append({'name': 'coordinator', 'status': status, 'error': type(error).__name__ + ': ' + str(error)})
     finally:
-        system = platform.system()
         inventory = artifact_inventory(run)
+        proof = {'schema': LOCAL_EVIDENCE_SCHEMA, 'binding': current, 'plan': steps,
+                 'results': results, 'platform': system, 'artifacts': inventory}
         if args.mode == 'CANDIDATE':
             try:
                 for row in results:
                     if successful_result(row):
-                        verify_gate_artifacts(row, {'platform': system, 'artifacts': inventory})
-                verify_smoke_link({'schema': LOCAL_EVIDENCE_SCHEMA, 'results': results, 'platform': system})
+                        verify_gate_artifacts(row, proof)
+                verify_smoke_link(proof)
                 with source_boundary(run) as root_fd:
-                    verify_coverage_link({'results': results, 'plan': steps, 'platform': system}, run, root_fd)
+                    verify_coverage_link(proof, run, root_fd)
             except Hold as error:
                 status, resumable = 'HOLD', False
                 results.append({'name': 'coordinator', 'status': status, 'error': str(error)})
-        ordering = {step['name']: index for index, step in enumerate(steps)}
-        results.sort(key=lambda row: ordering.get(row['name'], len(steps)))
-        summary = run / 'summary.json'
-        write(summary, {'schema': LOCAL_EVIDENCE_SCHEMA, 'status': status, 'mode': args.mode, 'platform': system, 'run': run.name,
-                        'binding': current, 'plan': steps, 'results': results,
-                        'artifacts': inventory, 'binding_sha256': identity(current),
-                         'checkout': str(root), 'resumable': resumable, 'invalidated': invalidated,
-                        'source_base': source_base, 'deleted_sources': deletions,
-                        'source_hygiene': hygiene,
-                        'scopes': scopes, 'integration': integration,
-                        'gates': gate_dispositions(steps, scopes, results, invalidated,
-                                                                  status=status, phase=args.platform_phase)})
+        context['source_hygiene'] = hygiene
+        summary = write_validation_summary(run, context, steps, results, inventory, scopes, status,
+                                           resumable, invalidated, args.platform_phase)
         print(json.dumps({'status': status, 'report_path': str(summary), 'sha256': digest(summary)}), flush=True)
     return 0 if status == 'PASS' else 2
 

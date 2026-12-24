@@ -1076,24 +1076,24 @@ A heavy telemetry dependency is not required. Optional standard trace-context pr
 
 ### MCP version and extension compatibility
 
-The production policy enables only MCP `2025-11-25`. The compiled `2026-07-28`
-adapter validates each request independently and is tested with an injected
-support policy. It remains disabled and unadvertised. BL-219 owns explicit
-activation and reuses the completed BL-204 and BL-212 baselines. Client metadata,
-extension claims, and cache hints never authorize tools or filesystem access.
-The activation prerequisites are exact-revision conformance, JSON Schema
-validation and the fingerprint and cache-scope contract.
+Direct STDIO supports both exact revisions. The stateless revision validates
+each request independently. BL-219 reuses the completed BL-204 and BL-212
+baselines. Content fingerprints, client metadata, extension claims and cache
+hints confer no authorization. View lookup requires a fresh trusted request
+bound to the admitted immutable composition. Effective policy and backend
+changes require new or independently retained bindings before reuse.
+Private client freshness cannot revoke a previously delivered response.
 
 <!-- mcp-activation-contract:v1 -->
 
 | Activation condition | Required value |
 |---|---|
-| Advertised revision | `2025-11-25` |
-| Candidate revision | `2026-07-28` |
-| Candidate exposure | disabled and unadvertised |
+| Advertised revisions | `2025-11-25`, `2026-07-28` |
+| Transport | direct STDIO |
+| Tasks extension | disabled and unadvertised |
 | Conformance | exact revision |
 | Schema dialect | JSON Schema Draft 2020-12 |
-| Catalog fingerprint | deterministic and bound to effective policy |
+| Catalog fingerprint | deterministic effective content and exact revision |
 | Cache scope | private unless proven principal/profile-independent |
 | Security | client metadata and cache hints grant no authority |
 | Public activation | all prerequisites and explicit matrix entry |
@@ -1273,7 +1273,7 @@ See their [bindings](planning/implementation-contract.md#release-unassigned-secu
 
 Version 1.0 requires:
 
-- pinned/validated workflow strategy;
+- [pinned and validated workflow dependencies](workflow-pinning.md);
 - checksums;
 - SBOM and dependency inventory;
 - build provenance;

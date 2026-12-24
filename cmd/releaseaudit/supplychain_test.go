@@ -215,11 +215,11 @@ func TestSupplyDeterminismAndSPDX(t *testing.T) {
 		t.Fatal("invalid SPDX identity")
 	}
 	packages := sbom["packages"].([]any)
-	if len(packages) != 8 {
+	if len(packages) != 9 {
 		t.Fatal("incomplete source inventory")
 	}
 	ids := map[string]bool{"SPDXRef-DOCUMENT": true}
-	var tomlID string
+	var tomlID, workflowYAMLID string
 	for _, p := range packages {
 		pkg := p.(map[string]any)
 		id := pkg["SPDXID"].(string)
@@ -233,6 +233,12 @@ func TestSupplyDeterminismAndSPDX(t *testing.T) {
 			}
 			tomlID = id
 		}
+		if pkg["name"] == workflowYAMLModule {
+			if pkg["versionInfo"] != workflowYAMLVersion || pkg["licenseDeclared"] != "Apache-2.0 AND MIT" {
+				t.Fatal("incorrect workflow YAML version or license")
+			}
+			workflowYAMLID = id
+		}
 		if strings.HasPrefix(id, "SPDXRef-GoModule") {
 			if _, ok := pkg["checksums"]; ok {
 				t.Fatal("h1 misclassified as archive checksum")
@@ -242,7 +248,7 @@ func TestSupplyDeterminismAndSPDX(t *testing.T) {
 			}
 		}
 	}
-	var runtimeBound bool
+	var runtimeBound, workflowYAMLBound bool
 	for _, r := range sbom["relationships"].([]any) {
 		rel := r.(map[string]any)
 		if !ids[rel["spdxElementId"].(string)] || !ids[rel["relatedSpdxElement"].(string)] {
@@ -252,9 +258,18 @@ func TestSupplyDeterminismAndSPDX(t *testing.T) {
 			rel["relationshipType"] == runtimeDependency {
 			runtimeBound = true
 		}
+		if workflowYAMLID != "" && rel["spdxElementId"] == workflowYAMLID && rel["relatedSpdxElement"] == "SPDXRef-FlashGate" {
+			if rel["relationshipType"] == runtimeDependency {
+				t.Fatal("workflow YAML must not be a runtime dependency")
+			}
+			workflowYAMLBound = workflowYAMLBound || rel["relationshipType"] == testDependency
+		}
 	}
 	if !runtimeBound {
 		t.Fatal("TOML runtime relationship missing")
+	}
+	if !workflowYAMLBound {
+		t.Fatal("workflow YAML test relationship missing")
 	}
 	for _, record := range manifest.Records {
 		data, _ := os.ReadFile(filepath.Join(outputs[0], "provenance-"+record.Platform+"-"+record.Architecture+".json"))
@@ -646,11 +661,19 @@ func TestSupplyModuleConsistency(t *testing.T) {
 	mod, _ := os.ReadFile(filepath.Join(root, "go.mod"))
 	sums, _ := os.ReadFile(filepath.Join(root, "go.sum"))
 	vendor, _ := os.ReadFile(filepath.Join(root, "vendor/modules.txt"))
-	if modules, err := supplyModules(mod, sums, vendor); err != nil || len(modules) != 5 {
+	if modules, err := supplyModules(mod, sums, vendor); err != nil || len(modules) != 6 {
 		t.Fatal("valid inventory rejected", err)
 	}
-	schemaMod := bytes.ReplaceAll(mod, []byte("require "+tomlModule+" "+tomlVersion+"\n"), nil)
-	vendorBeforeTOML, tail, tomlFound := bytes.Cut(vendor, []byte("# "+tomlModule+" "))
+	tomlMod := bytes.ReplaceAll(mod, []byte("require "+workflowYAMLModule+" "+workflowYAMLVersion+"\n"), nil)
+	beforeYAML, yamlTail, yamlFound := bytes.Cut(vendor, []byte("# "+workflowYAMLModule+" "))
+	_, afterYAML, textFound := bytes.Cut(yamlTail, []byte("# "+textModule+" "))
+	tomlVendor := append(bytes.Clone(beforeYAML), []byte("# "+textModule+" ")...)
+	tomlVendor = append(tomlVendor, afterYAML...)
+	if modules, err := supplyModules(tomlMod, sums, tomlVendor); !yamlFound || !textFound || err != nil || len(modules) != 5 {
+		t.Fatal("previous TOML inventory rejected", err)
+	}
+	schemaMod := bytes.ReplaceAll(tomlMod, []byte("require "+tomlModule+" "+tomlVersion+"\n"), nil)
+	vendorBeforeTOML, tail, tomlFound := bytes.Cut(tomlVendor, []byte("# "+tomlModule+" "))
 	_, schemaSuffix, schemaFound := bytes.Cut(tail, []byte("# "+schemaModule+" "))
 	schemaVendor := append(bytes.Clone(vendorBeforeTOML), []byte("# "+schemaModule+" ")...)
 	schemaVendor = append(schemaVendor, schemaSuffix...)

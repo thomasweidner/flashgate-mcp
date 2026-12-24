@@ -35,7 +35,8 @@ platform CI and release-candidate evidence ahead of BL-242 mode validation and
 the BL-263 stable release gate. Windows and Linux ARM64 qualify separately
 under the [platform promotion policy](../adr/product-metadata.md#stable-promotion).
 The owner of each regular release after BL-384 integration verifies the exact
-candidate archive and applicable native product gates per platform. Record the
+candidate archive and applicable native product gates per platform, including
+each direct STDIO revision and profile in the [protocol matrix](../mcp-protocol-matrix.json). Record the
 first qualifying release and independent acceptance for each ARM64 platform
 before its Stable promotion. A fully qualified pre-1.0 release can establish platform maturity while
 BL-263 retains the separate stable Version 1.0 acceptance and publication.
@@ -300,22 +301,20 @@ Payload-heavy content is transmitted once. Small metadata results may retain tex
 
 Version 1.0 must publish an explicit supported MCP protocol matrix.
 
-The production support matrix currently lists only `2025-11-25`. The
-`2026-07-28` stateless adapter is implemented as a compiled-in candidate and
-validated with an internal test policy. Public activation remains dependent on
-BL-219, which uses the completed BL-204 conformance and BL-212 schema
-baselines. The Version 1.0 release matrix targets both exact revisions.
+Production direct STDIO supports both exact revisions in the protocol
+matrix. BL-219 uses BL-204 conformance and BL-212 schema baselines.
+The Version 1.0 release matrix targets both exact revisions.
 
 <!-- mcp-activation-contract:v1 -->
 
 | Activation condition | Required value |
 |---|---|
-| Advertised revision | `2025-11-25` |
-| Candidate revision | `2026-07-28` |
-| Candidate exposure | disabled and unadvertised |
+| Advertised revisions | `2025-11-25`, `2026-07-28` |
+| Transport | direct STDIO |
+| Tasks extension | disabled and unadvertised |
 | Conformance | exact revision |
 | Schema dialect | JSON Schema Draft 2020-12 |
-| Catalog fingerprint | deterministic and bound to effective policy |
+| Catalog fingerprint | deterministic effective content and exact revision |
 | Cache scope | private unless proven principal/profile-independent |
 | Security | client metadata and cache hints grant no authority |
 | Public activation | all prerequisites and explicit matrix entry |
@@ -448,9 +447,10 @@ separate future implementation/authorization decisions.
 
 ## Version 1.0 release gate
 
-Before any regular release or prerelease freeze, complete the
-[pre-release consistency audit](../build-metadata.md#pre-release-consistency-audit)
-and resolve findings that affect the intended release scope.
+Apply the [release lifecycle](../prerelease-publication.md#release-lifecycle)
+before freezing and publishing. The final Version 1.0 release requires the
+pre-release consistency audit and resolution of release-relevant findings.
+The Version 1.0 product acceptance below remains a separate requirement.
 
 The protocol-boundary, filesystem-integrity, sampling, CLI diagnostics,
 direct resource, restrictive-selection and Registry-preparation work in

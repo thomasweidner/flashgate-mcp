@@ -541,6 +541,24 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 	if err := registry.Activate(active...); err != nil {
 		t.Fatal(err)
 	}
+	readView, _, err := registry.activeView(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameView, _, err := registry.activeView(read)
+	if err != nil || sameView != readView {
+		t.Fatal("an admitted composition did not reuse its immutable view")
+	}
+	writeView, _, err := registry.activeView(write)
+	if err != nil || writeView == readView || writeView.Fingerprint() == readView.Fingerprint() {
+		t.Fatal("a different effective operation set shared the content identity or view")
+	}
+	modernView, _, err := registry.activeView(candidate)
+	if err != nil || modernView.Fingerprint() == readView.Fingerprint() ||
+		modernView.InstructionFingerprint() == readView.InstructionFingerprint() ||
+		modernView.PrivateCache() {
+		t.Fatal("generic composition reused another revision or claimed positive freshness")
+	}
 	if err := registry.Activate(active...); !errors.Is(err, execution.ErrMismatch) {
 		t.Fatalf("a sealed admission could be replaced: %v", err)
 	}
@@ -576,6 +594,9 @@ func testCatalogAdmissionAndInvocation(t *testing.T, title string, hints protoco
 	}
 	if _, rpcErr := call.Handle(stale, args); rpcErr == nil || rpcErr.Code != protocol.ErrInvalidParams {
 		t.Fatal("a fresh but unadmitted generation resolved a tool")
+	}
+	if _, rpcErr := NewListHandler(registry).Handle(stale, nil); rpcErr == nil {
+		t.Fatal("an unadmitted generation could read a previous composition")
 	}
 	currentList, rpcErr := NewListHandler(registry).Handle(read, nil)
 	actual, err := json.Marshal(currentList)

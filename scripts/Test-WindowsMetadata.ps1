@@ -41,6 +41,8 @@ param(
     [ValidateRange(1024, 1048576)]
     [int] $MaximumOutputCharacters = 65536,
 
+    [switch] $RequireNativeExecution,
+
     [Parameter(DontShow)]
     [string] $TestLaunchMarkerPath
 )
@@ -88,6 +90,8 @@ function Invoke-FlashGateWindowsMetadataMain {
 
         [ValidateRange(1024, 1048576)]
         [int] $MaximumOutputCharacters = 65536,
+
+        [switch] $RequireNativeExecution,
 
         [string] $TestLaunchMarkerPath,
 
@@ -519,8 +523,8 @@ try {
         if ($CompactResult.Status -cne 'PASS') {
             $Result.RuntimeFailureReason = $CompactResult.FailureReason
             $Errors.Add(
-                "Compact version execution failed safely: " +
-                "$($CompactResult.FailureReason)."
+                'Compact version execution failed safely: {0}.' -f
+                    $Result.RuntimeFailureReason
             )
         }
         else {
@@ -543,8 +547,8 @@ try {
             if ($VerboseResult.Status -cne 'PASS') {
                 $Result.RuntimeFailureReason = $VerboseResult.FailureReason
                 $Errors.Add(
-                    "Verbose version execution failed safely: " +
-                    "$($VerboseResult.FailureReason)."
+                    'Verbose version execution failed safely: {0}.' -f
+                        $Result.RuntimeFailureReason
                 )
             }
             else {
@@ -592,8 +596,8 @@ try {
             if ($HelpResult.Status -cne 'PASS') {
                 $Result.HelpFailureReason = $HelpResult.FailureReason
                 $Errors.Add(
-                    "Help execution failed safely: " +
-                    "$($HelpResult.FailureReason)."
+                    'Help execution failed safely: {0}.' -f
+                        $Result.HelpFailureReason
                 )
             }
             else {
@@ -617,6 +621,14 @@ try {
         else {
             $Result.HelpSkipReason = 'RuntimeValidationFailed'
         }
+    }
+
+    if ($RequireNativeExecution -and (
+        -not $Result.NativeExecutionEligible -or
+        $Result.RuntimeExecution -cne 'PASS' -or
+        $Result.HelpContract -cne 'PASS'
+    )) {
+        $Errors.Add('The archive requires passing native runtime and help verification.')
     }
 
     if ($Errors.Count -eq 0) {
