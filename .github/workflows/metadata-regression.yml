@@ -24,17 +24,33 @@ env:
   METADATA_TEST_FILE_VERSION: 1.2.3.0
 
 jobs:
+  platforms:
+    name: Select native metadata hosts
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.matrix.outputs.windows }}
+      linux: ${{ steps.matrix.outputs.linux }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Load the shared platform matrix
+        id: matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          windows=$(python -I -B scripts/native-platform.py matrix windows)
+          linux=$(python -I -B scripts/native-platform.py matrix linux)
+          printf 'windows=%s\nlinux=%s\n' "$windows" "$linux" >> "$GITHUB_OUTPUT"
+
   windows-metadata:
     name: Windows metadata (${{ matrix.public_arch }})
-    runs-on: windows-latest
+    needs: platforms
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-            public_arch: x64
-          - goarch: arm64
-            public_arch: arm64
+      matrix: ${{ fromJSON(needs.platforms.outputs.windows) }}
 
     steps:
       - name: Checkout
@@ -47,7 +63,17 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
+          architecture: ${{ matrix.public_arch }}
           cache: false
+
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Verify native host and Go target
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
 
       - name: Resolve canonical source values
         id: source
@@ -82,7 +108,7 @@ jobs:
       - name: Validate Windows metadata
         shell: pwsh
         run: |
-          ./scripts/Test-WindowsMetadata.ps1 `
+          $report = ./scripts/Test-WindowsMetadata.ps1 `
             -BinaryPath "build/metadata-1/windows_${{ matrix.public_arch }}/flashgate-mcp.exe" `
             -ExpectedProductVersion $env:METADATA_TEST_VERSION `
             -ExpectedFileVersion $env:METADATA_TEST_FILE_VERSION `
@@ -92,6 +118,13 @@ jobs:
             -ExpectedSourceTime '${{ steps.source.outputs.time }}' `
             -ExpectedModified false `
             -ExpectedCopyrightYear ${{ steps.source.outputs.year }}
+          $metadataExit = $LASTEXITCODE
+          $report
+          $text = $report | Out-String
+          if ($metadataExit -ne 0 -or $text -notmatch '(?m)^RuntimeExecution\s*:\s*PASS\s*$' -or
+              $text -notmatch '(?m)^HelpContract\s*:\s*PASS\s*$') {
+            throw 'Windows metadata must pass native runtime and help verification.'
+          }
 
       - name: Validate Windows verifier process contracts
         if: matrix.public_arch == 'x64'
@@ -171,17 +204,11 @@ jobs:
 
   linux-metadata:
     name: Linux metadata (${{ matrix.public_arch }})
-    runs-on: ubuntu-latest
+    needs: platforms
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - goarch: amd64
-            public_arch: x64
-            execute_argument: ''
-          - goarch: arm64
-            public_arch: arm64
-            execute_argument: --skip-execution
+      matrix: ${{ fromJSON(needs.platforms.outputs.linux) }}
 
     steps:
       - name: Checkout
@@ -194,7 +221,17 @@ jobs:
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
+          architecture: ${{ matrix.public_arch }}
           cache: false
+
+      - name: Prepare verified native PowerShell
+        uses: ./.github/actions/native-powershell
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Verify native host and Go target
+        shell: bash
+        run: python -I -B scripts/native-platform.py host "${{ matrix.target }}"
 
       - name: Verify runner inspection tools
         run: |
@@ -230,7 +267,8 @@ jobs:
       - name: Validate Linux metadata
         shell: bash
         run: |
-          bash scripts/Test-LinuxMetadata.sh \
+          set -euo pipefail
+          report=$(bash scripts/Test-LinuxMetadata.sh \
             --binary "build/metadata-1/linux_${{ matrix.public_arch }}/flashgate-mcp" \
             --expected-product-version "$METADATA_TEST_VERSION" \
             --expected-file-version "$METADATA_TEST_FILE_VERSION" \
@@ -238,8 +276,10 @@ jobs:
             --expected-goarch '${{ matrix.goarch }}' \
             --expected-commit '${{ github.sha }}' \
             --expected-source-time '${{ steps.source.outputs.time }}' \
-            --expected-modified false \
-            ${{ matrix.execute_argument }}
+            --expected-modified false)
+          printf '%s\n' "$report"
+          grep -Fxq 'RuntimeExecution: PASS' <<<"$report"
+          grep -Fxq 'HelpContract: PASS' <<<"$report"
 
       - name: Validate Linux verifier process contracts
         if: matrix.public_arch == 'x64'

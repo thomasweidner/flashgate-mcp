@@ -24,8 +24,6 @@ func validateSupplyWorkflow(contents string) error {
 		"--root . --dir build/candidate-bundle --output build/supply-chain",
 		"--manifest-sha256 \"$manifest_hash\" --index-sha256 \"$index_hash\"",
 		"--forbidden \"$GITHUB_WORKSPACE\" --forbidden \"$RUNNER_TEMP\" --forbidden \"$HOME\" --forbidden \"$USER\" --forbidden \"$(hostname)\"",
-		"path: build/supply-chain/",
-		"name: candidate-evidence-${{ needs.prepare.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}",
 		"SupplyChainIndexSHA256: %s",
 	} {
 		if !strings.Contains(contents, required) {
@@ -43,9 +41,17 @@ func validateSupplyWorkflow(contents string) error {
 	}
 	start := strings.Index(contents, "      - name: Generate and independently verify supply-chain evidence")
 	verify := strings.Index(contents, "./cmd/releaseaudit supply-chain-verify")
-	upload := strings.Index(contents, "      - name: Upload complete verified supply-chain bundle")
+	upload, uploadStep := evidenceStep(contents, "Upload complete verified supply-chain bundle")
 	if start < 0 || verify < start || upload < verify {
 		return errors.New("evidence must verify before upload")
+	}
+	for _, field := range []string{
+		"          path: build/supply-chain/\n",
+		"          name: candidate-evidence-${{ needs.prepare.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}\n",
+	} {
+		if !strings.Contains(uploadStep+"\n", field) {
+			return errors.New("release evidence upload does not use the verified supply-chain bundle and identity")
+		}
 	}
 	return nil
 }

@@ -115,7 +115,7 @@ func TestProtocolMatrixUnqualifiedTargetsKeepModernDisabled(t *testing.T) {
 		{OS: "", Arch: "amd64"},
 		{OS: "freebsd", Arch: "amd64"},
 		{OS: "windows", Arch: "386"},
-		{OS: "linux", Arch: "arm64"},
+		{OS: "linux", Arch: "riscv64"},
 	} {
 		if got := revision.DirectSTDIOPolicy(target.OS, target.Arch).Supported(); !slices.Equal(got, []string{protocol.ProtocolVersion}) {
 			t.Errorf("%s/%s revision policy = %v; want legacy only", target.OS, target.Arch, got)
@@ -126,13 +126,31 @@ func TestProtocolMatrixUnqualifiedTargetsKeepModernDisabled(t *testing.T) {
 func TestProtocolMatrixRejectsUnsupportedContracts(t *testing.T) {
 	t.Parallel()
 	const profiles = `,"effectiveProfiles":["read","write"]`
-	const allTargets = `"targets":[{"os":"windows","arch":"amd64"},{"os":"windows","arch":"arm64"},{"os":"linux","arch":"amd64"},{"os":"linux","arch":"arm64"}]`
-	const modernTargets = `"targets":[{"os":"windows","arch":"amd64"},{"os":"linux","arch":"amd64"}]`
-	const legacy = `{"protocolVersion":"2025-11-25","opening":"initialize","unsupportedVersionBehavior":"respond-with-supported-revision","extensions":[],"transports":["stdio"],` + allTargets + profiles + `}`
-	const modern = `{"protocolVersion":"2026-07-28","opening":"server/discover","unsupportedVersionBehavior":"error","extensions":[],"transports":["stdio"],` + modernTargets + profiles + `}`
-	const valid = `{"schemaVersion":"flashgate-mcp-protocol-matrix/v2","productTarget":"1.0","revisions":[` + legacy + "," + modern + `]}`
-	if err := validateProtocolMatrix([]byte(valid)); err != nil {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "mcp-protocol-matrix.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProtocolMatrix(data); err != nil {
 		t.Fatalf("fixture must be valid: %v", err)
+	}
+	var matrix protocolMatrix
+	if err := json.Unmarshal(data, &matrix); err != nil {
+		t.Fatal(err)
+	}
+	compact := func(value any) string {
+		t.Helper()
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(encoded)
+	}
+	valid := compact(matrix)
+	legacy, modern := compact(matrix.Revisions[0]), compact(matrix.Revisions[1])
+	legacyTargets := `"targets":` + compact(matrix.Revisions[0].Targets)
+	modernTargets := `"targets":` + compact(matrix.Revisions[1].Targets)
+	withoutLastTarget := func(targets []directSTDIOTarget) string {
+		return `"targets":` + compact(targets[:len(targets)-1])
 	}
 	tests := []struct{ name, old, replacement string }{
 		{"unknown top-level field", `"productTarget":"1.0"`, `"productTarget":"1.0","unknown":true`},
@@ -151,11 +169,11 @@ func TestProtocolMatrixRejectsUnsupportedContracts(t *testing.T) {
 		{"wrong unsupported behavior", `"unsupportedVersionBehavior":"respond-with-supported-revision"`, `"unsupportedVersionBehavior":"error"`},
 		{"null extensions", `"extensions":[]`, `"extensions":null`},
 		{"duplicate property", `"productTarget":"1.0"`, `"productTarget":"2.0","productTarget":"1.0"`},
-		{"missing targets", "," + modernTargets, ""},
-		{"empty targets", modernTargets, `"targets":[]`},
-		{"modern ARM64", modernTargets, allTargets},
-		{"missing legacy ARM64", allTargets, modernTargets},
-		{"duplicate target", modernTargets, `"targets":[{"os":"windows","arch":"amd64"},{"os":"windows","arch":"amd64"}]`},
+		{"missing modern targets", modern, strings.Replace(modern, ","+modernTargets, "", 1)},
+		{"empty targets", legacyTargets, `"targets":[]`},
+		{"missing modern target", modern, strings.Replace(modern, modernTargets, withoutLastTarget(matrix.Revisions[1].Targets), 1)},
+		{"missing legacy target", legacy, strings.Replace(legacy, legacyTargets, withoutLastTarget(matrix.Revisions[0].Targets), 1)},
+		{"duplicate target", legacyTargets, `"targets":[{"os":"windows","arch":"amd64"},{"os":"windows","arch":"amd64"}]`},
 		{"unknown target field", `"os":"windows","arch":"amd64"`, `"os":"windows","arch":"amd64","extra":true`},
 		{"missing architecture", `"os":"windows","arch":"amd64"`, `"os":"windows"`},
 		{"unsupported platform", `"os":"windows","arch":"amd64"`, `"os":"freebsd","arch":"amd64"`},

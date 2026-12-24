@@ -38,13 +38,21 @@ TECHNICAL_DOCUMENTS = {'SECURITY.md', 'docs/security.md', 'docs/protocol.md', 'd
                        'assets/branding/README.md', 'assets/branding/fontawesome-bolt-lightning-solid.svg'}
 DOCUMENT_IMAGES = {'.png', '.jpg', '.jpeg', '.gif', '.svg'}
 CI_WORKFLOW = '.github/workflows/ci.yml'
-CI_WORKFLOW_SHA256 = 'a438b5cfde56a27c6b19cab928ba243fa04b44784d79bb2c8913dce131c2b2ee'
+CI_WORKFLOW_SHA256 = '38aa3212da473118c2ead6238f9a30fe9417bf71c998e50b2c4128f96d71796a'
 CI_REPOSITORY = 'thomasweidner/flashgate-mcp'
+HOSTED_TARGETS = ('windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64')
+HOSTED_REGRESSION = [f'Regression ({target})' for target in HOSTED_TARGETS]
+HOSTED_DIRECTORY = [f'Native directory ({target})' for target in HOSTED_TARGETS]
+HOSTED_RACE = ['Linux race (amd64)', 'Linux race (arm64)']
 HOSTED_JOBS = ('Project quality (exact PR head)', 'Test (windows)', 'Test (linux)', 'Lint',
-               'Regression (windows)', 'Regression (linux)', 'Native directory (windows)',
-               'Native directory (linux)', 'Linux race')
+               'Select native platforms', 'Require complete native execution evidence',
+               *HOSTED_REGRESSION, *HOSTED_DIRECTORY, *HOSTED_RACE)
 SMOKE_SCRIPTS = ('smoke-jsonrpc', 'smoke-jsonrpc-negative', 'smoke-startup-negative')
 SMOKE_READ_FIXTURE = 'scripts/testdata/smoke-read.txt'
+SMOKE_PROTOCOL_MATRIX = 'docs/mcp-protocol-matrix.json'
+SMOKE_PROTOCOL_RUNNER = 'scripts/mcp-stdio-matrix.py'
+SMOKE_PROTOCOL_SNAPSHOT = re.compile(r'cmd/server/testdata/mcp/\d{4}-\d{2}-\d{2}-[a-z][a-z0-9-]*\.json')
+SMOKE_PROTOCOL_GATES = ('smoke', 'smoke-read')
 LOCAL_EVIDENCE_SCHEMA = 5
 NATIVE_DIRECTORY_GATE = 'native-directory'
 NATIVE_DIRECTORY_REPORT = 'native-directory.md'
@@ -1537,7 +1545,7 @@ def verify_coverage_link(proof, base, root_fd):
         raise Hold('MCP evidence is detached from its Coverage producer')
 
 
-def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
+def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA, *, protocol_smoke=False):
     files = {gate + '.stdout', gate + '.stderr'}
     if system == 'Windows':
         files.update((gate + '.request.json', gate + '.process.json'))
@@ -1553,6 +1561,8 @@ def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
                      for name in (*coverage_contract.MEASUREMENT_FILES, coverage_contract.MEASUREMENT_RECORD))
     if gate == 'build' and schema >= 2:
         files.add('smoke-checkout/' + (SMOKE_BUILD_WINDOWS if system == 'Windows' else SMOKE_BUILD_LINUX))
+    if protocol_smoke and gate in SMOKE_PROTOCOL_GATES:
+        files.add(gate + '.mcp.json')
     if gate == 'native-linux':
         files.update(('native-evidence/summary.json', 'native-evidence/native-context.json',
                       'native.request.json', 'snapshot.request.json', 'snapshot.result.json',
@@ -1560,8 +1570,8 @@ def required_gate_files(gate, system, schema=LOCAL_EVIDENCE_SCHEMA):
     return files
 
 
-def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA):
-    required = required_gate_files(gate, system, schema)
+def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA, *, protocol_smoke=False):
+    required = required_gate_files(gate, system, schema, protocol_smoke=protocol_smoke)
     files = dict(inventory)
     if not required <= files.keys():
         raise Hold('Missing required gate artifacts: ' + gate)
@@ -1576,7 +1586,10 @@ def gate_artifact_binding(gate, system, inventory, schema=LOCAL_EVIDENCE_SCHEMA)
 
 def verify_gate_artifacts(result, proof):
     schema = proof.get('schema', LOCAL_EVIDENCE_SCHEMA)
-    if result.get('artifacts') != gate_artifact_binding(result['name'], proof['platform'], proof['artifacts'], schema):
+    protocol_smoke = any(row[0] == SMOKE_PROTOCOL_RUNNER for row in proof.get('binding', {}).get('sources', []))
+    expected = gate_artifact_binding(result['name'], proof['platform'], proof['artifacts'], schema,
+                                     protocol_smoke=protocol_smoke)
+    if result.get('artifacts') != expected:
         raise Hold('Gate artifact binding differs: ' + result['name'])
 
 
@@ -1610,9 +1623,9 @@ def verify_native_projection(base, root_fd, inventory):
         raise Hold('Native export differs from original summary inventory')
 
 
-def capture_gate_artifacts(run, result, system):
+def capture_gate_artifacts(run, result, system, *, protocol_smoke=False):
     gate = result['name']
-    files = required_gate_files(gate, system)
+    files = required_gate_files(gate, system, protocol_smoke=protocol_smoke)
     with source_boundary(run) as root_fd:
         if gate == 'coverage':
             coverage_dir = ('coverage', system.lower())
@@ -1638,7 +1651,7 @@ def capture_gate_artifacts(run, result, system):
             verify_native_projection(run, root_fd, inventory)
     if not all(row in inventory for row in result['artifacts']):
         raise Hold('Process artifacts changed after gate completion: ' + gate)
-    return gate_artifact_binding(gate, system, inventory)
+    return gate_artifact_binding(gate, system, inventory, protocol_smoke=protocol_smoke)
 
 
 def verify_resume_origins(proof, base, root_fd):
@@ -1924,10 +1937,12 @@ def prepare_smoke_checkout(root, run, current):
     scripts = ['scripts/' + name + suffix for name in SMOKE_SCRIPTS]
     if os.name == 'nt':
         scripts.append('scripts/WindowsConfigFixture.ps1')
-    names = (SMOKE_READ_FIXTURE, *scripts)
+    snapshots = sorted(name for name in expected if SMOKE_PROTOCOL_SNAPSHOT.fullmatch(name))
+    names = (SMOKE_READ_FIXTURE, SMOKE_PROTOCOL_MATRIX, SMOKE_PROTOCOL_RUNNER, *scripts, *snapshots)
     with source_boundary(root) as root_fd:
         for name in names:
             target = scratch.joinpath(*source_parts(name))
+            target.parent.mkdir(parents=True, exist_ok=True)
             with source_file(root, root_fd, name) as (source, mode), target.open('xb') as output:
                 shutil.copyfileobj(source, output)
             if expected.get(name) != (digest(target), mode):
@@ -2391,7 +2406,7 @@ def integration_requirements(current):
             'event': 'pull_request', 'base_ref_pattern': r'main|maintenance/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)',
             'jobs': list(HOSTED_JOBS),
             'checkout': 'exact PR head for project quality; current two-parent PR merge for product checks and Lint',
-            'required_check_aggregation': 'Test (windows) and Test (linux) require both regression and native directory lanes and Linux race'}
+            'required_check_aggregation': 'Test (windows) and Test (linux) require all native product, directory, and Linux race records'}
 
 
 def verify_hosted_readback(contract, readback, head, *, pr_base, pr_number, expected_tree):
@@ -2458,20 +2473,20 @@ GATE_GROUPS = {
     **{gate: ['T06', 'T07', 'T11'] for gate in BUILD_SMOKE_GATES},
 }
 HOSTED_GATE_JOBS = {
-    'documentation': ['Regression (windows)', 'Regression (linux)'],
+    'documentation': HOSTED_REGRESSION,
     'documentation-wrapper': ['Project quality (exact PR head)'],
     'workflow-policy': ['Project quality (exact PR head)'],
-    'shell': ['Project quality (exact PR head)', 'Regression (linux)'],
-    'shell-fixtures': ['Project quality (exact PR head)', 'Regression (linux)'],
-    'lint': ['Lint'], 'focused-tests': ['Regression (windows)', 'Regression (linux)'],
-    'coverage': ['Regression (windows)', 'Regression (linux)'],
-    coverage_contract.MEASUREMENT_GATE: ['Regression (windows)', 'Regression (linux)'],
-    'runner-regressions': ['Regression (windows)', 'Regression (linux)'],
-    'mcp-inventory': ['Regression (windows)', 'Regression (linux)'],
-    'mcp': ['Regression (windows)', 'Regression (linux)'],
-    NATIVE_DIRECTORY_GATE: ['Native directory (windows)', 'Native directory (linux)'],
-    'race': ['Linux race'],
-    **{gate: ['Regression (windows)', 'Regression (linux)'] for gate in ('format', 'vet', *BUILD_SMOKE_GATES)},
+    'shell': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
+    'shell-fixtures': ['Project quality (exact PR head)', 'Regression (linux-amd64)', 'Regression (linux-arm64)'],
+    'lint': ['Lint'], 'focused-tests': HOSTED_REGRESSION,
+    'coverage': HOSTED_REGRESSION,
+    coverage_contract.MEASUREMENT_GATE: HOSTED_REGRESSION,
+    'runner-regressions': HOSTED_REGRESSION,
+    'mcp-inventory': HOSTED_REGRESSION,
+    'mcp': HOSTED_REGRESSION,
+    NATIVE_DIRECTORY_GATE: HOSTED_DIRECTORY,
+    'race': HOSTED_RACE,
+    **{gate: HOSTED_REGRESSION for gate in ('format', 'vet', *BUILD_SMOKE_GATES)},
 }
 
 
@@ -2708,7 +2723,15 @@ def main(argv=None):
                     command = [*command, *coverage_arguments(admitted)]
                 timeout = step.get('timeout_seconds',
                                    {'native-linux': 10800, NATIVE_DIRECTORY_GATE: NATIVE_DIRECTORY_TIMEOUT}.get(name, 1800))
-                result = run_process(root, run, name, command, env, timeout=timeout)
+                gate_env = env
+                if name in SMOKE_PROTOCOL_GATES:
+                    system_name, _, machine, _ = current['os']
+                    architectures = {'amd64': 'amd64', 'x86_64': 'amd64', 'arm64': 'arm64', 'aarch64': 'arm64'}
+                    if machine.lower() not in architectures:
+                        raise Hold('Local native architecture is not in the MCP STDIO smoke contract')
+                    gate_env = dict(env, FLASHGATE_MCP_TEST_TARGET=f'{system_name.lower()}-{architectures[machine.lower()]}',
+                                    FLASHGATE_MCP_TEST_OUTPUT=str(run / (name + '.mcp.json')))
+                result = run_process(root, run, name, command, gate_env, timeout=timeout)
                 if name == 'coverage':
                     result['measurement_sha256'] = measurement_sha256
                 if name == 'mcp':
@@ -2728,7 +2751,8 @@ def main(argv=None):
                     result['smoke_binary_sha256'] = binary_hash
             result['name'] = step['name']
             if args.mode == 'CANDIDATE' and successful_result(result):
-                result['artifacts'] = capture_gate_artifacts(run, result, platform.system())
+                result['artifacts'] = capture_gate_artifacts(run, result, platform.system(),
+                                                             protocol_smoke=name in SMOKE_PROTOCOL_GATES)
                 if name == 'coverage':
                     result['coverage_input'] = capture_coverage_input(run, result, platform.system())
             results.append(result)
@@ -2779,14 +2803,16 @@ def main(argv=None):
         results.append({'name': 'coordinator', 'status': status, 'error': type(error).__name__ + ': ' + str(error)})
     finally:
         inventory = artifact_inventory(run)
+        proof = {'schema': LOCAL_EVIDENCE_SCHEMA, 'binding': current, 'plan': steps,
+                 'results': results, 'platform': system, 'artifacts': inventory}
         if args.mode == 'CANDIDATE':
             try:
                 for row in results:
                     if successful_result(row):
-                        verify_gate_artifacts(row, {'platform': system, 'artifacts': inventory})
-                verify_smoke_link({'schema': LOCAL_EVIDENCE_SCHEMA, 'results': results, 'platform': system})
+                        verify_gate_artifacts(row, proof)
+                verify_smoke_link(proof)
                 with source_boundary(run) as root_fd:
-                    verify_coverage_link({'results': results, 'plan': steps, 'platform': system}, run, root_fd)
+                    verify_coverage_link(proof, run, root_fd)
             except Hold as error:
                 status, resumable = 'HOLD', False
                 results.append({'name': 'coordinator', 'status': status, 'error': str(error)})

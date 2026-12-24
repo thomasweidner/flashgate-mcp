@@ -1,0 +1,58 @@
+name: Prepare verified native PowerShell
+description: Bind a hosted native lane to its reviewed PowerShell package.
+inputs:
+  target:
+    description: Exact platform and architecture from the native matrix.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Select the reviewed package
+      id: package
+      shell: bash
+      env:
+        NATIVE_TARGET: ${{ inputs.target }}
+      run: python -I -B scripts/native-platform.py powershell-package "$NATIVE_TARGET"
+
+    - name: Verify and extract the Windows package
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        POWERSHELL_URI: ${{ steps.package.outputs.uri }}
+        POWERSHELL_SHA256: ${{ steps.package.outputs.sha256 }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $packagePath = Join-Path $env:RUNNER_TEMP 'native-pwsh.zip'
+        $installRoot = Join-Path $env:RUNNER_TEMP 'native-pwsh'
+        $pwshPath = Join-Path $installRoot 'pwsh.exe'
+        Invoke-WebRequest -Uri $env:POWERSHELL_URI -OutFile $packagePath
+        $actualHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actualHash -cne $env:POWERSHELL_SHA256) {
+          throw 'Native PowerShell package SHA-256 differs from the reviewed policy.'
+        }
+        Expand-Archive -LiteralPath $packagePath -DestinationPath $installRoot
+        if (-not (Test-Path -LiteralPath $pwshPath -PathType Leaf)) {
+          throw 'Native PowerShell executable is absent from the verified package.'
+        }
+        $installRoot | Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8
+        @("FLASHGATE_NATIVE_PWSH_PATH=$pwshPath", "FLASHGATE_NATIVE_PWSH_SHA256=$actualHash") |
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+
+    - name: Verify and extract the Linux package
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        POWERSHELL_URI: ${{ steps.package.outputs.uri }}
+        POWERSHELL_SHA256: ${{ steps.package.outputs.sha256 }}
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/native-pwsh.tar.gz"
+        install_root="$RUNNER_TEMP/native-pwsh"
+        curl --fail --show-error --location --proto '=https' --tlsv1.2 --output "$archive" "$POWERSHELL_URI"
+        printf '%s  %s\n' "$POWERSHELL_SHA256" "$archive" | sha256sum --check --strict -
+        mkdir -- "$install_root"
+        tar --extract --gzip --file "$archive" --directory "$install_root"
+        test -x "$install_root/pwsh"
+        printf '%s\n' "$install_root" >> "$GITHUB_PATH"
+        printf 'FLASHGATE_NATIVE_PWSH_PATH=%s\nFLASHGATE_NATIVE_PWSH_SHA256=%s\n' \
+          "$install_root/pwsh" "$POWERSHELL_SHA256" >> "$GITHUB_ENV"

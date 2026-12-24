@@ -255,14 +255,15 @@ processes and grants no external operation.
 The project requires **Project quality (exact PR head)**, **Test (windows)**,
 **Test (linux)** and **Lint** from `.github/workflows/ci.yml`. Project quality
 checks the exact PR head. Lint and the product jobs check both exact parents
-of the pull request merge commit. The two **Regression** jobs run the full
+of the pull request merge commit. The four **Regression** jobs run the full
 native [Coverage suites](#product-code-coverage-policy), consume the same
 Coverage execution for MCP conformance, and run Build, Smoke and platform
-checks. **Native directory (windows)**, **Native directory (linux)** and
-**Linux race** run independently of those jobs.
+checks. The four **Native directory** jobs and two **Linux race** jobs run
+independently of those jobs.
 
 Both existing **Test** check names aggregate the product jobs and explicitly
-require every dependency to succeed. They run the same check even when a
+require every dependency and the exact native execution record set to succeed.
+They run the same check even when a
 dependency fails or is skipped. The evidence consumer requires all underlying
 jobs as well as both aggregate checks in the bound attempt. A targeted rerun
 can diagnose a failed job. If the latest attempt omits jobs from the required
@@ -826,10 +827,10 @@ This reuse does not replace native acceptance, release, or independent review.
 | --- | --- |
 | Regular native and MCP | Both revisions, 8-file exact entry, scan, result and frame boundaries, one-below denials with no partial result, and a 129-file complete multi-batch listing |
 | MCP output contract | A test filesystem supplies a complete in-memory list above the incoming JSON token budget. The registered product adapter, revision envelopes and STDIO transport emit the complete result for both revisions. |
-| Large native directory acceptance | Both revisions list one fixture of 33,000 real files on Windows AMD64 and native Linux AMD64. The full catalog, authorization, filesystem and result path verifies all records, ordering, envelopes, exact bounds and LF framing. |
+| Large native directory acceptance | Both revisions list one fixture of 33,000 real files on Windows and Linux, on AMD64 for the local Candidate and on AMD64 and ARM64 in Hosted CI. The full catalog, authorization, filesystem and result path verifies all records, ordering, envelopes, exact bounds and LF framing. |
 | Performance | A separate benchmark binds the workload and records time and resources. A native acceptance PASS carries no performance target. |
 
-Full local CANDIDATE and both hosted native directory jobs execute the large
+Full local CANDIDATE and all four hosted native directory jobs execute the large
 fixture through `cmd/mcpcheck -native-directory`. The test-only build tag excludes
 that fixture from ordinary `go test ./...`, FAST, Coverage and the ordinary
 race suite. The regular tests still exercise the same native listing and
@@ -2112,22 +2113,41 @@ independent review under their [bindings](planning/implementation-contract.md#re
 
 #### Native platform validation
 
-Regular hosted product CI runs natively on Windows x64 and Linux x64. Its
-coverage and other applicable product gates remain in force. The
-[metadata, candidate and tagged build jobs](build-metadata.md#continuous-validation)
-also target ARM64, using x64 hosts for cross-build and static verification.
-The [verification contract](artifact-verification.md#validation-and-evidence)
-defines which results those jobs can establish.
+Hosted product CI runs the same native product and directory gates on all
+four supported targets. The matrix is shared with metadata and native
+archive validation.
 
-[BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
-owns the planned native Windows ARM64 and Linux ARM64 CI and release checks.
-Reuse the common validation entry points on matching native hosts. Run
-applicable unit, integration, MCP, security, coverage, race and lifecycle
-checks for the shipped tools, backends and modes. Apply the relevant platform
-coverage contract and resource and performance gates. Verify actual
-race-detector support against the selected
-Go toolchain on each target. Record unavailable instruments and applicability
-explicitly and preserve the gates of other platforms.
+| Target | Hosted runner | Go race in Product CI |
+|---|---|---|
+| Windows AMD64 | `windows-latest` | NOT_RUN. The hosted race gate applies to Linux. |
+| Windows ARM64 | `windows-11-arm` | NOT_APPLICABLE. The pinned Go race detector does not support this target. |
+| Linux AMD64 | `ubuntu-latest` | Required with native cgo. |
+| Linux ARM64 | `ubuntu-24.04-arm` | Required with native cgo. |
+
+Each lane checks runner OS and architecture, native host and Go host and
+target before execution. The aggregate verifies the complete same-attempt
+record set, including successful coverage, MCP conformance, product smoke,
+directory and race steps. Windows uses the matching hash-verified
+PowerShell package for regression. The platform-independent TDQS snapshot
+check retains its pinned Windows AMD64 fixture. Local AMD64 development uses
+the existing Windows and native Linux validation paths.
+
+Each native regression lane qualifies the compiled executable over direct
+STDIO. The [MCP protocol matrix](mcp-protocol-matrix.json) determines the cases
+for that target. The shared regression, coverage and native-directory checks
+run once per lane. The positive and read-only smoke gates supplement those
+checks with the exact legacy handshake or stateless discovery, the effective
+catalog and cache metadata, and isolated read, write and denial tests. Each
+protocol and profile case records its wall duration and result. The aggregate
+rejects missing, duplicate, extra, skipped or mismatched records.
+
+The [verification contract](artifact-verification.md#validation-and-evidence)
+defines build, archive and native execution evidence. Candidate and tagged
+builds retain x64-hosted ARM64 cross-builds. The native archive jobs exercise
+CLI and all matrix-selected MCP STDIO cases on the original verified archive
+for each target. Each native report binds the archive digest to the run,
+attempt, host, runner, toolchain and matrix digest and records the total native
+verification duration.
 
 Each later tool, backend or runtime-mode owner extends the shared validation
 for its own support claims, including applicable native functional and security

@@ -599,6 +599,40 @@ func BenchmarkBL380Runtime(b *testing.B) {
 	}
 }
 
+const nativeARM64Fixture = "check:native-arm64-fixture"
+
+func TestBL384Coverage(t *testing.T) {
+	t.Run(nativeARM64Fixture, func(t *testing.T) {
+		source, root, _ := checkFixture(t, true, "[audit]\nenabled = false\n")
+		runCheckWorkload(t, source, true)
+		checkEmpty(t, root)
+		t.Run("denied_effect", TestCheckCLIAuditAndReadOnly)
+	})
+}
+
+func TestBL384Budget(t *testing.T) {
+	t.Run(nativeARM64Fixture, func(t *testing.T) {
+		source, root, _ := checkFixture(t, true, "[audit]\nenabled = false\n")
+		start := time.Now()
+		runCheckWorkload(t, source, true)
+		if actual := time.Since(start); actual > 10*time.Second {
+			t.Fatalf("fixture exceeded the 10-second collection budget: %s", actual)
+		}
+		checkEmpty(t, root)
+	})
+}
+
+func BenchmarkBL384NativeFixture(b *testing.B) {
+	b.Run(nativeARM64Fixture, func(b *testing.B) {
+		source, root, _ := checkFixture(b, true, "[audit]\nenabled = false\n")
+		b.ReportAllocs()
+		for b.Loop() {
+			runCheckWorkload(b, source, true)
+		}
+		checkEmpty(b, root)
+	})
+}
+
 func checkWorkload(active bool) string {
 	if active {
 		return "check:files"
@@ -616,9 +650,12 @@ func runCheckWorkload(t testing.TB, source string, active bool) {
 	if exit != 0 || len(raw) > 4096 {
 		t.Fatalf("exit=%d, report bytes=%d, outcome=%+v", exit, len(raw), report)
 	}
+	if report.Build.OS != runtime.GOOS || report.Build.Arch != runtime.GOARCH {
+		t.Fatalf("report target = %s/%s; executing target = %s/%s", report.Build.OS, report.Build.Arch, runtime.GOOS, runtime.GOARCH)
+	}
 	observedRevision := strings.Join(report.Revisions, ",")
 	expectedRevisions := "2025-11-25"
-	if runtime.GOARCH == "amd64" && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
+	if (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64") && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
 		expectedRevisions += ",2026-07-28"
 	}
 	wantID := mcptest.OperationIdentity{Method: "check", Revision: expectedRevisions, Profile: "write",

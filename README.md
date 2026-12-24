@@ -81,6 +81,8 @@ from the same release in one directory. Keep both original filenames. GitHub's
 separate **Source code** downloads are for building from source. The four
 archives are unsigned. The ARM64 preview archives use x64-hosted cross-build
 and static checks. See the [v0.5.0 platform policy](https://github.com/thomasweidner/flashgate-mcp/blob/v0.5.0/docs/adr/product-metadata.md#target-architectures).
+Each ARM64 platform remains Preview until its first fully qualified release.
+See the [platform promotion criteria](docs/adr/product-metadata.md#stable-promotion).
 
 <!-- The release archive-name contract test reads these canonical templates.
 flashgate-mcp_<version>_windows_x64.zip
@@ -238,10 +240,10 @@ and [tool reference](https://github.com/thomasweidner/flashgate-mcp/blob/v0.4.0/
 
 ### Development branch
 
-The current source on `main` also supports MCP `2026-07-28` over direct
-STDIO on Windows and Linux x64. ARM64 builds use MCP `2025-11-25`.
-See the [development protocol matrix](docs/protocol.md#current-implementation)
-for the supported revisions, targets and profiles.
+The [development protocol matrix](docs/protocol.md#current-implementation)
+defines the supported direct STDIO revisions, platforms and effective profiles
+for the current source on `main`. Published packages retain the support status
+documented for their release.
 
 | Topic | Start here |
 | --- | --- |

@@ -34,7 +34,11 @@ uses the accepted BL-331 platform evidence contract. It provides shared native
 platform CI and release-candidate evidence ahead of BL-242 mode validation and
 the BL-263 stable release gate. Windows and Linux ARM64 qualify separately
 under the [platform promotion policy](../adr/product-metadata.md#stable-promotion).
-A fully qualified pre-1.0 release can establish platform maturity while
+The owner of each regular release after BL-384 integration verifies the exact
+candidate archive and applicable native product gates per platform, including
+each direct STDIO revision and profile in the [protocol matrix](../mcp-protocol-matrix.json). Record the
+first qualifying release and independent acceptance for each ARM64 platform
+before its Stable promotion. A fully qualified pre-1.0 release can establish platform maturity while
 BL-263 retains the separate stable Version 1.0 acceptance and publication.
 
 The project has delivered the configuration, root and profile, context,

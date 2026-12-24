@@ -12,13 +12,19 @@ the intended release date. Publication evidence is separate.
 
 - Require release audit and readiness evidence for the applicable publication
   gates, and complete releases only after public asset and documentation checks.
-- Support MCP `2026-07-28` alongside `2025-11-25` for direct STDIO.
+- Support MCP `2026-07-28` alongside `2025-11-25` for direct STDIO on Windows
+  and Linux AMD64 and ARM64.
 - Enforce complete catalog and instruction budgets for effective profiles and
   advertise private 24-hour freshness for qualified modern discovery results.
 - Pin CI and release workflow dependencies to reviewed identities and validate
   their toolchains, offline TDQS lock and job permissions.
 - Bound native coverage measurement and reporting separately, and resume
   interrupted reporting from a verified measurement.
+
+### Validation
+
+- Add native Windows and Linux ARM64 CI alongside the AMD64 lanes. Verify the
+  original candidate archives on matching native hosts before release acceptance.
 
 ## [0.5.0] - 2026-12-23
 

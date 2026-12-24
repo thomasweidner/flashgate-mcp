@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_candidate: ${{ steps.candidate.outputs.run_candidate }}
+      validation_only: ${{ steps.candidate.outputs.validation_only }}
       version: ${{ steps.source.outputs.version }}
       source_epoch: ${{ steps.source.outputs.source_epoch }}
       source_time: ${{ steps.source.outputs.source_time }}
@@ -75,8 +76,21 @@ jobs:
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(git rev-parse "$base^{commit}")" == "$base" ]]
           if git diff --quiet "$base" HEAD -- VERSION; then
-            echo 'run_candidate=false' >> "$GITHUB_OUTPUT"
-            echo 'VERSION unchanged; validating development changelog without a release matrix.' >> "$GITHUB_STEP_SUMMARY"
+            if git diff --quiet "$base" HEAD -- .github/workflows/ci.yml \
+                .github/workflows/current-version-candidate.yml .github/workflows/release-build.yml \
+                .github/workflows/native-archives.yml .github/workflows/metadata-regression.yml \
+                scripts/native-platform.py scripts/Test-ReleaseArtifact.ps1 scripts/test-release-artifact.sh \
+                scripts/New-ReleaseArtifact.ps1 scripts/new-release-artifact.sh \
+                scripts/smoke-jsonrpc.ps1 scripts/smoke-jsonrpc.sh cmd/releaseaudit; then
+              echo 'run_candidate=false' >> "$GITHUB_OUTPUT"
+              echo 'Validating development changelog without an archive matrix.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              status=$?
+              [[ "$status" -eq 1 ]] || exit "$status"
+              echo 'run_candidate=true' >> "$GITHUB_OUTPUT"
+              echo 'validation_only=true' >> "$GITHUB_OUTPUT"
+              echo 'Validating development archives from this exact PR head without a release freeze.' >> "$GITHUB_STEP_SUMMARY"
+            fi
             exit 0
           else
             status=$?
@@ -108,6 +122,7 @@ jobs:
         shell: bash
         env:
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          VALIDATION_ONLY: ${{ steps.candidate.outputs.validation_only }}
         run: |
           set -Eeuo pipefail
           source scripts/build-input-validation.sh
@@ -117,8 +132,11 @@ jobs:
             [[ "$version" == "${PR_BASE_REF#maintenance/}."* ]]
           fi
           mkdir -p build/audit
-          go -C . run -mod=vendor ./cmd/releaseaudit source \
-            --root "$PWD" --candidate --report build/audit/candidate-source.json
+          source_args=(--root "$PWD" --report build/audit/candidate-source.json)
+          if [[ "$VALIDATION_ONLY" != 'true' ]]; then
+            source_args+=(--candidate)
+          fi
+          go -C . run -mod=vendor ./cmd/releaseaudit source "${source_args[@]}"
           go -C . run -mod=vendor ./cmd/doccheck \
             --root "$PWD" --package-version "$version" --publication-channel candidate \
             > build/audit/candidate-documentation.json
@@ -453,9 +471,20 @@ jobs:
           echo "- Reproducibility gate: \`PASS\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Leak scan: \`PASS\`" >> "$GITHUB_STEP_SUMMARY"
 
+  native:
+    name: Verify original candidate archives natively
+    needs: [prepare, build]
+    if: needs.prepare.outputs.run_candidate == 'true'
+    uses: ./.github/workflows/native-archives.yml
+    with:
+      kind: candidate
+      version: ${{ needs.prepare.outputs.version }}
+      commit: ${{ needs.prepare.outputs.source_commit }}
+      source_time: ${{ needs.prepare.outputs.source_time }}
+
   manifest:
     name: Bind four-target candidate manifest
-    needs: [prepare, build]
+    needs: [prepare, build, native]
     if: needs.prepare.outputs.run_candidate == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -490,7 +519,7 @@ jobs:
       - name: Download verified target artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: candidate-target-${{ needs.prepare.outputs.source_commit }}-*
+          pattern: candidate-target-${{ needs.prepare.outputs.source_commit }}-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/candidate-bundle
           merge-multiple: true
 
@@ -527,6 +556,7 @@ jobs:
           printf 'index_sha256=%s\nmanifest_sha256=%s\n' "$index_hash" "$manifest_hash" >> "$GITHUB_OUTPUT"
 
       - name: Upload complete verified supply-chain bundle
+        if: needs.prepare.outputs.validation_only != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-evidence-${{ needs.prepare.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -535,10 +565,20 @@ jobs:
           retention-days: 14
 
       - name: Upload verified four-target identity
+        if: needs.prepare.outputs.validation_only != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-manifest-${{ needs.prepare.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/candidate-bundle/candidate-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retain validation-only archive evidence
+        if: needs.prepare.outputs.validation_only == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: development-evidence-${{ needs.prepare.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/supply-chain/
           if-no-files-found: error
           retention-days: 14
 

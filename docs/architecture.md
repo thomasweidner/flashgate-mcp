@@ -99,7 +99,8 @@ Unavailable in the public runtime:
 - external provider system.
 
 The production adapter supports the `2025-11-25` initialization path and
-the `2026-07-28` stateless path on direct STDIO. Both paths
+the `2026-07-28` stateless path on direct STDIO on Windows and Linux AMD64 and
+ARM64. Both paths
 reuse strict JSON validation and bounded output. STDIO owns framing and EOF.
 The protocol adapter owns request shape, revision and handshake. Execution
 receives typed operations and trusted policy context. See the
@@ -796,7 +797,9 @@ uses that boundary before Version 1.0 with the same verified assets and one-shot
 controls. BL-263 owns the separate Version 1.0 product gate.
 
 The BL-255 candidate lane reads root `VERSION`, runs the existing BL-248
-platform validators, reproduction comparison and archive leak scan, then binds
+platform validators, reproduction comparison and archive leak scan. Native
+archive jobs consume the four original archives on matching hosts and bind
+executed CLI and MCP checks to their exact bytes. The manifest job then binds
 four target records in a strict manifest. Each record links the original archive,
 sibling checksum and v2 leak report. It checks the report's two input digests
 against the original bytes. Local promotion copies those verified

@@ -49,8 +49,11 @@ The review of shell, script and upstream changes remains a required control.
 
 Go uses the exact module toolchain with automatic switching disabled. The
 publication job reads the Go version from its separately bound frozen source.
-CI verifies and runs PowerShell 7.6.11 from the official Windows AMD64 ZIP
-and Linux AMD64 tarball. The lint job verifies the pinned golangci-lint
+Native CI, metadata and original archive jobs use the shared PowerShell
+setup for Windows and Linux AMD64 and ARM64. The policy requires the four
+official 7.6.11 package URLs and SHA-256 digests. Execution checks bind the
+resolved executable, PowerShell version, native host and process architectures
+to the reviewed package. The lint job verifies the pinned golangci-lint
 archive. TDQS uses one exact Windows AMD64 CPython version from the GitHub
 runner tool cache, currently 3.14.11, with platform and version checks. The
 workflow downloads only hash-locked wheels from PyPI, then installs them

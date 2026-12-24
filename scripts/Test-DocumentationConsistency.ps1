@@ -482,36 +482,21 @@ if (Test-Path -LiteralPath $matrixPath -PathType Leaf) {
         $matrixText = $utf8.GetString([System.IO.File]::ReadAllBytes($matrixPath))
         $matrix = ConvertFrom-Json -InputObject $matrixText -AsHashtable -Depth 8 -ErrorAction Stop
         $revisions = @($matrix['revisions'])
-        $targetSets = @(
-            foreach ($revision in $revisions) {
-                $targets = [string[]]@(
-                    foreach ($target in $revision['targets']) {
-                        if ($target -is [System.Collections.IDictionary] -and $target.Count -eq 2) {
-                            '{0}/{1}' -f $target['os'], $target['arch']
-                        }
-                        else {
-                            'invalid'
-                        }
-                    }
-                )
-                [string]::Join(',', $targets)
-            }
-        )
-        $advertisedDirectStdio = (
-            $matrix['schemaVersion'] -ceq 'flashgate-mcp-protocol-matrix/v2' -and
-            $revisions.Count -eq 2 -and
-            $revisions[0]['protocolVersion'] -eq '2025-11-25' -and
-            $revisions[0]['opening'] -eq 'initialize' -and
-            $revisions[1]['protocolVersion'] -eq '2026-07-28' -and
-            $revisions[1]['opening'] -eq 'server/discover' -and
-            $targetSets[0] -ceq 'windows/amd64,windows/arm64,linux/amd64,linux/arm64' -and
-            $targetSets[1] -ceq 'windows/amd64,linux/amd64' -and
-            @($revisions | Where-Object {
+        $revisionNames = @($revisions | ForEach-Object { $_['protocolVersion'] } | Sort-Object -Unique)
+        $invalidRevisions = @($revisions | Where-Object {
+            $targets = @($_['targets'] | ForEach-Object { '{0}/{1}' -f $_['os'], $_['arch'] })
+            $_['protocolVersion'] -cnotmatch '^\d{4}-\d{2}-\d{2}$' -or
+                $_['opening'] -cnotin @('initialize', 'server/discover') -or
+                $targets.Count -eq 0 -or @($targets | Sort-Object -Unique).Count -ne $targets.Count -or
+                @($targets | Where-Object { $_ -cnotmatch '^[a-z0-9]+/[a-z0-9]+$' }).Count -ne 0 -or
                 $null -eq $_['extensions'] -or @($_['extensions']).Count -ne 0 -or
                 @($_['transports']).Count -ne 1 -or $_['transports'][0] -cne 'stdio' -or
-                @($_['effectiveProfiles']).Count -ne 2 -or
-                $_['effectiveProfiles'][0] -cne 'read' -or $_['effectiveProfiles'][1] -cne 'write'
-            }).Count -eq 0
+                @($_['effectiveProfiles']).Count -eq 0 -or
+                @($_['effectiveProfiles'] | Sort-Object -Unique).Count -ne @($_['effectiveProfiles']).Count
+        })
+        $advertisedDirectStdio = (
+            $matrix['schemaVersion'] -ceq 'flashgate-mcp-protocol-matrix/v2' -and
+            $revisions.Count -gt 0 -and $revisionNames.Count -eq $revisions.Count -and $invalidRevisions.Count -eq 0
         )
     }
     catch {

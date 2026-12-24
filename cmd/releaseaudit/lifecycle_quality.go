@@ -45,25 +45,44 @@ type releaseQualificationOriginal struct {
 	VerificationSHA256 string         `json:"verificationSha256,omitempty"`
 }
 
-var requiredReleaseWorkflows = map[string][]string{
-	".github/workflows/ci.yml": {
-		"Project quality (exact PR head)", "Test (windows)", "Test (linux)",
-		"Regression (windows)", "Regression (linux)", "Native directory (windows)",
-		"Native directory (linux)", "Linux race", "Lint",
-	},
-	".github/workflows/metadata-regression.yml": {
-		"Windows metadata (x64)", "Windows metadata (arm64)", "Linux metadata (x64)", "Linux metadata (arm64)",
-	},
+const releaseCIWorkflow = ".github/workflows/ci.yml"
+const releaseMetadataWorkflow = ".github/workflows/metadata-regression.yml"
+
+var requiredReleaseWorkflows, requiredReleaseArtifacts = nativeReleaseRequirements()
+
+func nativeReleaseRequirements() (map[string][]string, map[string][]string) {
+	jobs := map[string][]string{
+		releaseCIWorkflow: {"Project quality (exact PR head)", "Select native platforms",
+			"Require complete native execution evidence", "Test (windows)", "Test (linux)", "Lint"},
+		releaseMetadataWorkflow: {"Select native metadata hosts"},
+	}
+	artifacts := make(map[string][]string)
+	for _, target := range candidateTargets {
+		goarch := target.Architecture
+		if goarch == "x64" {
+			goarch = "amd64"
+		}
+		lane := target.Platform + "-" + goarch
+		jobs[releaseCIWorkflow] = append(jobs[releaseCIWorkflow], "Regression ("+lane+")", "Native directory ("+lane+")")
+		artifacts[releaseCIWorkflow] = append(artifacts[releaseCIWorkflow], "go-coverage-"+lane, "mcp-conformance-"+lane,
+			"native-directory-"+lane, "native-ci-regression-"+lane, "native-ci-native-directory-"+lane)
+		metadataOS := "Windows"
+		if target.Platform == "linux" {
+			metadataOS = "Linux"
+			jobs[releaseCIWorkflow] = append(jobs[releaseCIWorkflow], "Linux race ("+goarch+")")
+			artifacts[releaseCIWorkflow] = append(artifacts[releaseCIWorkflow], "native-ci-race-"+lane)
+		}
+		jobs[releaseMetadataWorkflow] = append(jobs[releaseMetadataWorkflow], metadataOS+" metadata ("+target.Architecture+")")
+		artifacts[releaseMetadataWorkflow] = append(artifacts[releaseMetadataWorkflow], "metadata-"+target.Platform+"-"+target.Architecture)
+	}
+	return jobs, artifacts
 }
 
-var requiredReleaseArtifacts = map[string][]string{
-	".github/workflows/ci.yml": {
-		"go-coverage-windows", "go-coverage-linux", "mcp-conformance-windows", "mcp-conformance-linux",
-		"native-directory-windows", "native-directory-linux",
-	},
-	".github/workflows/metadata-regression.yml": {
-		"metadata-windows-x64", "metadata-windows-arm64", "metadata-linux-x64", "metadata-linux-arm64",
-	},
+func releaseWorkflowArtifactName(prefix string, proof releaseWorkflowProof) string {
+	if strings.HasPrefix(prefix, "native-ci-") {
+		return fmt.Sprintf("%s-%d", prefix, proof.Attempt)
+	}
+	return fmt.Sprintf("%s-%d-%d", prefix, proof.Run, proof.Attempt)
 }
 
 func releaseIntegration(raw []byte, subject releaseSubject) (releaseIntegrationDecision, error) {
@@ -87,7 +106,7 @@ func releaseIntegration(raw []byte, subject releaseSubject) (releaseIntegrationD
 		}
 		artifactIDs := make(map[int64]bool)
 		for _, prefix := range expected {
-			name := fmt.Sprintf("%s-%d-%d", prefix, proof.Run, proof.Attempt)
+			name := releaseWorkflowArtifactName(prefix, proof)
 			artifact := proof.Artifacts[name]
 			if artifact.ID < 1 || !hashPattern.MatchString(artifact.SHA256) || artifactIDs[artifact.ID] {
 				return decision, errors.New("G3: invalid or foreign qualification artifact anchor")
@@ -176,7 +195,7 @@ func verifyReleaseWorkflow(ctx context.Context, g *githubPublication, root strin
 		return fmt.Errorf("G3: %s PR attempt does not bind its tested merge commit; use existing exact push qualification", proof.Path)
 	}
 	if proof.TestedCommit != run.Head ||
-		(run.Event != "push" && (run.Event != "workflow_dispatch" || proof.Path != ".github/workflows/metadata-regression.yml")) {
+		(run.Event != "push" && (run.Event != "workflow_dispatch" || proof.Path != releaseMetadataWorkflow)) {
 		return fail()
 	}
 	var jobs struct {

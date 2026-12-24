@@ -37,7 +37,7 @@ func ProductionPolicy() Policy { return DirectSTDIOPolicy(runtime.GOOS, runtime.
 
 // DirectSTDIOPolicy admits the modern revision on the qualified native targets.
 func DirectSTDIOPolicy(platform, architecture string) Policy {
-	if architecture == "amd64" && (platform == "windows" || platform == "linux") {
+	if (platform == "windows" || platform == "linux") && (architecture == "amd64" || architecture == "arm64") {
 		return NewPolicy(protocol.ProtocolVersion, Stateless)
 	}
 	return NewPolicy(protocol.ProtocolVersion)

@@ -43,6 +43,12 @@ var (
 	goPatchVersion = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")
 )
 
+var workflowPowerShellKeys = [...]string{
+	"POWERSHELL_WINDOWS_URI", "POWERSHELL_WINDOWS_SHA256", "POWERSHELL_LINUX_URI", "POWERSHELL_LINUX_SHA256",
+	"POWERSHELL_WINDOWS_ARM64_URI", "POWERSHELL_WINDOWS_ARM64_SHA256",
+	"POWERSHELL_LINUX_ARM64_URI", "POWERSHELL_LINUX_ARM64_SHA256",
+}
+
 func readPolicyInput(root *os.Root, name string) ([]byte, error) {
 	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:@") {
 		return nil, errors.New("invalid policy input path")
@@ -92,7 +98,7 @@ func loadWorkflowPolicy(root *os.Root) (workflowPolicy, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&policy); err != nil ||
-		policy.Version != 1 || len(policy.References) == 0 || len(policy.CIEnvironment) != 4 {
+		policy.Version != 1 || len(policy.References) == 0 || len(policy.CIEnvironment) != len(workflowPowerShellKeys) {
 		return policy, errors.New("invalid or incomplete workflow policy")
 	}
 	return policy, nil
@@ -394,7 +400,10 @@ func workflowFileName(name string) bool {
 
 func (check *workflowCheck) checkCI(workflow, quality *yaml.Node) error {
 	env := workflowField(workflow, "env")
-	for _, name := range []string{"POWERSHELL_WINDOWS_URI", "POWERSHELL_WINDOWS_SHA256", "POWERSHELL_LINUX_URI", "POWERSHELL_LINUX_SHA256"} {
+	if len(check.policy.CIEnvironment) != len(workflowPowerShellKeys) {
+		return errors.New("PowerShell policy must bind the exact native package fields")
+	}
+	for _, name := range workflowPowerShellKeys {
 		if value := check.policy.CIEnvironment[name]; value == "" || workflowScalar(workflowField(env, name)) != value {
 			return fmt.Errorf("%s: PowerShell package identity differs from reviewed policy", name)
 		}

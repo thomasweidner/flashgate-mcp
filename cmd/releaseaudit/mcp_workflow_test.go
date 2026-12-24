@@ -10,17 +10,23 @@ import (
 )
 
 const mcpCheckCommand = "          go run -mod=vendor ./cmd/mcpcheck -report $report -coverage-evidence $log"
-const coverageCommand = "python -B scripts/check-coverage-baseline.py --pwsh (Get-Process -Id $PID).Path --platform $platform `\n" +
+const coverageCommand = `            if ($env:COVERAGE_ARCH -ceq 'arm64') {
+              $baselineArgs = @('--producer-only')
+            } elseif ($env:COVERAGE_ARCH -ceq 'amd64') {
+              $baselineArgs = @('--base-revision', $env:COVERAGE_BASE, '--revision', $env:GITHUB_SHA)
+            } else {
+              throw 'Coverage requires an enabled native architecture.'
+            }
+` + "            python -B scripts/check-coverage-baseline.py --pwsh (Get-Process -Id $PID).Path --platform $platform `\n" +
 	"              --summary (Join-Path $coverage \"$platform/summary.json\") `\n" +
-	"              --minimum-coverage 95 --minimum-package-coverage 90 `\n" +
-	"              --base-revision $env:COVERAGE_BASE --revision $env:GITHUB_SHA\n"
+	"              --minimum-coverage 95 --minimum-package-coverage 90 @baselineArgs\n"
 const coverageLogBinding = "$logBinding = $measurement.artifacts.'test.log'"
 const coverageGateName = "      - name: Test with coverage\n"
 const mcpGateName = "      - name: Check MCP conformance and snapshots\n"
 const nativeGateName = "      - name: Verify large native directory acceptance\n"
 const raceGateName = "      - name: Test with the Linux race detector\n"
 const windowsFixtureGateName = "      - name: Bind Windows configuration fixtures to the runner profile\n"
-const windowsFixtureSetup = `        if: matrix.os == 'windows-latest'
+const windowsFixtureSetup = `        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -34,10 +40,13 @@ const windowsFixtureSetup = `        if: matrix.os == 'windows-latest'
 
 const coverageBashLaunch = `          MSYS2_ARG_CONV_EXCL='*' pwsh -NoLogo -NoProfile -NonInteractive -Command "$(cat <<'POWERSHELL'`
 
-const requiredTestDependencies = "    needs: [regression, native-directory, race]\n    if: ${{ always() }}\n"
-const nativeWindowsTimeout = "            platform: windows\n            native_directory_timeout_minutes: 65\n"
-const nativeLinuxTimeout = "            platform: linux\n            native_directory_timeout_minutes: 40\n"
-const nativeGateBody = `        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
+const requiredTestDependencies = "    needs: [regression, native-directory, race, native-evidence]\n    if: ${{ always() }}\n"
+const nativeProductMatrix = "      matrix: ${{ fromJSON(needs.platforms.outputs.product) }}"
+const nativeRaceMatrix = "      matrix: ${{ fromJSON(needs.platforms.outputs.race) }}"
+const nativeShellGate = "      - name: Prepare verified native PowerShell\n"
+const nativeShellSetup = "uses: ./.github/actions/native-powershell\n        with:\n          target: ${{ matrix.target }}"
+const nativeGateBody = `        id: directory_acceptance
+        timeout-minutes: ${{ matrix.native_directory_timeout_minutes }}
         shell: bash
         run: go run -mod=vendor ./cmd/mcpcheck -native-directory -report "$RUNNER_TEMP/native-directory.md"`
 
@@ -55,12 +64,18 @@ func validateMCPWorkflow(contents string) error {
 	}
 	regression := workflowJob(contents, "regression")
 	native := workflowJob(contents, "native-directory")
+	race := workflowJob(contents, "race")
+	for _, job := range []string{regression, native, race} {
+		if strings.TrimSpace(workflowStep(job, nativeShellGate)) != nativeShellSetup ||
+			strings.Index(job, nativeShellGate) > strings.Index(job, "      - name: Verify native host and Go target\n") {
+			return errors.New("native product and race jobs require the reviewed PowerShell package before host checks")
+		}
+	}
 	for _, job := range []string{regression, native} {
-		if !strings.Contains(job, "    runs-on: ${{ matrix.os }}\n") ||
-			!strings.Contains(job, "          - os: windows-latest\n            platform: windows\n") ||
-			!strings.Contains(job, "          - os: ubuntu-latest\n            platform: linux\n") ||
+		if !strings.Contains(job, "    runs-on: ${{ matrix.runner }}\n") ||
+			!strings.Contains(job, nativeProductMatrix) ||
 			strings.Contains(job, "\n    continue-on-error:") || strings.Contains(job, "\n    if:") {
-			return errors.New("MCP gates require both blocking native matrix jobs")
+			return errors.New("MCP gates require the complete blocking native product matrix")
 		}
 	}
 	for _, entry := range []struct{ job, consumer string }{
@@ -81,13 +96,14 @@ func validateMCPWorkflow(contents string) error {
 		!strings.Contains(coverage, coverageBashLaunch+"\n") ||
 		!strings.Contains(coverage, "\n          POWERSHELL\n          )\"\n") ||
 		!strings.Contains(coverage, "GOFLAGS: -mod=vendor -count=1") ||
+		!strings.Contains(coverage, "COVERAGE_ARCH: ${{ matrix.goarch }}") ||
 		strings.Count(coverage, coverageCommand) != 1 ||
 		strings.Count(coverage, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }") != 1 {
 		return errors.New("Coverage requires a blocking Bash launch and preserves the native coverage and baseline checks")
 	}
 	gate := workflowStep(regression, mcpGateName)
 	if strings.Count(contents, mcpGateName) != 1 ||
-		!strings.HasPrefix(gate, "        shell: pwsh\n") ||
+		!strings.HasPrefix(gate, "        id: conformance\n        shell: pwsh\n") ||
 		strings.Contains(gate, "\n        if:") || strings.Contains(gate, "\n        continue-on-error:") ||
 		!strings.Contains(gate, "COVERAGE_RUN: ${{ steps.coverage.outputs.run }}") ||
 		!strings.Contains(gate, mcpCheckCommand+" `\n") ||
@@ -98,15 +114,13 @@ func validateMCPWorkflow(contents string) error {
 		!strings.Contains(gate, "$mcpExit = $LASTEXITCODE") ||
 		!strings.Contains(gate, "if ($mcpExit -ne 0) { exit $mcpExit }") ||
 		strings.Index(regression, coverageGateName) > strings.Index(regression, mcpGateName) {
-		return errors.New("both native regressions must check MCP evidence from their own successful Coverage producer")
+		return errors.New("all native regressions must check MCP evidence from their own successful Coverage producer")
 	}
-	if !strings.Contains(native, nativeWindowsTimeout) || !strings.Contains(native, nativeLinuxTimeout) ||
-		strings.TrimSpace(workflowStep(native, nativeGateName)) != strings.TrimSpace(nativeGateBody) {
-		return errors.New("both native directory jobs must run the blocking acceptance gate with their platform timeout")
+	if strings.TrimSpace(workflowStep(native, nativeGateName)) != strings.TrimSpace(nativeGateBody) {
+		return errors.New("native directory jobs must run the blocking acceptance gate with their platform timeout")
 	}
-	race := workflowJob(contents, "race")
-	if strings.Contains(race, "continue-on-error:") ||
-		strings.TrimSpace(workflowStep(race, raceGateName)) != "shell: bash\n        run: go test -race -json ./..." {
+	if !strings.Contains(race, nativeRaceMatrix) || strings.Contains(race, "continue-on-error:") ||
+		strings.TrimSpace(workflowStep(race, raceGateName)) != "id: go_race\n        shell: bash\n        run: go test -race -json ./..." {
 		return errors.New("Linux race job must execute the full blocking race gate")
 	}
 	required := workflowJob(contents, "test")
@@ -117,10 +131,17 @@ func validateMCPWorkflow(contents string) error {
 		!strings.Contains(required, `REGRESSION: ${{ needs.regression.result }}`) ||
 		!strings.Contains(required, `NATIVE_DIRECTORY: ${{ needs.native-directory.result }}`) ||
 		!strings.Contains(required, `RACE: ${{ needs.race.result }}`) ||
-		!strings.Contains(required, `for result in "$REGRESSION" "$NATIVE_DIRECTORY" "$RACE"; do
+		!strings.Contains(required, `NATIVE_EVIDENCE: ${{ needs.native-evidence.result }}`) ||
+		!strings.Contains(required, `for result in "$REGRESSION" "$NATIVE_DIRECTORY" "$RACE" "$NATIVE_EVIDENCE"; do
             test "$result" = success
           done`) {
 		return errors.New("legacy required checks must fail unless every product job succeeded")
+	}
+	evidence := workflowJob(contents, "native-evidence")
+	if !strings.Contains(evidence, "    needs: [regression, native-directory, race]\n") ||
+		!strings.Contains(evidence, "scripts/native-platform.py ci-verify ") ||
+		!strings.Contains(evidence, "pattern: native-ci-*-") {
+		return errors.New("required product checks must consume the complete execution records")
 	}
 	return nil
 }
@@ -166,16 +187,17 @@ func TestMCPWorkflowPolicy(t *testing.T) {
 		{"coverage loses Bash argument boundary", coverageBashLaunch, strings.Replace(coverageBashLaunch, "MSYS2_ARG_CONV_EXCL='*' ", "", 1)},
 		{"coverage enumerates PowerShell candidates", coverageCommand, strings.Replace(coverageCommand, "(Get-Process -Id $PID).Path", "(Get-Command pwsh -CommandType Application).Source", 1)},
 		{"coverage threshold reduced", "--minimum-coverage 95 --minimum-package-coverage 90", "--minimum-coverage 94 --minimum-package-coverage 90"},
-		{"baseline omitted", coverageCommand, strings.Replace(coverageCommand, "--base-revision $env:COVERAGE_BASE", "--producer-only", 1)},
+		{"AMD64 baseline omitted", coverageCommand, strings.Replace(coverageCommand, "'--base-revision', $env:COVERAGE_BASE", "'--producer-only'", 1)},
+		{"ARM64 forced onto historical baseline", coverageCommand, strings.Replace(coverageCommand, "-ceq 'arm64'", "-ceq 'amd64'", 1)},
+		{"native package skipped", nativeShellGate, nativeShellGate + "        if: false\n"},
 		{"skipped large directory", nativeGateName, nativeGateName + "        if: false\n"},
-		{"wrong Windows directory timeout", nativeWindowsTimeout, strings.Replace(nativeWindowsTimeout, "65", "40", 1)},
-		{"wrong Linux directory timeout", nativeLinuxTimeout, strings.Replace(nativeLinuxTimeout, "40", "65", 1)},
+		{"wrong directory timeout", "${{ matrix.native_directory_timeout_minutes }}", "40"},
+		{"wrong native product matrix", nativeProductMatrix, nativeRaceMatrix},
 		{"skipped race", raceGateName, raceGateName + "        if: false\n"},
 		{"missing required dependency", requiredTestDependencies, strings.Replace(requiredTestDependencies, ", race", "", 1)},
 		{"skipped required job on failure", requiredTestDependencies, strings.Replace(requiredTestDependencies, "always()", "success()", 1)},
 		{"missing failure condition", `test "$result" = success`, `echo "$result"`},
-		{"windows removed", "- os: windows-latest", "- os: macos-latest"},
-		{"linux removed", "- os: ubuntu-latest", "- os: macos-latest"},
+		{"missing native records", "scripts/native-platform.py ci-verify ", "scripts/native-platform.py matrix "},
 		{"pull request removed", "  pull_request:", "  workflow_dispatch:"},
 		{"unrestricted maintenance", "maintenance/[0-9]+.[0-9]+", "maintenance/**"},
 		{"leading-zero major", "      - '!maintenance/0[0-9]*.*'\n", ""},

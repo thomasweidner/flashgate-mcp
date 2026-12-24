@@ -215,11 +215,28 @@ class CoverageBaselineTests(unittest.TestCase):
         self.assertEqual(digest, hashlib.sha256(record.read_bytes()).hexdigest())
         cli += ["--measurement-sha256", digest]
         raw_report += ["-MeasurementSHA256", digest]
+        measured_build = json.loads((summary.parent / "go-test.json").read_bytes())["native_build"]
+        self.assertEqual(measured_build["goos"], system)
+        self.assertIn(measured_build["goarch"], ("amd64", "arm64"))
+        report = [*cli, "--pwsh", pwsh, "--phase", "report"]
+        if measured_build["goarch"] == "arm64":
+            # Report the retained native measurement without applying an AMD64 baseline.
+            cli = [*report, "--producer-only"]
+            reports = (cli, raw_report)
+            # The report pins the running PowerShell. Verify PATH drift before
+            # starting a copied PowerShell binary outside its installation.
+            tool_check = [sys.executable, "-B", str(COMPARATOR.with_name("coverage_validation.py")),
+                          "--verify", str(summary.parent), "--platform", system, "--pwsh", "pwsh",
+                          "--measurement-sha256", digest]
+        else:
+            reports = (cli, report, raw_report)
+            tool_check = cli
         (build / "flashgate-mcp").write_bytes(b"additional smoke output")
         for command in (raw_report, cli):
             result = execute(command)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         original = summary.read_bytes()
+        self.assertEqual(json.loads(original)["native_build"], measured_build)
         profile = (summary.parent / "coverage.out").read_bytes()
         ignored_source = build / "unexpected_test.go"
         try:
@@ -243,7 +260,7 @@ class CoverageBaselineTests(unittest.TestCase):
                 initial = path.read_bytes()
                 path.write_bytes(replacement)
                 try:
-                    for command in (cli, [*cli, "--pwsh", pwsh, "--phase", "report"], raw_report):
+                    for command in reports:
                         summary.write_bytes(original)
                         result = execute(command)
                         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -252,7 +269,6 @@ class CoverageBaselineTests(unittest.TestCase):
                     path.write_bytes(initial)
 
         summary.write_bytes(original)
-        measured_build = json.loads((summary.parent / "go-test.json").read_bytes())["native_build"]
         other_cgo = "0" if measured_build["cgo_enabled"] == "1" else "1"
         changed_toolchain = execute(cli, environment={**env, "CGO_ENABLED": other_cgo})
         self.assertNotEqual(changed_toolchain.returncode, 0, changed_toolchain.stdout)
@@ -260,7 +276,7 @@ class CoverageBaselineTests(unittest.TestCase):
         alternate_tools = self.directory / "alternate-tools"
         alternate_tools.mkdir()
         shutil.copy2(pwsh, alternate_tools / Path(pwsh).name)
-        changed_tool = execute(cli, environment={**env, "PATH": str(alternate_tools) + os.pathsep + env["PATH"]})
+        changed_tool = execute(tool_check, environment={**env, "PATH": str(alternate_tools) + os.pathsep + env["PATH"]})
         self.assertNotEqual(changed_tool.returncode, 0, changed_tool.stdout)
         self.assertIn("original inputs or artifacts", changed_tool.stderr)
         revision = json.loads(original)["source_revision"]

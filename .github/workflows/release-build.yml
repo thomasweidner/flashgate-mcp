@@ -352,3 +352,13 @@ jobs:
           echo "- Source time: \`$RELEASE_SOURCE_TIME\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Reproducibility gate: \`PASS\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Leak scan: \`PASS\`" >> "$GITHUB_STEP_SUMMARY"
+
+  native:
+    name: Verify original tagged archives natively
+    needs: [prepare, build]
+    uses: ./.github/workflows/native-archives.yml
+    with:
+      kind: release
+      version: ${{ needs.prepare.outputs.version }}
+      commit: ${{ github.sha }}
+      source_time: ${{ needs.prepare.outputs.source_time }}

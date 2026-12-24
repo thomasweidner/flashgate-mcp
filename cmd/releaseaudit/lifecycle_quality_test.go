@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,9 +62,9 @@ func TestReleaseWorkflowOriginalReadback(t *testing.T) {
 		Artifacts: map[string]releaseWorkflowArtifact{},
 	}
 	for i, prefix := range requiredReleaseArtifacts[proof.Path] {
-		proof.Artifacts[fmt.Sprintf("%s-44-2", prefix)] = releaseWorkflowArtifact{int64(i + 100), strings.Repeat("b", 64)}
+		proof.Artifacts[releaseWorkflowArtifactName(prefix, proof)] = releaseWorkflowArtifact{int64(i + 100), strings.Repeat("b", 64)}
 	}
-	for _, mode := range []string{"exact", "PR with unbound tested merge", "foreign source", "foreign attempt", "failed job", "foreign artifact"} {
+	for _, mode := range []string{"exact", "PR with unbound tested merge", "foreign source", "foreign attempt", "failed job", "missing ARM64", "missing aggregate", "foreign artifact"} {
 		t.Run(mode, func(t *testing.T) {
 			proof := proof
 			event := "push"
@@ -105,7 +106,11 @@ func TestReleaseWorkflowOriginalReadback(t *testing.T) {
 					var jobs []map[string]string
 					for _, name := range requiredReleaseWorkflows[proof.Path] {
 						conclusion := "success"
-						if mode == "failed job" && name == "Linux race" {
+						if mode == "missing ARM64" && name == "Regression (windows-arm64)" ||
+							mode == "missing aggregate" && name == "Require complete native execution evidence" {
+							continue
+						}
+						if mode == "failed job" && name == "Linux race (arm64)" {
 							conclusion = "failure"
 						}
 						jobs = append(jobs, map[string]string{"name": name, "status": "completed", "conclusion": conclusion})
@@ -137,5 +142,44 @@ func TestReleaseWorkflowOriginalReadback(t *testing.T) {
 				t.Fatalf("Unexpected hosted proof decision: %v", err)
 			}
 		})
+	}
+}
+
+func TestReleaseQualificationMatchesNativeProtocolTargets(t *testing.T) {
+	data, err := os.ReadFile("../../docs/mcp-protocol-matrix.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var matrix struct {
+		Revisions []struct {
+			Targets []struct {
+				OS   string `json:"os"`
+				Arch string `json:"arch"`
+			} `json:"targets"`
+		} `json:"revisions"`
+	}
+	if err := json.Unmarshal(data, &matrix); err != nil || len(matrix.Revisions) == 0 {
+		t.Fatalf("protocol matrix unavailable: %v", err)
+	}
+	for _, revision := range matrix.Revisions {
+		if len(revision.Targets) != len(candidateTargets) {
+			t.Fatal("release and protocol target sets differ")
+		}
+		for _, target := range revision.Targets {
+			lane := target.OS + "-" + target.Arch
+			for _, prefix := range []string{"go-coverage-", "mcp-conformance-", "native-directory-", "native-ci-regression-", "native-ci-native-directory-"} {
+				if !slices.Contains(requiredReleaseArtifacts[releaseCIWorkflow], prefix+lane) {
+					t.Fatalf("release qualification omits %s%s", prefix, lane)
+				}
+			}
+			if target.OS == "linux" && !slices.Contains(requiredReleaseArtifacts[releaseCIWorkflow], "native-ci-race-"+lane) {
+				t.Fatalf("release qualification omits Linux race evidence for %s", lane)
+			}
+		}
+	}
+	proof := releaseWorkflowProof{Run: 44, Attempt: 2}
+	if releaseWorkflowArtifactName("native-ci-race-linux-arm64", proof) != "native-ci-race-linux-arm64-2" ||
+		releaseWorkflowArtifactName("go-coverage-linux-arm64", proof) != "go-coverage-linux-arm64-44-2" {
+		t.Fatal("release qualification artifact names differ from the hosted workflows")
 	}
 }

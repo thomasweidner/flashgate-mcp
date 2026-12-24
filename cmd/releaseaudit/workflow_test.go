@@ -95,6 +95,7 @@ func validateReleaseWorkflow(contents string) error {
 		`[[ "$GITHUB_REF_NAME" == "$expected_tag" ]]`,
 		`[[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]`,
 		"status --porcelain=v1 --untracked-files=all",
+		"uses: ./.github/workflows/native-archives.yml",
 	}
 	for _, item := range required {
 		if !strings.Contains(contents, item) {
@@ -187,14 +188,18 @@ func validateCandidateWorkflow(contents string) error {
 		"github.event.pull_request.base.ref",
 		"github.event.pull_request.base.sha",
 		"git rev-parse \"$base^{commit}\"",
-		"if git diff --quiet \"$base\" HEAD -- VERSION; then\n            echo 'run_candidate=false' >> \"$GITHUB_OUTPUT\"",
+		"if git diff --quiet \"$base\" HEAD -- VERSION; then\n            if git diff --quiet \"$base\" HEAD --",
+		"echo 'run_candidate=false' >> \"$GITHUB_OUTPUT\"",
+		"echo 'validation_only=true' >> \"$GITHUB_OUTPUT\"",
 		"if: steps.candidate.outputs.run_candidate == 'false'\n        shell: bash\n        run: go -C . run -mod=vendor ./cmd/releaseaudit source --root \"$PWD\"\n",
 		"run_candidate=true",
 		"status=$?\n            [[ \"$status\" -eq 1 ]] || exit \"$status\"\n          fi\n          echo 'run_candidate=true'",
 		"if: needs.prepare.outputs.run_candidate == 'true'",
 		"flashgate_read_repository_version",
 		"./cmd/releaseaudit source",
-		"--candidate --report",
+		"if [[ \"$VALIDATION_ONLY\" != 'true' ]]; then\n            source_args+=(--candidate)",
+		"needs: [prepare, build, native]",
+		"uses: ./.github/workflows/native-archives.yml",
 		"source_commit=$(git rev-parse HEAD)",
 		"$(git rev-parse HEAD)\" == \"${{ needs.prepare.outputs.source_commit }}",
 		"SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.source_epoch }}",
@@ -226,8 +231,14 @@ func validateCandidateWorkflow(contents string) error {
 	if strings.Count(contents, "SourceCommit: %s") != 1 || strings.Count(contents, "SourceCommit: ${{ needs.prepare.outputs.source_commit }}") != 1 {
 		return errors.New("candidate verifier evidence must bind the source commit on both platforms")
 	}
-	if strings.Count(contents, "if: needs.prepare.outputs.run_candidate == 'true'") != 2 {
-		return errors.New("candidate build and manifest require the VERSION-change gate")
+	if strings.Count(contents, "if: needs.prepare.outputs.run_candidate == 'true'") != 3 {
+		return errors.New("candidate build, native verification and manifest require the candidate decision")
+	}
+	for _, step := range []string{"Upload complete verified supply-chain bundle", "Upload verified four-target identity"} {
+		_, upload := evidenceStep(contents, step)
+		if !strings.HasPrefix(upload, "        if: needs.prepare.outputs.validation_only != 'true'\n") {
+			return errors.New("development archive verification cannot produce publication evidence")
+		}
 	}
 	if err := validateReleasePermissions(contents); err != nil {
 		return err
@@ -257,6 +268,47 @@ func validateCandidateWorkflow(contents string) error {
 		[]string{base, base + ".sha256", "build/candidate-bundle/verify-" + target + ".txt",
 			"build/candidate-bundle/repro-" + target + ".json", "build/candidate-bundle/leak-" + target + ".json",
 			"build/candidate-bundle/record-" + target + ".json"})
+}
+
+func TestNativeArchiveWorkflowPolicy(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "native-archives.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	if err := validateReleasePermissions(contents); err != nil {
+		t.Fatal(err)
+	}
+	archive := workflowJob(contents, "archive")
+	verify := workflowJob(contents, "verify")
+	for _, check := range []struct{ job, contract string }{
+		{contents, "\non:\n  workflow_call:\n"},
+		{contents, "ARCHIVE_SUBDIRECTORY: ${{ inputs.kind == 'release' && '/release-1' || '' }}"},
+		{archive, "runs-on: ${{ matrix.runner }}"},
+		{archive, "matrix: ${{ fromJSON(needs.select.outputs.matrix) }}"},
+		{archive, "ref: ${{ inputs.commit }}"},
+		{archive, "scripts/native-platform.py host "},
+		{archive, "name: candidate-target-${{ inputs.commit }}-${{ matrix.platform }}-${{ matrix.public_arch }}-${{ github.run_id }}-${{ github.run_attempt }}"},
+		{archive, "name: flashgate-mcp-${{ inputs.version }}-${{ matrix.platform }}-${{ matrix.public_arch }}"},
+		{archive, "$RUNNER_TEMP/native-archive$ARCHIVE_SUBDIRECTORY"},
+		{verify, "needs: archive"},
+		{verify, "pattern: native-archive-*-${{ github.run_attempt }}"},
+		{verify, "scripts/native-platform.py archive-verify "},
+		{verify, "$RUNNER_TEMP/original-archives$ARCHIVE_SUBDIRECTORY"},
+	} {
+		if !strings.Contains(check.job, check.contract) {
+			t.Errorf("missing native archive contract: %s", check.contract)
+		}
+	}
+	if strings.Contains(archive, "continue-on-error:") || strings.Contains(contents, "go build") ||
+		strings.Contains(contents, "workflow_dispatch:") {
+		t.Fatal("native archive jobs must verify original archives within the calling workflow")
+	}
+	run, _ := evidenceStep(archive, "Execute required CLI and MCP checks on the original archive")
+	upload, _ := evidenceStep(archive, "Upload native archive execution evidence")
+	if run < 0 || upload <= run {
+		t.Fatal("native archive execution must precede evidence upload")
+	}
 }
 
 func TestCandidateEventGateExecution(t *testing.T) {
@@ -295,7 +347,9 @@ func TestCandidateEventGateExecution(t *testing.T) {
         printf '%s\n' "$MAIN_HEAD"
       else printf '%s\n' "$PR_BASE_SHA"; fi ;;
     status) [[ "$DIRTY" == false ]] || printf ' M VERSION\n' ;;
-    diff) return "$DIFF_STATUS" ;;
+    diff)
+      if [[ "${!#}" == VERSION ]]; then return "$DIFF_STATUS"; fi
+      return "$ARCHIVE_DIFF_STATUS" ;;
     *) return 99 ;;
   esac
 }
@@ -312,6 +366,8 @@ func TestCandidateEventGateExecution(t *testing.T) {
 		{"dispatch main invalid SHA", "workflow_dispatch", "0", testCandidateCommit, "", "false", "", true},
 		{"dispatch moved since event", "workflow_dispatch", "0", testCandidateCommit, "", "false", "", true},
 		{"PR unchanged", "pull_request", "0", testCandidateCommit, testCandidateCommit, "false", "run_candidate=false\n", false},
+		{"PR archive validation changed", "pull_request", "0", testCandidateCommit, testCandidateCommit, "false", "run_candidate=true\nvalidation_only=true\n", false},
+		{"PR archive comparison error", "pull_request", "0", testCandidateCommit, testCandidateCommit, "false", "", true},
 		{"PR changed", "pull_request", "1", testCandidateCommit, testCandidateCommit, "false", "run_candidate=true\n", false},
 		{"maintenance PR changed", "pull_request", "1", testCandidateCommit, testCandidateCommit, "false", "run_candidate=true\n", false},
 		{"invalid maintenance line", "pull_request", "1", testCandidateCommit, testCandidateCommit, "false", "", true},
@@ -329,6 +385,7 @@ func TestCandidateEventGateExecution(t *testing.T) {
 			ref, refType, mainHead, mainStatus := "refs/heads/main", "branch", testCandidateCommit, "0"
 			dispatchCommit := testCandidateCommit
 			baseRef := "main"
+			archiveDiffStatus := "0"
 			switch tc.name {
 			case "dispatch non-main branch":
 				ref = "refs/heads/feature"
@@ -346,11 +403,15 @@ func TestCandidateEventGateExecution(t *testing.T) {
 				baseRef = "maintenance/0.3"
 			case "invalid maintenance line":
 				baseRef = "maintenance/0.03"
+			case "PR archive validation changed":
+				archiveDiffStatus = "1"
+			case "PR archive comparison error":
+				archiveDiffStatus = "2"
 			}
 			cmd.Env = append(os.Environ(), "CANDIDATE_EVENT="+tc.event, "CANDIDATE_COMMIT="+testCandidateCommit,
 				"OBSERVED_HEAD="+tc.head, "CANDIDATE_REF="+ref, "CANDIDATE_REF_TYPE="+refType,
 				"MAIN_HEAD="+mainHead, "MAIN_STATUS="+mainStatus, "PR_BASE_REF="+baseRef, "PR_BASE_SHA="+tc.base, "DIFF_STATUS="+tc.diff,
-				"DISPATCH_COMMIT="+dispatchCommit,
+				"DISPATCH_COMMIT="+dispatchCommit, "ARCHIVE_DIFF_STATUS="+archiveDiffStatus,
 				"DIRTY="+tc.dirty, "GITHUB_OUTPUT="+filepath.ToSlash(output), "GITHUB_STEP_SUMMARY="+filepath.ToSlash(filepath.Join(dir, "summary")))
 			log, err := cmd.CombinedOutput()
 			if (err != nil) != tc.fail {
@@ -386,7 +447,7 @@ func TestCandidateWorkflowPolicy(t *testing.T) {
 		{"leading-zero major", "      - '!maintenance/0[0-9]*.*'\n", ""},
 		{"leading-zero minor", "      - '!maintenance/*.0[0-9]*'\n", ""},
 		{"tag version", "flashgate_read_repository_version", "GITHUB_REF_NAME#v"},
-		{"missing changelog gate", "--candidate --report", "--report"},
+		{"missing changelog gate", "source_args+=(--candidate)", "source_args+=(--report)"},
 		{"wrong PR source", "ref: ${{ github.event.pull_request.head.sha }}", "ref: ${{ github.sha }}"},
 		{"dispatch event SHA", "ref: refs/heads/main", "ref: ${{ github.sha }}"},
 		{"dispatch output SHA", "ref: refs/heads/main", "ref: ${{ needs.prepare.outputs.source_commit }}"},
@@ -410,7 +471,9 @@ func TestCandidateWorkflowPolicy(t *testing.T) {
 		{"write permission", "contents: read", "contents: write"},
 		{"unconditional matrix", "if: needs.prepare.outputs.run_candidate == 'true'", "if: always()"},
 		{"release publication", "retention-days: 14", "retention-days: 14\n      - run: gh release create"},
-		{"release mode", "--candidate --report", "--release --report"},
+		{"release mode", "source_args+=(--candidate)", "source_args+=(--release)"},
+		{"manifest before native verification", "needs: [prepare, build, native]", "needs: [prepare, build]"},
+		{"dev evidence exposed to publisher", "if: needs.prepare.outputs.validation_only != 'true'", "if: always()"},
 		{"wrong arch", "platform: windows\n            goarch: amd64\n            public_arch: x64", "platform: windows\n            goarch: arm64\n            public_arch: x64"},
 		{"missing verifier", "./scripts/Test-ReleaseArtifact.ps1", "./scripts/build.ps1"},
 		{"missing compare", "./cmd/releaseaudit compare", "./cmd/releaseaudit inventory"},

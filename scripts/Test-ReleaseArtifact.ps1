@@ -36,7 +36,9 @@ param(
     [ValidateRange(1970, 9999)]
     [int] $ExpectedCopyrightYear,
 
-    [string] $WorkingPath
+    [string] $WorkingPath,
+
+    [switch] $RequireNativeExecution
 )
 
 $ErrorActionPreference = 'Stop'
@@ -308,23 +310,34 @@ try {
             )
         )
 
+        $NativeArchitecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+        $ProcessArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture
+        $NativeMatch = $NativeArchitecture.ToString() -ieq $ExpectedPublicArch -and
+            $ProcessArchitecture -eq $NativeArchitecture
+        if ($RequireNativeExecution) {
+            if (-not $NativeMatch) {
+                throw 'The archive requires matching native Windows and PowerShell architectures.'
+            }
+            $MetadataArguments += '-RequireNativeExecution'
+        }
+
         $null = Invoke-ProcessRequired `
             -FilePath (Get-Process -Id $PID).Path `
             -Arguments $MetadataArguments `
             -WorkingDirectory $RootPath
 
-        if ($ExpectedPublicArch -eq 'x64') {
+        if ($NativeMatch) {
             $CompactOutput = @(& $BinaryPath --version 2>&1)
             if ($LASTEXITCODE -ne 0) {
-                throw 'Extracted x64 binary failed its compact version command.'
+                throw 'Extracted binary failed its compact version command.'
             }
             if (($CompactOutput -join "`n").Trim() -cne "flashgate-mcp $ExpectedVersion") {
-                throw 'Extracted x64 binary returned an unexpected compact version.'
+                throw 'Extracted binary returned an unexpected compact version.'
             }
 
             $VerboseOutput = @(& $BinaryPath --version --verbose 2>&1)
             if ($LASTEXITCODE -ne 0) {
-                throw 'Extracted x64 binary failed its verbose version command.'
+                throw 'Extracted binary failed its verbose version command.'
             }
             $VerboseText = $VerboseOutput -join "`n"
             foreach ($ExpectedLine in @(

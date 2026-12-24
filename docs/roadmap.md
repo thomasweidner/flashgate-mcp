@@ -53,7 +53,7 @@ scope. The [activation gates](protocol.md) govern additional support claims.
 1. **BL-207 — completed revision matrix and dispatch contract:** the exact revision matrix and dispatch invariants are defined while production continues to advertise only enabled support.
 2. **BL-208 — stateless adapter foundation:** the original candidate supplied per-request metadata, `server/discover`, and revision-specific errors, results, freshness fields and extension negotiation.
 3. **Completed BL-204 / BL-212 / BL-257 and BL-371:** the conformance, JSON Schema 2020-12, and CI baselines are in place. BL-371 independently closed the `2025-11-25` MCP `ping` gap.
-4. **BL-219 / BL-256:** qualified Windows and Linux amd64 direct STDIO uses both revisions for the effective read and write compositions, with content fingerprints, private freshness and catalog and entry budgets. ARM64 builds retain the legacy path.
+4. **BL-219 / BL-256:** the completed package established both direct STDIO revisions for the effective read and write compositions on Windows and Linux AMD64, with content fingerprints, private freshness and catalog and entry budgets. BL-384 extends native qualification to Windows and Linux ARM64.
 5. **BL-209 / BL-211:** the adapter uses the synchronous dispatch contract and defines strategy selection for the final Tasks extension. BL-210 owns qualified Tasks execution and the polling baseline. BL-400 owns the later notification analysis.
 
 Prepared Mobile PRs #60, #69 and #149 serve as inputs to those tasks.

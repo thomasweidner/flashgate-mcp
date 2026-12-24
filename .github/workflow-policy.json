@@ -17,17 +17,23 @@
   },
   "Containers": [],
   "Documents": {
-    ".github/workflows/ci.yml": "22b91b6cf3a3b27f5b502fafe481b6b343f95279a8a853d6981da41b97f718df",
-    ".github/workflows/current-version-candidate.yml": "002106a40c8621e2750b371459c1b384e994331dd8c602672e2b4c9e5b000d53",
-    ".github/workflows/metadata-regression.yml": "8423ed7dc19e46aee469af1e70027ee20566c4d5c60f28ac737e7501fac733c1",
+    ".github/actions/native-powershell/action.yml": "9b64540ba6ad74c2cd25d3fc0143bc355ea9a5015e2cc84c03f39a9b4b89af5a",
+    ".github/workflows/ci.yml": "a72b811779b5f6b85d8a6c841fc48932ca2ca5d7df8d63e5c8d14262597127fb",
+    ".github/workflows/current-version-candidate.yml": "d050c95700567b4e574c7bff64402c623e9dc844fdb5f73400ab5ed563e83e7e",
+    ".github/workflows/metadata-regression.yml": "b422a324c2d659d30e9a4acb089884025c834be4e12b0a403529ef519919e67e",
+    ".github/workflows/native-archives.yml": "8f220ade47a65f2ee76724e8b1d89e43893250b5fd87e1752688fb9a40c204a4",
     ".github/workflows/publish-prerelease.yml": "1b6f79e159fc0f3d5018ecb9d639c0e4c5bd113aa893fe85594d6db7234f7632",
-    ".github/workflows/release-build.yml": "48854473a7cddbef342943f196c7ba23595dff88d52756d46d9331ce88dcca0c"
+    ".github/workflows/release-build.yml": "a8a369f80a61a0b1fa3c24756c965d9cdb8a9ea0ec99c1c0241b0c0fd4f0c278"
   },
   "TDQSLock": "3f3ee83a470de89fd8e552776cf45c845ab16c6362874a9ac78de0964b9ddd37",
   "CIEnvironment": {
     "POWERSHELL_WINDOWS_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.zip",
     "POWERSHELL_WINDOWS_SHA256": "6BE9B24D7675E053209E4C7A388F01524D95C8EB083523B45EE40523D91A463A",
     "POWERSHELL_LINUX_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-x64.tar.gz",
-    "POWERSHELL_LINUX_SHA256": "8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798"
+    "POWERSHELL_LINUX_SHA256": "8c0150127a24e1d2058b725d205fde9c64217934f9ff7bb1b5e14ccc68a2d798",
+    "POWERSHELL_WINDOWS_ARM64_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-arm64.zip",
+    "POWERSHELL_WINDOWS_ARM64_SHA256": "AE726960C8259F5423CAE95A2043C45550320077F4F24DF5D75AFFC5F4D1E268",
+    "POWERSHELL_LINUX_ARM64_URI": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/powershell-7.6.11-linux-arm64.tar.gz",
+    "POWERSHELL_LINUX_ARM64_SHA256": "92e565d57588b625d3f086b94101bc5b1250cc22d07f50b02b1f7313fee7ebb0"
   }
 }

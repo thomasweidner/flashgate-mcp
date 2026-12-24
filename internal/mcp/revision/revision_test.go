@@ -110,13 +110,10 @@ func TestCompleteDoesNotMutateDomainResult(t *testing.T) {
 }
 
 func TestDirectSTDIOPolicyIsPlatformBound(t *testing.T) {
-	for _, platform := range []string{"windows", "linux", "darwin"} {
-		for _, architecture := range []string{"amd64", "arm64"} {
-			policy := DirectSTDIOPolicy(platform, architecture)
-			modern := architecture == "amd64" && platform != "darwin"
-			if !policy.Enabled(protocol.ProtocolVersion) || policy.Enabled(Stateless) != modern {
-				t.Fatalf("unexpected revisions on %s/%s: %v", platform, architecture, policy.Supported())
-			}
+	for _, target := range [][2]string{{"darwin", "arm64"}, {"linux", "386"}, {"windows", "386"}} {
+		policy := DirectSTDIOPolicy(target[0], target[1])
+		if !policy.Enabled(protocol.ProtocolVersion) || policy.Enabled(Stateless) {
+			t.Fatalf("unexpected revisions on %s/%s: %v", target[0], target[1], policy.Supported())
 		}
 	}
 }

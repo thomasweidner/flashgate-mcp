@@ -3154,6 +3154,8 @@ effective catalog and invocation validation, and BL-352 discovery coverage.
 Use BL-159/160/161/166/171/236/239 controls and executable evidence wherever
 applicable. New tool, backend and runtime-mode owners extend that shared lane
 and retain their own feature and support acceptance.
+Consume the completed BL-219, BL-256, BL-209 and BL-211 protocol and effective
+profile contracts through the [direct STDIO matrix](../mcp-protocol-matrix.json).
 
 **Native CI and retrofit.** Establish regular native Windows x64, Windows
 ARM64, Linux x64 and Linux ARM64 CI on GitHub-hosted runners. Verify the
@@ -3170,6 +3172,15 @@ for each target. Preserve applicable resource and performance gates. Distinguish
 missing evidence, unexecuted or inapplicable checks and failures. Missing
 mandatory evidence blocks acceptance.
 
+Each native Windows and Linux AMD64 or ARM64 lane runs the shared product
+checks once and executes the matrix-selected direct STDIO revision and
+profile cases on the actual compiled program. Compare the production router
+policy with the expected matrix. Verify exact entry negotiation, effective
+catalog and access, server identity, cache and revision-specific contracts,
+and denial without side effects. Keep applicable native race, security and
+filesystem gates. Distinct architecture coverage records satisfy the same
+absolute floors. AMD64 regression comparisons retain their accepted baselines.
+
 **Native release retrofit.** Extend the existing candidate and release
 orchestration and archive verifier consumers. Address the current Linux
 ARM64 archive CLI skip so the release path obtains explicit native CLI
@@ -3183,12 +3194,26 @@ maintainability. On matching native hosts, verify the artifacts intended for
 release and bind evidence to version, source commit, host and target
 platforms, and artifact identity. Publish only the already verified original
 bytes under the existing explicit authorization boundary.
+Run the same matrix cases on each original candidate archive, with separate
+read and write fixtures. Bind the execution records to the matrix bytes, source
+commit, run and attempt, native runner and Go pin, archive SHA-256, protocol,
+profile, transport and observed result. The aggregate requires every expected
+case exactly once and rejects skipped or mismatched records. Retain the native
+archive, common CI and per-case durations in release qualification evidence.
 
 **Audit, catalog and security.** Preserve existing audit, effective catalog,
 discovery, authorization and security behavior and their regression gates.
 Verify applicable allow/deny, native-effect, disclosure, retained-state and
 audit cases through the real routes. The common validation retrofit grants
 no rights and introduces no productive operation or tool variant.
+
+On both native ARM64 targets, retain BL-377 strict framing, malformed Unicode,
+no-dispatch and exact-frame regressions and BL-378 completion, finalization,
+fault and audit regressions. Use the existing BL-380 diagnostic filesystem
+fixture and preserve BL-216 instruction semantics and bounds. The BL-350
+archive gates verify the exact embedded skill and its supported management
+behavior. BL-317 and BL-323 require executing host and workload identity for
+native evidence and measured comparisons.
 
 **Consumers and closure.** BL-242 reuses the platform lane for shipped modes
 and BL-263 consumes the release-bound evidence. BL-369 can aggregate the
@@ -3202,6 +3227,25 @@ contracts. If technical delivery closes before that release, record the
 remaining release or promotion obligation in the closing row and the concrete
 responsible owner before closing. Release publication needs its own explicit
 authorization.
+
+**Consumer binding.** Each new tool, backend, runtime mode or deployment route
+inherits the shared platform matrix. Extend the existing regression or archive
+fixtures where the feature changes the shipped contract. Identify platforms,
+route, actual executable, source and archive identity, applicable positive and
+negative test cases, and observed outcomes. Declare an unavailable technology
+as inapplicable only when the supported toolchain rules justify it. A skipped
+or absent required test blocks the related claim. BL-241/243/244 apply this
+contract to mode behavior, operator guidance and measured release gates.
+BL-249/250/320/329 retain architecture-bound benchmark evidence. BL-253/254/258
+extend the existing lifecycle, race and response gates. BL-383/395/397 consume
+the exact native archives for distribution, clean install and registered
+client launch where their respective owners activate those routes.
+
+BL-384 extends the existing workflow policy to native ARM64 PowerShell
+packages and the shared native archive workflow. Product CI and the release
+lifecycle consume the same native lanes. Coverage reuses the bounded measurement
+and reporting phases. Compare each AMD64 lane with its accepted native baseline
+and apply the existing total and package floors to each ARM64 lane.
 
 ## BL-172 Workflow dependency policy
 

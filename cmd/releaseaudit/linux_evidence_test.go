@@ -14,9 +14,8 @@ import (
 	"github.com/thomasweidner/flashgate-mcp/internal/version"
 )
 
-// Exercise real metadata stdout, rather than substituting a PASS-only verifier.
-// Windows records remain the existing synthetic fixture: this test proves the
-// Linux report contract, not Windows build provenance or native ARM64 execution.
+// Exercise the real Linux report on the matching native host and verify that
+// cross-architecture execution is skipped. Windows records are synthetic.
 func TestLinuxPortableCandidateEvidence(t *testing.T) {
 	// Exercise the current source and inventory bytes through the real
 	// committed-source gate, even before those bytes are committed to the
@@ -102,12 +101,12 @@ func TestLinuxPortableCandidateEvidence(t *testing.T) {
 				!strings.Contains(report, "ExpectedModified: "+modified+"\n") {
 				t.Fatal("missing checked portable path or real build identity:\n", report)
 			}
-			if goarch == runtime.GOARCH && goarch != "arm64" &&
-				(!strings.Contains(report, "RuntimeExecution: PASS\n") || !strings.Contains(report, "HelpContract: PASS\n")) {
-				t.Fatal("native runtime contract did not execute:\n", report)
-			}
-			if goarch == "arm64" && !strings.Contains(report, "RuntimeExecution: SKIPPED\n") {
-				t.Fatal("ARM64 archive verification must classify skipped execution:\n", report)
+			if goarch == runtime.GOARCH {
+				if !strings.Contains(report, "RuntimeExecution: PASS\n") || !strings.Contains(report, "HelpContract: PASS\n") {
+					t.Fatal("native runtime and help contracts must pass:\n", report)
+				}
+			} else if !strings.Contains(report, "RuntimeExecution: SKIPPED\n") || !strings.Contains(report, "HelpContract: SKIPPED\n") {
+				t.Fatal("cross-architecture runtime and help checks must be skipped:\n", report)
 			}
 			writeCandidateFixture(t, dir, evidence, report+"SourceCommit: "+commit+"\n")
 			t.Logf("real %s report before hash binding:\n%s", target.Architecture, report)

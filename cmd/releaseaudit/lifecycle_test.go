@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -49,7 +48,7 @@ func releaseEvidenceFixture(t *testing.T, a publicationAuthorization, tree strin
 		proof := &runs[i]
 		proof.Artifacts = make(map[string]releaseWorkflowArtifact)
 		for j, name := range requiredReleaseArtifacts[proof.Path] {
-			proof.Artifacts[fmt.Sprintf("%s-%d-%d", name, proof.Run, proof.Attempt)] = releaseWorkflowArtifact{ID: int64(j + 100), SHA256: strings.Repeat("a", 64)}
+			proof.Artifacts[releaseWorkflowArtifactName(name, *proof)] = releaseWorkflowArtifact{ID: int64(j + 100), SHA256: strings.Repeat("a", 64)}
 		}
 	}
 	integration := encode(releaseIntegrationDecision{

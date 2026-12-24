@@ -20,6 +20,7 @@ func TestWorkflowPolicyMutations(t *testing.T) {
 	tdqs := fixtureMatch(t, body, `Python/([0-9]+\.[0-9]+\.[0-9]+)/x64`)
 	unknownPin := unusedCheckoutPin(policy)
 	digest := policy.CIEnvironment["POWERSHELL_WINDOWS_SHA256"]
+	armDigest := policy.CIEnvironment["POWERSHELL_LINUX_ARM64_SHA256"]
 	cases := []struct{ name, file, before, after, diagnostic string }{
 		{"floating tag", ci, checkout, "actions/checkout@" + release, "full commit SHA"},
 		{"floating branch", ci, checkout, "actions/checkout@main", "full commit SHA"},
@@ -34,6 +35,9 @@ func TestWorkflowPolicyMutations(t *testing.T) {
 		{"automatic toolchain", ci, "GOTOOLCHAIN: local", "GOTOOLCHAIN: auto", "GOTOOLCHAIN: local"},
 		{"Go patch drift", ci, "go-version: \"" + goVersion + "\"", "go-version: \"" + nextFixturePatch(t, goVersion) + "\"", "exact module toolchain"},
 		{"PowerShell digest", ci, digest, driftFixtureDigest(digest), "PowerShell package identity"},
+		{"ARM64 PowerShell digest", ci, armDigest, driftFixtureDigest(armDigest), "PowerShell package identity"},
+		{"missing ARM64 PowerShell binding", ci, "POWERSHELL_WINDOWS_ARM64_URI:", "UNREVIEWED_WINDOWS_ARM64_URI:", "PowerShell package identity"},
+		{"archive checkout floating tag", workflowDir + "native-archives.yml", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/checkout@v7", "full commit SHA"},
 		{"TDQS runner patch", ci, tdqs[0], strings.Replace(tdqs[0], tdqs[1], nextFixturePatch(t, tdqs[1]), 1), "unreviewed workflow document identity"},
 		{"TDQS wrong lock consumer", ci, "lock=scripts/tdqs-requirements-windows.txt", "lock=scripts/other-requirements.txt", "unreviewed workflow document identity"},
 		{"lock input addition", lock, "\n", "\nunreviewed-package==1.0.0\n", "wheel lock identity"},

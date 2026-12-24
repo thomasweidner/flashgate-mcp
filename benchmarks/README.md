@@ -202,7 +202,7 @@ The wire budgets define 104 cases across 6 execution paths.
 | Go benchmark source | Benchmark definitions |
 | --- | --- |
 | [`cmd/doccheck/check_test.go`](../cmd/doccheck/check_test.go) | `BenchmarkUnclosedLinkDestinations` |
-| [`cmd/server/check_cli_test.go`](../cmd/server/check_cli_test.go) | `BenchmarkBL223TrustedConfig`, `BenchmarkBL380Runtime` |
+| [`cmd/server/check_cli_test.go`](../cmd/server/check_cli_test.go) | `BenchmarkBL223TrustedConfig`, `BenchmarkBL380Runtime`, `BenchmarkBL384NativeFixture` |
 | [`cmd/server/instructions_wire_test.go`](../cmd/server/instructions_wire_test.go) | `BenchmarkBL216Instructions` |
 | [`cmd/server/profile_selection_test.go`](../cmd/server/profile_selection_test.go) | `BenchmarkBL382Selection`, `BenchmarkBL382CompileSelection`, `BenchmarkBL382Dispatch` |
 | [`cmd/server/root_discovery_test.go`](../cmd/server/root_discovery_test.go) | `BenchmarkNamedRootDiscovery` |

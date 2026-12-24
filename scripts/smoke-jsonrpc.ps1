@@ -1,10 +1,15 @@
-param([switch]$ReadOnly)
+param(
+    [switch] $ReadOnly,
+    [string] $BinaryPath
+)
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot 'WindowsConfigFixture.ps1')
 
 $repoRoot = Resolve-Path "$PSScriptRoot\.."
-$binaryPath = Join-Path $repoRoot "build\flashgate-mcp.exe"
+if ([string]::IsNullOrWhiteSpace($BinaryPath)) {
+    $BinaryPath = Join-Path $repoRoot 'build\flashgate-mcp.exe'
+}
 $buildDir = Join-Path $repoRoot "build"
 [string]$stamp = "{0}-{1}" -f ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()), $PID
 $requestPath = Join-Path $buildDir "smoke-jsonrpc-$stamp-request.jsonl"
@@ -165,8 +170,8 @@ try {
         throw "Expected initialize response id 1, got $($initialize.id)"
     }
 
-    if (-not $initialize.result.protocolVersion) {
-        throw "Initialize response does not contain protocolVersion"
+    if ($initialize.result.protocolVersion -cne '2025-11-25') {
+        throw 'Initialize response did not negotiate MCP 2025-11-25.'
     }
 
     if ($initialize.result.serverInfo.name -ne "flashgate") {
@@ -262,6 +267,17 @@ try {
             if (Test-Path -LiteralPath $unexpectedPath) {
                 throw "Read-only smoke created an unexpected path: $unexpectedPath"
             }
+        }
+    }
+
+    if ($env:FLASHGATE_MCP_TEST_TARGET -or $env:FLASHGATE_MCP_TEST_OUTPUT) {
+        $profile = if ($ReadOnly) { 'read' } else { 'write' }
+        $python = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $matrixScript = Join-Path $PSScriptRoot 'mcp-stdio-matrix.py'
+        & $python.Source -I -B $matrixScript --binary $binaryPath --config $configPath `
+            --profile $profile --target $env:FLASHGATE_MCP_TEST_TARGET --output $env:FLASHGATE_MCP_TEST_OUTPUT
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The production MCP STDIO matrix checks failed.'
         }
     }
 

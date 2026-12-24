@@ -15,12 +15,13 @@ restrictive selections. The active extension set is empty.
 
 | Revision | Direct STDIO | Opening | Discovery freshness |
 |---|---|---|---|
-| `2025-11-25` | Windows/Linux amd64 and arm64, read and write | `initialize` handshake | Legacy wire schema |
-| `2026-07-28` | Windows/Linux amd64, read and write | Optional client `server/discover` probe | Private 24-hour freshness for qualified list and discovery results |
+| `2025-11-25` | Windows and Linux AMD64 and ARM64, read and write | `initialize` handshake | Legacy wire schema |
+| `2026-07-28` | Windows and Linux AMD64 and ARM64, read and write | Optional client `server/discover` probe | Private 24-hour freshness for qualified list and discovery results |
 
-ARM64 builds use the legacy revision. [BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
-owns native ARM64 qualification. The matrix describes revision availability
-for direct STDIO. Other transports and compositions require their own
+[BL-384](planning/implementation-contract.md#bl-384-native-arm64-ci-and-release-validation)
+binds both revisions to native ARM64 validation. AMD64 denotes the x86-64
+instruction set across processor vendors. The matrix describes direct STDIO
+revision availability. Other transports and compositions require their own
 activation evidence.
 
 <!-- mcp-activation-contract:v1 -->
@@ -157,7 +158,7 @@ Only explicitly allowed absence/unavailability cases may fall back to direct STD
 
 ## Revision-specific protocol entry and negotiation
 
-![Direct STDIO uses the 2025-11-25 handshake on Windows and Linux amd64 and arm64. Qualified Windows and Linux amd64 read and write compositions also use the 2026-07-28 stateless entry path.](../assets/diagrams/revision-paths.svg)
+![Direct STDIO supports both exact MCP revisions with effective read and write profiles on Windows and Linux AMD64 and ARM64. The legacy revision uses initialization and the modern revision uses stateless requests.](../assets/diagrams/revision-paths.svg)
 
 Version 1.0 uses exact revision-specific paths rather than one permanent generation abstraction.
 
